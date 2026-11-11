@@ -166,17 +166,14 @@ class AnnotationActivity : AppCompatActivity() {
         if (!projectLoaded || !annotationView.hasImage()) return
         val id = currentProjectId ?: return
         val assetId = currentPhotoAssetId ?: return
-        val bitmap = annotationView.exportPreviewBitmap()
         try {
-            val preview = bitmap?.let(AndroidPhotoCodec::png)
-            val pending = projectServices.saveAnnotation(id, assetId, annotationView.snapshotDocument(), preview)
+            val pending = projectServices.saveAnnotation(id, assetId, annotationView.snapshotDocument())
             measurementScope.launch {
                 try { pending.await() }
                 catch (failure: CancellationException) { throw failure }
                 catch (_: Exception) { projectServices.acknowledgeError(); toast(getString(R.string.project_storage_failed)) }
             }
         } catch (_: Exception) { toast(getString(R.string.project_storage_failed)) }
-        finally { bitmap?.recycle() }
     }
 
     override fun onSupportNavigateUp(): Boolean {
@@ -215,6 +212,7 @@ class AnnotationActivity : AppCompatActivity() {
                         AnnotationToolItem(AnnotationMode.AREA, getString(R.string.annotation_tool_area)),
                     ),
                     backLabel = getString(R.string.annotation_back),
+                    exportLabel = getString(R.string.annotation_export),
                     shareLabel = getString(R.string.annotation_share),
                     saveLabel = getString(R.string.annotation_save_gallery),
                     onBack = { finish() }, onShare = ::shareToWeChat, onSave = ::saveToGallery,

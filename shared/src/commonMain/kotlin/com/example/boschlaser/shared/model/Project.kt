@@ -24,6 +24,13 @@ data class ProjectAsset(val id: String, val path: String, val mimeType: String,
 enum class MeasurementProperty { WALL_LENGTH, WALL_THICKNESS, OPENING_WIDTH, COLUMN_WIDTH, COLUMN_DEPTH, COLUMN_DIAMETER }
 data class MeasurementBinding(val measurementId: String, val targetEntityId: String, val property: MeasurementProperty) {
     init { require(measurementId.isNotBlank() && targetEntityId.isNotBlank()) }
+
+    internal fun hasTargetIn(sketch: SketchDocument): Boolean = when (property) {
+        MeasurementProperty.WALL_LENGTH, MeasurementProperty.WALL_THICKNESS -> targetEntityId in sketch.walls
+        MeasurementProperty.OPENING_WIDTH -> targetEntityId in sketch.openings
+        MeasurementProperty.COLUMN_WIDTH, MeasurementProperty.COLUMN_DEPTH -> sketch.columns[targetEntityId] is RectColumn
+        MeasurementProperty.COLUMN_DIAMETER -> sketch.columns[targetEntityId] is CircularColumn
+    }
 }
 data class Project(val manifest: ProjectManifest, val sketch: SketchDocument = SketchDocument(),
     val measurements: List<MeasurementRecord> = emptyList(),
@@ -35,14 +42,9 @@ data class Project(val manifest: ProjectManifest, val sketch: SketchDocument = S
         require(assets.values.map { it.path }.distinct().size == assets.size)
         require(annotations.all { (assetId, document) -> document.photoAssetId == assetId &&
             assets[assetId]?.mimeType?.startsWith("image/") == true })
-        val measurementIds = measurements.map { it.measurement.id }
-        require(measurementIds.distinct().size == measurementIds.size)
-        require(bindings.all { binding -> binding.measurementId in measurementIds && when (binding.property) {
-            MeasurementProperty.WALL_LENGTH, MeasurementProperty.WALL_THICKNESS -> binding.targetEntityId in sketch.walls
-            MeasurementProperty.OPENING_WIDTH -> binding.targetEntityId in sketch.openings
-            MeasurementProperty.COLUMN_WIDTH, MeasurementProperty.COLUMN_DEPTH -> sketch.columns[binding.targetEntityId] is RectColumn
-            MeasurementProperty.COLUMN_DIAMETER -> sketch.columns[binding.targetEntityId] is CircularColumn
-        } })
+        val measurementIds = measurements.mapTo(mutableSetOf()) { it.measurement.id }
+        require(measurementIds.size == measurements.size)
+        require(bindings.all { binding -> binding.measurementId in measurementIds && binding.hasTargetIn(sketch) })
     }
 }
 data class ProjectInfo(val id: String, val name: String, val updatedAt: Long)

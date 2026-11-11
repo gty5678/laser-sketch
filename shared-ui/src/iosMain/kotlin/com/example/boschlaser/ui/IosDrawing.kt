@@ -56,7 +56,9 @@ internal fun iosSketchStyle(): SketchSceneStyle {
             ColumnDrawingStyle(colors.secondaryContainer, colors.primary, 2f, colors.primary, colors.primaryContainer, 8f),
             WallControlDrawingStyle(colors.outline, 1f, null, controls), WallControlDrawingStyle(colors.primary, 2f, null, controls),
             TextStyle(color = colors.onSurface, fontSize = 12.sp), colors.primary, 2f, 20.0,
-            invalidDimensionLabel = label("invalid_dimension"), fixedReferenceLabel = label("fixed_reference"), movingReferenceLabel = label("moving_reference"))
+            invalidDimensionLabel = label("invalid_dimension"), stairUpLabel = label("stair_up"), stairDownLabel = label("stair_down"),
+            fixedReferenceLabel = label("fixed_reference"), movingReferenceLabel = label("moving_reference"),
+            openRoomLabel = label("room_open_label"), duplicateRoomLabel = label("room_duplicate_label"))
     }
 }
 
@@ -69,32 +71,35 @@ internal fun png(bitmap: ImageBitmap): ByteArray = checkNotNull(Image.makeFromBi
 @Composable
 internal fun IosProjectThumbnail(project: Project, store: IosProjectStore) {
     val style = iosSketchStyle()
+    val sketch = remember(project.sketch) { sketchThumbnailDocument(project.sketch) }
     val measurer = rememberTextMeasurer()
-    val photo by produceState<ImageBitmap?>(null, project.manifest.projectId, project.manifest.updatedAt) {
-        value = withContext(Dispatchers.Default) {
-            project.annotations.keys.firstOrNull()?.let { id -> runCatching { decodePhoto(store.asset(project, id), 512) }.getOrNull() }
-        }
+    val assetId = if (sketch.hasGeometry) null else project.annotations.keys.firstOrNull()
+    val photo = if (assetId == null) null else key(project.manifest.projectId, project.manifest.updatedAt, assetId) {
+        produceState<ImageBitmap?>(null) {
+            value = withContext(Dispatchers.Default) {
+                runCatching { decodePhoto(store.asset(project, assetId), 512) }.getOrNull()
+            }
+        }.value
     }
     Canvas(Modifier.fillMaxSize()) {
         drawRect(Color.White)
-        val thumbnail = photo
-        if (thumbnail != null && project.sketch.walls.isEmpty() && project.sketch.columns.isEmpty()) {
-            drawImage(thumbnail, dstSize = IntSize(size.width.toInt(), size.height.toInt()))
+        if (photo != null) {
+            drawImage(photo, dstSize = IntSize(size.width.toInt(), size.height.toInt()))
         } else {
             val dimensions = Vec2(size.width.toDouble(), size.height.toDouble())
-            drawSketchScene(project.sketch, EditorState(), PlacementSettings(), sketchExportViewport(project.sketch, dimensions),
-                dimensions, style, SketchSceneOptions(100.0, showGrid = false, rotationHandleOffsetPx = 0.0), measurer, ::millimeters)
+            drawSketchScene(sketch, EditorState(), PlacementSettings(), sketchThumbnailViewport(sketch, dimensions),
+                dimensions, style, sketchThumbnailSceneOptions(), measurer, ::millimeters)
         }
     }
 }
 
-internal fun sketchPng(document: SketchDocument, style: SketchSceneStyle, measurer: TextMeasurer): ByteArray {
+internal fun sketchPng(document: SketchDocument, style: SketchSceneStyle, measurer: TextMeasurer,
+    lighting: com.example.boschlaser.shared.geometry.PlanLighting = com.example.boschlaser.shared.geometry.PlanLighting()): ByteArray {
     val bitmap = ImageBitmap(2000, 2000)
     CanvasDrawScope().draw(Density(1f), LayoutDirection.Ltr, Canvas(bitmap), Size(2000f, 2000f)) {
-        drawRect(Color.White)
         val sizePx = Vec2(2000.0, 2000.0)
-        drawSketchScene(document, EditorState(), PlacementSettings(), sketchExportViewport(document, sizePx), sizePx, style,
-            SketchSceneOptions(100.0, showGrid = false, showSelection = false, rotationHandleOffsetPx = 0.0), measurer, ::millimeters)
+        drawSketchScene(document, EditorState(), PlacementSettings(), sketchExportViewport(document, sizePx, lighting), sizePx, style,
+            SketchSceneOptions(100.0, showGrid = false, showSelection = false, rotationHandleOffsetPx = 0.0, lighting = lighting), measurer, ::millimeters)
     }
     return png(bitmap)
 }

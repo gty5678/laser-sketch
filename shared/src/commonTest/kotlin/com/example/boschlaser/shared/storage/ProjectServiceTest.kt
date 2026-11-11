@@ -60,6 +60,20 @@ class ProjectServiceTest {
         assertEquals(fixture().measurements, project.measurements)
         assertEquals(fixture().annotations, project.annotations)
     }
+    @Test fun changingColumnTypeDropsIncompatibleBindingEvenWithSameEntityId() = runTest {
+        val column = RectColumn("column", Vec2(0.0, 0.0), 200.0, 300.0)
+        val original = fixture()
+        val binding = MeasurementBinding("record", column.id, MeasurementProperty.COLUMN_WIDTH)
+        val project = original.copy(sketch = original.sketch.copy(columns = mapOf(column.id to column)),
+            bindings = original.bindings + binding)
+        val repository = Repository().apply { contents["p"] = project }
+        val service = ProjectService(repository, { 2 }, { "new" })
+        val changed = project.sketch.copy(columns = mapOf(column.id to CircularColumn(column.id, column.center, 200.0)))
+        assertFailsWith<IllegalArgumentException> { project.copy(sketch = changed) }
+        assertEquals(original.bindings, service.saveSketch("p", changed).bindings)
+        assertFailsWith<IllegalArgumentException> { project.copy(measurements = project.measurements + project.measurements) }
+    }
+
     @Test fun failedPersistenceAndNoOpEditsDoNotPublishNewState() = runTest {
         val repository = Repository().apply { contents["p"] = fixture() }
         val service = ProjectService(repository, { 2 }, { "new" })

@@ -19,6 +19,7 @@ data class PointerContext(
     val dimensionLabelId: String? = null,
     val faceDimensionLabelId: String? = null,
     val dimensionPreviewLabelHit: Boolean = false,
+    val roomLabelId: String? = null,
 ) {
     init {
         require(listOf(endpointTolerance, wallTolerance, columnTolerance, openingTolerance,
@@ -27,11 +28,12 @@ data class PointerContext(
         require(gridStep == null || gridStep.isFinite() && gridStep > 0.0)
     }
 }
-enum class ToolFailure { INVALID_SPLIT, INVALID_DIMENSION }
+enum class ToolFailure { INVALID_SPLIT, INVALID_DIMENSION, INVALID_BOARD, ROOM_NOT_ENCLOSED }
 
 data class ToolUpdate(val documentChanged: Boolean = false, val panBy: Vec2 = Vec2(0.0, 0.0),
     val failure: ToolFailure? = null,
-    val editFaceDimension: com.example.boschlaser.shared.model.WallDimension? = null)
+    val editFaceDimension: com.example.boschlaser.shared.model.WallDimension? = null,
+    val editRoom: com.example.boschlaser.shared.geometry.RoomEdit? = null)
 
 interface SketchTool {
     fun pointerDown(editor: SketchEditor, point: Vec2, context: PointerContext): ToolUpdate

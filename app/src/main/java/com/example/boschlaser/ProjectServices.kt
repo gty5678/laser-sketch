@@ -1,7 +1,6 @@
 package com.example.boschlaser
 
 import android.content.Context
-import android.graphics.BitmapFactory
 import android.net.Uri
 import com.example.boschlaser.platform.*
 import com.example.boschlaser.shared.model.*
@@ -12,7 +11,6 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.io.File
-import java.security.MessageDigest
 import java.util.UUID
 
 data class PhotoProject(val project: Project, val assetId: String, val bytes: ByteArray)
@@ -21,7 +19,6 @@ data class PhotoProject(val project: Project, val assetId: String, val bytes: By
 class ProjectServices private constructor(context: Context) {
     private val resolver = context.applicationContext.contentResolver
     private val files = context.applicationContext.filesDir
-    private val previews = File(context.applicationContext.cacheDir, "project-previews")
     private val repository = AndroidProjectRepository(File(files, "projects"))
     private val migration = AndroidLegacyProjectMigration(files, repository)
     private val service = ProjectService(repository, System::currentTimeMillis) { UUID.randomUUID().toString() }
@@ -89,35 +86,11 @@ class ProjectServices private constructor(context: Context) {
         val bytes = repository.loadAsset(project.manifest.projectId, photoId) ?: throw NoSuchElementException()
         PhotoProject(project, photoId, bytes)
     }
-    fun saveSketch(id: String, document: SketchDocument, preview: ByteArray?) = submit {
-        val project = service.saveSketch(id, document)
-        writePreview(id, preview)
-        project
-    }
-    fun saveAnnotation(id: String, assetId: String, document: AnnotationDocument, preview: ByteArray?) = submit {
-        val project = service.saveAnnotation(id, assetId, document)
-        writePreview("$id/$assetId", preview)
-        project
-    }
-    private fun writePreview(key: String, preview: ByteArray?) {
-        if (preview == null) return
-        check(previews.isDirectory || previews.mkdirs())
-        val target = previewFile(key)
-        val temporary = File.createTempFile("preview-", ".tmp", previews)
-        try {
-            temporary.writeBytes(preview)
-            java.nio.file.Files.move(temporary.toPath(), target.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE,
-                java.nio.file.StandardCopyOption.REPLACE_EXISTING)
-        } finally { temporary.delete() }
-    }
+    fun saveSketch(id: String, document: SketchDocument) = submit { service.saveSketch(id, document) }
+    fun saveAnnotation(id: String, assetId: String, document: AnnotationDocument) =
+        submit { service.saveAnnotation(id, assetId, document) }
     fun rename(id: String, name: String) = submit { service.rename(id, name) }
-    fun delete(id: String) = submit {
-        val project = service.load(id)
-        service.delete(id)
-        previewFile(id).delete()
-        project?.annotations?.keys?.forEach { previewFile("$id/$it").delete() }
-        Unit
-    }
+    fun delete(id: String) = submit { service.delete(id) }
     /** Picker grants are used immediately; the application queue owns and closes every stream. */
     fun importProject(uri: Uri): Deferred<Project> = submit {
         val imported = resolver.openInputStream(uri).use { input ->
@@ -130,30 +103,13 @@ class ProjectServices private constructor(context: Context) {
         resolver.openOutputStream(uri, "wt").use { output -> repository.export(id, requireNotNull(output)) }
     }
     fun flush() = submit { Unit }
-    suspend fun thumbnail(id: String, targetSize: Int, assetId: String? = null) = withContext(Dispatchers.IO) {
+    internal suspend fun loadSketchPreview(id: String): SketchDocument? {
         flush().await()
-        require(targetSize > 0)
-        val cached = previewFile(if (assetId == null) id else "$id/$assetId")
-        val kind = if (assetId == null) LegacyProjectKind.SKETCH else LegacyProjectKind.ANNOTATION
-        val legacyId = id.removePrefix(kind.prefix)
-        val file = if (cached.isFile) cached else if (id.startsWith(kind.prefix) &&
-            runCatching { UUID.fromString(legacyId).toString() == legacyId.lowercase() }.getOrDefault(false))
-            File(files, "${kind.directory}/$legacyId/preview.png") else null
-        if (file == null || !file.isFile) {
-            if (assetId == null) return@withContext null
-            val bytes = repository.loadAsset(id, assetId) ?: return@withContext null
-            return@withContext com.example.boschlaser.platform.AndroidPhotoCodec.decode(bytes, targetSize)
-        }
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeFile(file.absolutePath, bounds)
-        var sample = 1
-        while (bounds.outWidth / sample > targetSize || bounds.outHeight / sample > targetSize) sample *= 2
-        BitmapFactory.decodeFile(file.absolutePath, BitmapFactory.Options().apply { inSampleSize = sample })
+        return repository.loadSketchPreview(id)
     }
-    private fun previewFile(id: String): File {
-        val key = MessageDigest.getInstance("SHA-256").digest(id.toByteArray(Charsets.UTF_8))
-            .joinToString("") { (it.toInt() and 255).toString(16).padStart(2, '0') }
-        return File(previews, "$key.png")
+    internal suspend fun loadPhotoPreview(id: String, assetId: String): Pair<AnnotationDocument, ByteArray>? {
+        flush().await()
+        return repository.loadPhotoPreview(id, assetId)
     }
     companion object {
         @Volatile private var instance: ProjectServices? = null

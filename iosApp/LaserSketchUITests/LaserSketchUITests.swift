@@ -23,14 +23,129 @@ final class LaserSketchUITests: XCTestCase {
         let field = app.textViews.firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.tap()
-        field.typeText("iOS regression")
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
         // A fresh simulator can present Apple's slide-to-type introduction.
         let keyboardIntroduction = app.buttons["Continue"]
-        if keyboardIntroduction.exists { keyboardIntroduction.tap() }
-        XCTAssertTrue(NSPredicate(format: "label == %@", "iOS regression").evaluate(with: field))
+        if keyboardIntroduction.waitForExistence(timeout: 2) { keyboardIntroduction.tap() }
+        field.typeText("iOS regression")
+        XCTAssertEqual(field.label, "iOS regression")
         button("Apply").tap()
         XCTAssertTrue(button("Settings").waitForExistence(timeout: 10))
         XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
+    }
+
+    func testRoomLabelCalculatesQuantitiesAndSurvivesReopening() {
+        createSketch()
+        func point(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate {
+            app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y))
+        }
+        func selectRoomTool() {
+            let room = button("Room")
+            let toolbarY = button("Wall").frame.midY - app.frame.minY
+            let corner = app.coordinate(withNormalizedOffset: .zero)
+            let start = corner.withOffset(CGVector(dx: app.frame.width * 0.65, dy: toolbarY))
+            let finish = corner.withOffset(CGVector(dx: app.frame.width * 0.17, dy: toolbarY))
+            for _ in 0..<4 where !room.isHittable {
+                start.press(forDuration: 0.1, thenDragTo: finish, withVelocity: .slow, thenHoldForDuration: 0.4)
+            }
+            XCTAssertTrue(room.isHittable)
+            room.tap()
+            let quantities = button("Room quantities")
+            if !quantities.waitForExistence(timeout: 2) { room.tap() }
+            XCTAssertTrue(quantities.waitForExistence(timeout: 5))
+        }
+        button("Wall").tap()
+        let corners: [(CGFloat, CGFloat)] = [(0.24, 0.40), (0.74, 0.40), (0.74, 0.63), (0.24, 0.63), (0.24, 0.40)]
+        for (x, y) in corners {
+            point(x, y).tap()
+        }
+        XCTAssertTrue(app.staticTexts["Walls: 4 · Openings: 0 · Columns: 0"].waitForExistence(timeout: 5))
+        selectRoomTool()
+        point(0.5, 0.52).tap()
+        XCTAssertFalse(app.textViews.firstMatch.exists)
+        button("Room quantities").tap()
+        XCTAssertTrue(app.staticTexts["Room 1"].firstMatch.waitForExistence(timeout: 5))
+        let calculated = app.staticTexts.matching(
+            NSPredicate(format: "label CONTAINS %@ AND NOT (label BEGINSWITH %@)", "m²", "Total")
+        ).firstMatch
+        XCTAssertTrue(calculated.waitForExistence(timeout: 5))
+        button("OK").tap()
+        let before = app.screenshot().image.cgImage!
+        point(0.5, 0.52).tap()
+        XCTAssertTrue(app.staticTexts["Room properties"].firstMatch.waitForExistence(timeout: 5))
+        let area = app.staticTexts.matching(
+            NSPredicate(format: "label MATCHES %@", "[0-9]+[.][0-9]{2} m²")
+        ).firstMatch
+        XCTAssertTrue(area.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["m²"].firstMatch.exists)
+        let selected = app.screenshot()
+        let after = selected.image.cgImage!
+        let canvas = CGRect(x: CGFloat(before.width) * 0.23, y: CGFloat(before.height) * 0.39,
+                            width: CGFloat(before.width) * 0.52, height: CGFloat(before.height) * 0.25)
+        XCTAssertNotEqual(before.cropping(to: canvas)!.dataProvider!.data! as Data,
+                          after.cropping(to: canvas)!.dataProvider!.data! as Data)
+        let attachment = XCTAttachment(screenshot: selected)
+        attachment.name = "Selected room boundary and diagonals"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+        point(0.5, 0.52).press(forDuration: 0.1, thenDragTo: point(0.5, 0.57))
+        XCTAssertTrue(app.staticTexts["Room properties"].firstMatch.exists)
+        let moved = app.screenshot().image.cgImage!
+        XCTAssertNotEqual(after.cropping(to: canvas)!.dataProvider!.data! as Data,
+                          moved.cropping(to: canvas)!.dataProvider!.data! as Data)
+        button("Undo").tap()
+        point(0.5, 0.52).tap()
+        XCTAssertTrue(app.staticTexts["Room properties"].firstMatch.waitForExistence(timeout: 5))
+        let rename = app.textViews.firstMatch
+        XCTAssertTrue(rename.waitForExistence(timeout: 5))
+        rename.tap()
+        rename.typeText(" Study")
+        button("Unit").tap()
+        app.staticTexts["cm²"].firstMatch.tap()
+        let converted = app.staticTexts.matching(
+            NSPredicate(format: "label MATCHES %@", "[0-9]+[.][0-9]{2} cm²")
+        ).firstMatch
+        XCTAssertTrue(converted.waitForExistence(timeout: 5))
+        let convertedArea = converted.label
+        let quantities = app.staticTexts.matching(
+            NSPredicate(format: "label BEGINSWITH %@ AND label ENDSWITH %@", convertedArea + "  ·  ", " cm")
+        ).firstMatch
+        button("Apply").tap()
+        XCTAssertTrue(app.staticTexts["Room properties"].firstMatch.exists)
+        selectRoomTool()
+        button("Room quantities").tap()
+        XCTAssertTrue(app.staticTexts["Room 1 Study"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(quantities.exists)
+        button("OK").tap()
+        button("Save and close").tap()
+        XCTAssertTrue(button("Floor sketch").waitForExistence(timeout: 10))
+        button("Floor sketch").tap()
+        selectRoomTool()
+        button("Room quantities").tap()
+        XCTAssertTrue(app.staticTexts["Room 1 Study"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(quantities.exists)
+        button("OK").tap()
+        button("Finish").tap()
+        point(0.5, 0.40).tap()
+        XCTAssertTrue(button("Delete").waitForExistence(timeout: 5))
+        button("Delete").tap()
+        XCTAssertTrue(app.staticTexts["Walls: 3 · Openings: 0 · Columns: 0"].waitForExistence(timeout: 5))
+        point(0.5, 0.52).tap()
+        XCTAssertTrue(app.staticTexts["Room properties"].firstMatch.waitForExistence(timeout: 5))
+        let openRoom = XCTAttachment(screenshot: app.screenshot())
+        openRoom.name = "Open room label"
+        openRoom.lifetime = .keepAlways
+        add(openRoom)
+        XCTAssertTrue(app.staticTexts["Room boundary changed or overlaps another label."].waitForExistence(timeout: 5))
+        button("Undo").tap()
+        point(0.5, 0.52).tap()
+        XCTAssertTrue(app.staticTexts[convertedArea].firstMatch.waitForExistence(timeout: 5))
+    }
+
+    func testToolbarOmitsDecorationPlacement() {
+        createSketch()
+        XCTAssertTrue(button("Dimension").exists)
+        XCTAssertFalse(button("Decorations").exists)
     }
 
     func testHomeLanguageSwitchAndPersistence() throws {
@@ -62,6 +177,68 @@ final class LaserSketchUITests: XCTestCase {
         button(language).tap()
         button("Follow system").tap()
         XCTAssertTrue(button("New sketch").waitForExistence(timeout: 5))
+    }
+
+    func testReturnStairDragCommitsOneUndoablePlacement() {
+        createSketch()
+        let stair = button("Stair")
+        XCTAssertTrue(stair.waitForExistence(timeout: 5))
+        if !stair.isHittable {
+            let toolbarY = button("Wall").frame.midY - app.frame.minY
+            let corner = app.coordinate(withNormalizedOffset: .zero)
+            let start = corner.withOffset(CGVector(dx: app.frame.width * 0.65, dy: toolbarY))
+            let finish = corner.withOffset(CGVector(dx: app.frame.width * 0.2, dy: toolbarY))
+            start.press(forDuration: 0.1, thenDragTo: finish, withVelocity: .slow, thenHoldForDuration: 0.4)
+        }
+        XCTAssertTrue(stair.isHittable)
+        stair.tap()
+        let returnStair = app.staticTexts["Return"].firstMatch
+        // A tap during toolbar deceleration can stop the scroll without selecting the tool.
+        if !returnStair.waitForExistence(timeout: 2) { stair.tap() }
+        XCTAssertTrue(returnStair.waitForExistence(timeout: 5))
+        returnStair.tap()
+        let undo = button("Undo")
+        XCTAssertFalse(undo.isEnabled)
+        let origin = app.coordinate(withNormalizedOffset: CGVector(dx: 0.14, dy: 0.48))
+        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.44, dy: 0.48))
+        origin.press(forDuration: 0.1, thenDragTo: end)
+        XCTAssertTrue(button("Delete").waitForExistence(timeout: 5))
+        XCTAssertTrue(undo.isEnabled)
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = "Placed return stair"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+        undo.tap()
+        XCTAssertTrue(button("Delete").waitForNonExistence(timeout: 5))
+        XCTAssertFalse(undo.isEnabled)
+    }
+
+    func testBoxSelectionDirectionAndUndo() {
+        createSketch()
+        func point(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate {
+            app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y))
+        }
+        button("Wall").tap()
+        point(0.25, 0.48).tap()
+        point(0.75, 0.48).tap()
+        button("Finish").tap()
+        let oneWall = app.staticTexts["Walls: 1 · Openings: 0 · Columns: 0"]
+        XCTAssertTrue(oneWall.waitForExistence(timeout: 5))
+
+        let boxSelect = app.descendants(matching: .any).matching(identifier: "Box Select").firstMatch
+        XCTAssertTrue(boxSelect.waitForExistence(timeout: 5))
+        boxSelect.tap()
+        let left = point(0.40, 0.40)
+        let right = point(0.60, 0.56)
+        left.press(forDuration: 0.1, thenDragTo: right)
+        XCTAssertFalse(button("Delete").exists)
+
+        right.press(forDuration: 0.1, thenDragTo: left)
+        XCTAssertTrue(app.staticTexts["Selected: 1"].waitForExistence(timeout: 5))
+        button("Delete").tap()
+        XCTAssertTrue(app.staticTexts["Walls: 0 · Openings: 0 · Columns: 0"].waitForExistence(timeout: 5))
+        button("Undo").tap()
+        XCTAssertTrue(oneWall.waitForExistence(timeout: 5))
     }
 
     func testWallPlacementUndoAndSavedProjectSurvivesRelaunch() throws {
@@ -104,11 +281,24 @@ final class LaserSketchUITests: XCTestCase {
     func testDimensionDrivesWallUsingSharedCanvas() throws {
         createSketch()
         button("Wall").tap()
+        let toolbarY = button("Wall").frame.midY - app.frame.minY
+        let corner = app.coordinate(withNormalizedOffset: .zero)
+        let toolbarLeft = corner.withOffset(CGVector(dx: app.frame.width * 0.17, dy: toolbarY))
+        let toolbarRight = corner.withOffset(CGVector(dx: app.frame.width * 0.65, dy: toolbarY))
+        func selectTool(_ name: String, from start: XCUICoordinate, to end: XCUICoordinate) {
+            let tool = button(name)
+            for _ in 0..<4 where !tool.isHittable {
+                start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.4)
+            }
+            XCTAssertTrue(tool.isHittable)
+            tool.tap()
+            if !tool.isSelected { tool.tap() }
+            XCTAssertTrue(tool.isSelected)
+        }
         let origin = app.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.48))
         let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.48))
         origin.tap(); end.tap()
-        button("Dimension").tap()
-        XCTAssertTrue(button("Dimension").isSelected)
+        selectTool("Dimension", from: toolbarRight, to: toolbarLeft)
         origin.tap(); end.tap()
         let dimension = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.64))
         dimension.tap()
@@ -117,8 +307,7 @@ final class LaserSketchUITests: XCTestCase {
         previewAttachment.lifetime = .keepAlways
         add(previewAttachment)
         XCTAssertTrue(app.staticTexts["Dimensions: 1"].waitForExistence(timeout: 5))
-        button("Select").tap()
-        XCTAssertTrue(button("Select").isSelected)
+        selectTool("Select", from: toolbarLeft, to: toolbarRight)
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.48)).tap()
         let beforeDrive = app.screenshot().image.cgImage!
         dimension.tap()
@@ -172,31 +361,39 @@ final class LaserSketchUITests: XCTestCase {
         let thumbnail = app.images.matching(identifier: "PXGGridLayout-Info").firstMatch
         XCTAssertTrue(thumbnail.waitForExistence(timeout: 45))
         thumbnail.tap()
-        XCTAssertTrue(button("Share image").waitForExistence(timeout: 15))
+        XCTAssertTrue(button("Use original").waitForExistence(timeout: 15))
+        button("Use original").tap()
+        XCTAssertTrue(button("Share").waitForExistence(timeout: 15))
         let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.36))
         let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.4))
         start.press(forDuration: 0.1, thenDragTo: end)
-        XCTAssertTrue(app.staticTexts["Annotations: 1"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.descendants(matching: .any)["Annotations: 1"].waitForExistence(timeout: 5))
         button("Text").tap()
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.38)).tap()
-        XCTAssertTrue(app.staticTexts["Annotations: 2"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.descendants(matching: .any)["Annotations: 2"].waitForExistence(timeout: 5))
+        app.buttons["annotation-label-menu"].tap()
         let field = app.textViews.firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.tap()
+        let introduction = app.buttons["Continue"]
+        if introduction.waitForExistence(timeout: 2) { introduction.tap() }
         field.typeText("Photo fixture")
+        button("Finish").tap()
         button("Angle").tap()
         for point in [CGVector(dx: 0.2, dy: 0.32), CGVector(dx: 0.4, dy: 0.4), CGVector(dx: 0.6, dy: 0.32)] {
             app.coordinate(withNormalizedOffset: point).tap()
         }
-        XCTAssertTrue(app.staticTexts["Annotations: 3"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.descendants(matching: .any)["Annotations: 3"].waitForExistence(timeout: 5))
         button("Area").tap()
         for point in [CGVector(dx: 0.2, dy: 0.35), CGVector(dx: 0.4, dy: 0.45), CGVector(dx: 0.6, dy: 0.35)] {
             app.coordinate(withNormalizedOffset: point).tap()
         }
         button("Finish").tap()
-        XCTAssertTrue(app.staticTexts["Annotations: 4"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.descendants(matching: .any)["Annotations: 4"].waitForExistence(timeout: 5))
         button("Delete").tap()
-        XCTAssertTrue(app.staticTexts["Annotations: 3"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.descendants(matching: .any)["Annotations: 3"].waitForExistence(timeout: 5))
+        button("Share").tap()
+        XCTAssertTrue(button("Share image").waitForExistence(timeout: 5))
         button("Save to Photos").tap()
         XCTAssertTrue(app.staticTexts["Saved to Photos"].waitForExistence(timeout: 15))
         button("Save and close").tap()
@@ -207,7 +404,7 @@ final class LaserSketchUITests: XCTestCase {
         XCTAssertTrue(project.waitForExistence(timeout: 10))
         project.tap()
         button("Photo 1").tap()
-        XCTAssertTrue(app.staticTexts["Annotations: 3"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.descendants(matching: .any)["Annotations: 3"].waitForExistence(timeout: 10))
         let attachment = XCTAttachment(screenshot: app.screenshot())
         attachment.name = "Restored photo annotation"
         attachment.lifetime = .keepAlways

@@ -56,6 +56,8 @@ kotlin {
             implementation(compose.components.resources)
         }
         commonTest.dependencies { implementation(kotlin("test")) }
+        // Native Skia is required by pixel-level canvas regression tests on the JVM.
+        jvmTest.dependencies { implementation(compose.desktop.currentOs) }
     }
 }
 

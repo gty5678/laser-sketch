@@ -21,6 +21,19 @@ class SketchWallPathCacheTest {
         assertNotSame(screen, cache.get(document, .6) { Any() })
     }
 
+    @Test fun continuousZoomReusesWorldNetworkUntilPixelGeometryChanges() {
+        val cache = SketchWallPathCache<Any>()
+        fun network(scale: Double) = cache.get(document, wallPathGeometryKey(document, scale)) { Any() }
+        val original = network(.12)
+        repeat(100) { assertSame(original, network(.05 + it * .01)) }
+        val thin = document.copy(walls = mapOf(wall.id to wall.copy(thickness = 50.0)))
+        assertNotEquals(wallPathGeometryKey(thin, .025), wallPathGeometryKey(thin, .03))
+        assertEquals(0.0, wallPathGeometryKey(thin, .1))
+        val short = document.copy(walls = mapOf(wall.id to wall.copy(end = Vec2(10.0, 0.0))))
+        assertNotEquals(wallPathGeometryKey(short, .05), wallPathGeometryKey(short, .06))
+        assertEquals(0.0, wallPathGeometryKey(short, .12))
+    }
+
     @Test fun geometryMaterialAndOpeningChangesInvalidatePaths() {
         val changes = listOf(
             document.copy(walls = mapOf(wall.id to wall.copy(end = Vec2(2500.0, 100.0)))),

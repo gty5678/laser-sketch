@@ -1,15 +1,27 @@
 package com.example.boschlaser.shared.model
 
-/** Semantic data only; polygons, selection, camera and previews are deliberately derived. */
+/** Semantic data only; render paths, selection, camera and previews are deliberately derived. */
 data class SketchDocument(
     val formatVersion: Int = 1,
     val walls: Map<String, Wall> = emptyMap(),
     val openings: Map<String, Opening> = emptyMap(),
     val columns: Map<String, Column> = emptyMap(),
     val dimensions: Map<String, WallDimension> = emptyMap(),
+    val decorations: Map<String, Decoration> = emptyMap(),
+    val stairs: Map<String, Stair> = emptyMap(),
+    val boards: Map<String, Board> = emptyMap(),
+    val rooms: Map<String, RoomLabel> = emptyMap(),
 ) {
+    val hasGeometry: Boolean
+        get() = walls.isNotEmpty() || columns.isNotEmpty() || decorations.isNotEmpty() ||
+            stairs.isNotEmpty() || boards.isNotEmpty()
+
     init {
         require(formatVersion == 1)
+        require(rooms.all { (id, room) -> id == room.id })
+        require(decorations.all { (id, item) -> id == item.id })
+        require(stairs.all { (id, stair) -> id == stair.id })
+        require(boards.all { (id, board) -> id == board.id })
         require(walls.all { (id, wall) -> id == wall.id })
         require(openings.all { (id, opening) -> id == opening.id && opening.hostWallId in walls })
         require(columns.all { (id, column) -> id == column.id })

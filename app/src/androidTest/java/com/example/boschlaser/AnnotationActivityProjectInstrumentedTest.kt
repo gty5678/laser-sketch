@@ -154,7 +154,7 @@ class AnnotationActivityProjectInstrumentedTest {
         val assetId = project.annotations.keys.single()
         val mark = DimensionAnnotation("dimension", PhotoPoint(.251234567891, .501234567891), PhotoPoint(.751234567891, .501234567891), "Original", -65536)
         val document = AnnotationDocument(mapOf(mark.id to mark), assetId)
-        services.saveAnnotation(project.manifest.projectId, assetId, document, null).awaitResult()
+        services.saveAnnotation(project.manifest.projectId, assetId, document).awaitResult()
         val scenario = ActivityScenario.launch<AnnotationActivity>(Intent(context, AnnotationActivity::class.java)
             .putExtra(AnnotationActivity.EXTRA_PROJECT_ID, project.manifest.projectId))
         var scenarioClosed = false
@@ -194,7 +194,7 @@ class AnnotationActivityProjectInstrumentedTest {
         val assetId = project.annotations.keys.single()
         val document = AnnotationDocument(mapOf("text" to TextAnnotation("text", PhotoPoint(.3, .4), "Confirmed", -1)), assetId)
         try {
-            services.saveAnnotation(id, assetId, document, null).awaitResult()
+            services.saveAnnotation(id, assetId, document).awaitResult()
             val retried = services.createAnnotation("Retry fixture", byteArrayOf(0), 1, 1, id).awaitResult()
             assertEquals("First fixture", retried.manifest.name)
             assertEquals(document, retried.annotations.getValue(assetId))
@@ -251,7 +251,7 @@ class AnnotationActivityProjectInstrumentedTest {
         val project = services.createAnnotation("Placement fixture", jpeg, 400, 400).awaitResult()
         val asset = project.annotations.keys.single()
         val anchor = TextAnnotation("anchor", PhotoPoint(.1, .1), "Fixture", -1)
-        services.saveAnnotation(project.manifest.projectId, asset, AnnotationDocument(mapOf(anchor.id to anchor), asset), null).awaitResult()
+        services.saveAnnotation(project.manifest.projectId, asset, AnnotationDocument(mapOf(anchor.id to anchor), asset)).awaitResult()
         val scenario = ActivityScenario.launch<AnnotationActivity>(Intent(context, AnnotationActivity::class.java)
             .putExtra(AnnotationActivity.EXTRA_PROJECT_ID, project.manifest.projectId))
         fun dimension(y: Double) {
@@ -323,7 +323,7 @@ class AnnotationActivityProjectInstrumentedTest {
         val dimension = DimensionAnnotation("style-dimension", PhotoPoint(.251234567891, .701234567891),
             PhotoPoint(.751234567891, .701234567891), "Original", -65536, thicknessPreset = 0)
         val document = AnnotationDocument(mapOf(text.id to text, dimension.id to dimension), asset)
-        services.saveAnnotation(project.manifest.projectId, asset, document, null).awaitResult()
+        services.saveAnnotation(project.manifest.projectId, asset, document).awaitResult()
         val scenario = ActivityScenario.launch<AnnotationActivity>(Intent(context, AnnotationActivity::class.java)
             .putExtra(AnnotationActivity.EXTRA_PROJECT_ID, project.manifest.projectId))
         fun select(point: PhotoPoint) {
@@ -387,7 +387,7 @@ class AnnotationActivityProjectInstrumentedTest {
         val angle = AngleAnnotation("input-angle", PhotoPoint(.301234567891, .301234567891),
             PhotoPoint(.651234567891, .301234567891), PhotoPoint(.301234567891, .651234567891), "45", -65536)
         val document = AnnotationDocument(mapOf(angle.id to angle), asset)
-        services.saveAnnotation(project.manifest.projectId, asset, document, null).awaitResult()
+        services.saveAnnotation(project.manifest.projectId, asset, document).awaitResult()
         val scenario = ActivityScenario.launch<AnnotationActivity>(Intent(context, AnnotationActivity::class.java)
             .putExtra(AnnotationActivity.EXTRA_PROJECT_ID, project.manifest.projectId))
         try {
@@ -425,7 +425,7 @@ class AnnotationActivityProjectInstrumentedTest {
         val area = AreaAnnotation("input-area", listOf(PhotoPoint(.201234567891, .201234567891),
             PhotoPoint(.801234567891, .201234567891), PhotoPoint(.501234567891, .801234567891)), "12.5 cm²", -65536)
         val document = AnnotationDocument(mapOf(area.id to area), asset)
-        services.saveAnnotation(project.manifest.projectId, asset, document, null).awaitResult()
+        services.saveAnnotation(project.manifest.projectId, asset, document).awaitResult()
         val scenario = ActivityScenario.launch<AnnotationActivity>(Intent(context, AnnotationActivity::class.java)
             .putExtra(AnnotationActivity.EXTRA_PROJECT_ID, project.manifest.projectId))
         try {

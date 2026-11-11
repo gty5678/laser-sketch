@@ -1,5 +1,6 @@
 package com.example.boschlaser.shared.editor
 
+import com.example.boschlaser.shared.command.*
 import com.example.boschlaser.shared.model.SketchDocument
 
 object SelectionManager {
@@ -8,6 +9,29 @@ object SelectionManager {
         is Selection.Column -> selection.takeIf { it.id in document.columns }
         is Selection.Opening -> selection.takeIf { it.id in document.openings }
         is Selection.Dimension -> selection.takeIf { it.id in document.dimensions }
+        is Selection.Decoration -> selection.takeIf { it.id in document.decorations }
+        is Selection.Stair -> selection.takeIf { it.id in document.stairs }
+        is Selection.Board -> selection.takeIf { it.id in document.boards }
         null -> null
+    }
+
+    fun delete(selection: Selection): SketchCommand = when (selection) {
+        is Selection.Wall -> DeleteWallCommand(selection.id)
+        is Selection.Column -> DeleteColumnCommand(selection.id)
+        is Selection.Opening -> DeleteOpeningCommand(selection.id)
+        is Selection.Dimension -> DeleteWallDimensionCommand(selection.id)
+        is Selection.Decoration -> DeleteDecorationCommand(selection.id)
+        is Selection.Stair -> DeleteStairCommand(selection.id)
+        is Selection.Board -> DeleteBoardCommand(selection.id)
+    }
+
+    internal fun deleteAll(selections: Set<Selection>) = SketchCommand { document ->
+        if (selections.isEmpty() || selections.any { valid(document, it) == null }) return@SketchCommand null
+        var result = document
+        for (selection in selections) {
+            // An earlier deletion may already have removed a hosted opening or dependent dimension.
+            if (valid(result, selection) != null) result = delete(selection).apply(result) ?: return@SketchCommand null
+        }
+        result
     }
 }

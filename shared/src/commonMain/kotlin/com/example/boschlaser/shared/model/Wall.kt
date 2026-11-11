@@ -15,9 +15,11 @@ data class Wall(
     val alignment: WallAlignment = WallAlignment.CENTER,
     val measuredLength: Double? = null,
     val fill: WallFill = WallFill.BLANK,
+    val height: Double = 2800.0,
 ) {
     init {
         require(id.isNotBlank())
+        require(height.isFinite() && height > 0.0 && height <= 100000.0)
         require(thickness.isFinite() && thickness > 0.0)
         require(measuredLength == null || measuredLength.isFinite() && measuredLength > 0.0)
     }

@@ -6,6 +6,50 @@ import com.example.boschlaser.shared.model.*
 import kotlin.test.*
 
 class SketchExportLayoutTest {
+    @Test fun distantRoomIsFramedForExportButDoesNotShrinkTheThumbnail() {
+        val room = RoomLabel("room", "Room", Vec2(50000.0, 0.0))
+        val document = SketchDocument(rooms = mapOf(room.id to room))
+        val size = Vec2(1600.0, 1200.0)
+        assertEquals(size * .5, sketchExportViewport(document, size).worldToScreen(room.anchor))
+        assertEquals(SketchDocument(), sketchThumbnailDocument(document))
+    }
+
+    @Test fun longWallFitsTheThumbnailWithoutChangingExportScaleLimits() {
+        val wall = Wall("wall", Vec2(0.0, 0.0), Vec2(60000.0, 0.0))
+        val document = SketchDocument(walls = mapOf(wall.id to wall))
+        val size = Vec2(240.0, 240.0)
+        val preview = sketchThumbnailViewport(document, size)
+        assertTrue(preview.worldToScreen(wall.start).x > 0.0)
+        assertTrue(preview.worldToScreen(wall.end).x < size.x)
+        assertEquals(.03, sketchExportViewport(document, size).scale, 1e-12)
+    }
+
+    @Test fun thumbnailHidesStairDirectionsAndRoomLabelsWhileEditingKeepsThem() {
+        val thumbnail = sketchThumbnailSceneOptions()
+        assertFalse(thumbnail.showStairDirectionLabels)
+        assertFalse(thumbnail.showRoomLabels)
+        val editing = SketchSceneOptions(100.0, rotationHandleOffsetPx = 0.0)
+        assertTrue(editing.showStairDirectionLabels)
+        assertTrue(editing.showRoomLabels)
+    }
+
+    @Test fun thumbnailOmitsDimensionsWithoutChangingSourceAndScalesWithDensity() {
+        val wall = Wall("wall", Vec2(0.0, 0.0), Vec2(3000.0, 0.0))
+        val other = wall.copy(id = "other", start = Vec2(0.0, 2000.0), end = Vec2(3000.0, 2000.0))
+        val dimension = WallDimension("dimension", WallFaceReference(wall.id, WallFaceSide.LEFT),
+            WallFaceReference(other.id, WallFaceSide.RIGHT), Vec2(50000.0, 50000.0))
+        val source = SketchDocument(walls = mapOf(wall.id to wall, other.id to other), dimensions = mapOf(dimension.id to dimension))
+        val thumbnail = sketchThumbnailDocument(source)
+        assertTrue(thumbnail.dimensions.isEmpty())
+        assertEquals(source.walls, thumbnail.walls)
+        assertEquals(dimension, source.dimensions[dimension.id])
+        val small = sketchThumbnailViewport(thumbnail, Vec2(180.0, 240.0))
+        val large = sketchThumbnailViewport(thumbnail, Vec2(540.0, 720.0))
+        assertEquals(small.scale * 3.0, large.scale, 1e-12)
+        assertEquals(small.offset.x * 3.0, large.offset.x, 1e-9)
+        assertEquals(small.offset.y * 3.0, large.offset.y, 1e-9)
+    }
+
     @Test fun emptyExportRetainsDefaultBoundsAndNinetyPixelMargin() {
         val document = SketchDocument()
         val bounds = sketchContentBounds(document)

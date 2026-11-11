@@ -31,7 +31,7 @@ class SketchMeasurePlacementInstrumentedTest {
         val initial = SketchDocument(walls = mapOf(wall.id to wall), openings = mapOf(door.id to door),
             columns = mapOf(rectangle.id to rectangle, circle.id to circle))
         val project = runBlocking { services.createSketch("Measure edge fixture").await() }
-        runBlocking { services.saveSketch(project.manifest.projectId, initial, null).await() }
+        runBlocking { services.saveSketch(project.manifest.projectId, initial).await() }
         val scenario = ActivityScenario.launch<SketchActivity>(Intent(context, SketchActivity::class.java)
             .putExtra(SketchActivity.EXTRA_PROJECT_ID, project.manifest.projectId))
         fun view(activity: SketchActivity) = SketchActivity::class.java.getDeclaredField("sketchView")

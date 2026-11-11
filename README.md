@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="app/src/main/res/mipmap-xxxhdpi/ic_launcher.webp" width="120" alt="LaserSketch 应用图标">
+<img src="docs/assets/lasersketch-logo.png" width="144" alt="LaserSketch Logo：工程平面图与红色尺寸标注">
 
 <h1>LaserSketch</h1>
 
@@ -45,6 +45,7 @@ Android 与 iOS 复用 Kotlin Multiplatform 核心和 Compose 界面，分别提
 - 添加矩形柱和圆柱
 - 方柱支持通过独立旋转手柄按 15°吸附旋转，也可在属性面板输入精确角度；旋转角度随草稿保存
 - 添加门、窗并调整位置、宽度和方向
+- 点击墙体围合的房间添加标签，自动计算墙内面积和周长，查看工程量汇总
 - 选择、移动和删除图形
 - 将墙体连接、延长或拉直为水平/垂直
 - 支持直角和斜角 T 型墙体融合：支墙端部的两个角分别贴合主墙远侧墙面，接头内部连续，不出现楔形缺口、横穿边线或突出主墙的墙角

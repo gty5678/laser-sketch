@@ -1,5 +1,8 @@
 package com.example.boschlaser
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+
 import com.example.boschlaser.shared.editor.PlacementSettings
 import com.example.boschlaser.platform.androidSketchDrawingStyle
 import com.example.boschlaser.platform.AndroidCanvasDrawing
@@ -45,9 +48,6 @@ import com.example.boschlaser.shared.command.SketchCommand
 import com.example.boschlaser.shared.command.WallEditStatus
 import com.example.boschlaser.shared.model.WallAnchor
 import com.example.boschlaser.shared.model.WallAlignment
-import com.example.boschlaser.shared.command.DeleteWallCommand
-import com.example.boschlaser.shared.command.DeleteColumnCommand
-import com.example.boschlaser.shared.command.DeleteOpeningCommand
 import com.example.boschlaser.shared.command.ResizeColumnCommand
 import com.example.boschlaser.shared.command.RotateColumnCommand
 import com.example.boschlaser.shared.command.ChangeOpeningPropertiesCommand
@@ -66,13 +66,16 @@ import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 
-enum class SketchMode { SELECT, WALL, RECT_COLUMN, CIRCLE_COLUMN, DOOR, WINDOW, MEASURE, SPLIT, DIMENSION }
+enum class SketchMode { SELECT, PAN, WALL, RECT_COLUMN, CIRCLE_COLUMN, DOOR, WINDOW, MEASURE, SPLIT, DIMENSION, BOARD, STAIR, DECORATION, ROOM }
 
 enum class WallJoinResult { SUCCESS, SAME_WALL, WALL_NOT_FOUND, PARALLEL, OPENING_CONFLICT }
 
 enum class WallExtendResult { SUCCESS, SAME_WALL, WALL_NOT_FOUND, PARALLEL, ALREADY_REACHES, TARGET_MISSED, OPENING_CONFLICT }
 
 sealed class SketchSelection {
+    data class Decoration(val id: String) : SketchSelection()
+    data class Stair(val id: String) : SketchSelection()
+    data class Board(val id: String) : SketchSelection()
     data class Wall(val wall: SketchWall) : SketchSelection()
     data class Column(val column: SketchColumn) : SketchSelection()
     data class Opening(val opening: SketchOpening) : SketchSelection()
@@ -96,7 +99,7 @@ class SketchView @JvmOverloads constructor(
     }
 
     private val renderGeneration = mutableIntStateOf(0)
-    private val editor = SketchEditor()
+    private val editor = SketchEditor(roomDefaultName = { resources.getString(R.string.room_default_name, it) })
     private val projection = SketchCoreProjection()
     private val walls get() = projection.state(editor.renderDocument).walls
     private val columns get() = projection.state(editor.renderDocument).columns
@@ -149,6 +152,7 @@ class SketchView @JvmOverloads constructor(
     private var offsetY = 0f
     private var initializedCamera = false
     private var multiTouchScale = false
+    private var navigationFocus: Vec2? = null
     private var openingConflictOnLastWallEdit = false
 
     var onSelectionChanged: ((SketchSelection?) -> Unit)? = null
@@ -186,11 +190,23 @@ class SketchView @JvmOverloads constructor(
         isClickable = true
     }
 
+    fun setAngularDimension(enabled: Boolean) {
+        editor.setAngularDimension(enabled)
+        requestRender()
+    }
+
     fun setMode(value: SketchMode) {
+        val hadAlternateSelection = editor.state.boxSelection != null || editor.state.selectedRoomId != null
         editor.setTool(ToolType.valueOf(value.name))
 
-        if (value != SketchMode.SELECT) clearSelection()
+        if (value != SketchMode.SELECT) clearSelection() else if (hadAlternateSelection) notifySelection()
         requestRender()
+    }
+
+    fun setBoxSelectionEnabled(enabled: Boolean) {
+        editor.setBoxSelectionEnabled(enabled)
+        requestRender()
+        notifySelection()
     }
 
     fun startWallEdit(operation: WallEditOperation) {
@@ -225,7 +241,46 @@ class SketchView @JvmOverloads constructor(
     }
 
     fun snapshotState() = projection.state(editor.renderDocument)
+    var planLighting by androidx.compose.runtime.mutableStateOf(com.example.boschlaser.shared.geometry.PlanLighting())
+
+    fun updateElevation(id: String, height: Double, sill: Double? = null): Boolean {
+        val applied = editor.execute(com.example.boschlaser.shared.command.ChangeElevationCommand(id, height, sill))
+        if (applied) { requestRender(); onStateChanged?.invoke(); notifySelection() }
+        return applied
+    }
+
     fun snapshotDocument() = editor.document
+
+    fun roomQuantities() = editor.roomQuantities()
+
+    fun selectedRoom() = editor.selectedRoom()
+
+    fun selectRoom(id: String) {
+        editor.selectRoom(id)
+        notifySelection()
+        requestRender()
+    }
+
+    fun saveRoom(target: com.example.boschlaser.shared.geometry.RoomEdit, name: String,
+        unit: com.example.boschlaser.shared.model.RoomUnit? = null): Boolean {
+        val previous = editor.document
+        if (!editor.saveRoom(target, name, unit)) return false
+        if (editor.document !== previous) {
+            requestRender()
+            onStateChanged?.invoke()
+        }
+        return true
+    }
+
+    fun deleteRoom(id: String) {
+        if (editor.deleteRoom(id)) {
+            notifySelection()
+            requestRender()
+            onStateChanged?.invoke()
+        }
+    }
+
+    var onRoomRequested: ((com.example.boschlaser.shared.geometry.RoomEdit) -> Unit)? = null
     internal fun renderDocument() = editor.renderDocument
     internal fun editorState() = editor.state
     internal fun worldToScreen(point: Vec2) = Viewport(scale.toDouble(), Vec2(offsetX.toDouble(), offsetY.toDouble())).worldToScreen(point)
@@ -280,7 +335,7 @@ class SketchView @JvmOverloads constructor(
     }
 
     fun undoPlacement(): Boolean {
-        if (mode != SketchMode.WALL && mode != SketchMode.MEASURE && mode != SketchMode.DIMENSION) return undo()
+        if (mode != SketchMode.STAIR && mode != SketchMode.BOARD && mode != SketchMode.WALL && mode != SketchMode.MEASURE && mode != SketchMode.DIMENSION) return undo()
         val previous = editor.document
         if (!editor.undoPlacement()) return false
 
@@ -290,14 +345,7 @@ class SketchView @JvmOverloads constructor(
     }
 
     fun deleteSelected(): Boolean {
-        val command = when {
-            editor.state.selection is Selection.Dimension -> com.example.boschlaser.shared.command.DeleteWallDimensionCommand(editor.state.selection!!.id)
-            selectedWallId != null -> DeleteWallCommand(selectedWallId!!)
-            selectedColumnId != null -> DeleteColumnCommand(selectedColumnId!!)
-            selectedOpeningId != null -> DeleteOpeningCommand(selectedOpeningId!!)
-            else -> return false
-        }
-        val deleted = editor.execute(command)
+        val deleted = editor.deleteSelection()
         clearSelection()
         if (deleted) {
             requestRender()
@@ -395,9 +443,9 @@ class SketchView @JvmOverloads constructor(
         return true
     }
 
-    fun straightenSelectedWall(moveStart: Boolean): Boolean {
+    fun straightenSelectedWall(moveStart: Boolean? = null): Boolean {
         val wall = selectedWall() ?: return false
-        if (!previewWallEdit(StraightenWallCommand(wall.id, moveStart), recordUndo = true)) return false
+        if (!previewWallEdit(StraightenWallCommand(wall.id, moveStart ?: editor.wallFreeEndpointIsStart(wall.id)), recordUndo = true)) return false
         notifySelection()
         changed()
         return true
@@ -432,6 +480,10 @@ class SketchView @JvmOverloads constructor(
         editor.placement = placementSettings()
         requestRender()
         return true
+    }
+
+    internal fun setContinuousWallDrawing(enabled: Boolean) {
+        editor.continuousWallDrawing = enabled
     }
 
     internal fun wallControlLine(): SketchWallControlLine = currentWallControlLine
@@ -524,11 +576,11 @@ class SketchView @JvmOverloads constructor(
         return true
     }
 
-    fun exportBitmap(widthPx: Int = 1600, heightPx: Int = 1200): Bitmap {
+    fun exportBitmap(widthPx: Int = 1600, heightPx: Int = 1200, transparent: Boolean = false): Bitmap {
         val bitmap = Bitmap.createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
-        canvas.drawColor(Color.WHITE)
-        val viewport = sketchExportViewport(editor.renderDocument, Vec2(widthPx.toDouble(), heightPx.toDouble()))
+        if (!transparent) canvas.drawColor(Color.WHITE)
+        val viewport = sketchExportViewport(editor.renderDocument, Vec2(widthPx.toDouble(), heightPx.toDouble()), planLighting)
         drawScene(canvas, viewport, false, false)
         return bitmap
     }
@@ -561,7 +613,7 @@ class SketchView @JvmOverloads constructor(
                 Viewport(scale.toDouble(), Vec2(offsetX.toDouble(), offsetY.toDouble())), sceneDrawingStyle(density),
                 SketchSceneOptions(gridDisplayStepMm.toDouble(), showColumnCenter = dragging && !rotatingColumn,
                     rotationHandleOffsetPx = (COLUMN_ROTATION_HANDLE_OFFSET_DP * density.density).toDouble(),
-                    showAutomaticDimensions = automaticDimensionsVisible),
+                    showAutomaticDimensions = automaticDimensionsVisible, lighting = planLighting),
                 androidx.compose.ui.graphics.Color(context.getColor(R.color.white)),
                 MagnifierDrawingStyle(androidx.compose.ui.graphics.Color(context.getColor(R.color.white)),
                     androidx.compose.ui.graphics.Color(context.getColor(R.color.sketch_magnifier_shadow)),
@@ -577,7 +629,7 @@ class SketchView @JvmOverloads constructor(
         val style = sceneDrawingStyle(density)
         val options = SketchSceneOptions(gridDisplayStepMm.toDouble(), grid, selection, true,
             dragging && !rotatingColumn, (COLUMN_ROTATION_HANDLE_OFFSET_DP * density.density).toDouble(),
-            showAutomaticDimensions = automaticDimensionsVisible)
+            showAutomaticDimensions = automaticDimensionsVisible, lighting = planLighting)
         sharedDrawing.draw(canvas, density) {
             drawSketchScene(editor.renderDocument, state, placementSettings(),
                 viewport, Vec2(width.toDouble(), height.toDouble()),
@@ -600,15 +652,61 @@ class SketchView @JvmOverloads constructor(
     internal var drawingWallFill = com.example.boschlaser.shared.model.WallFill.BLANK
         set(value) { field = value; editor.placement = placementSettings(); invalidate() }
 
+    var placementDecoration = com.example.boschlaser.shared.model.Decoration("placement")
+        set(value) { field = value; editor.placement = placementSettings(); requestRender() }
+    fun setDecoration(item: com.example.boschlaser.shared.model.Decoration): Boolean {
+        val changed = editor.execute(com.example.boschlaser.shared.command.UpdateDecorationCommand(item))
+        if (changed) { requestRender(); onStateChanged?.invoke(); notifySelection() }
+        return changed
+    }
+    var placementStair = com.example.boschlaser.shared.model.Stair("placement")
+        set(value) { field = value; editor.placement = placementSettings(); requestRender() }
+    fun setStair(stair: com.example.boschlaser.shared.model.Stair): Boolean {
+        val changed = editor.execute(com.example.boschlaser.shared.command.UpdateStairCommand(stair))
+        if (changed) { requestRender(); onStateChanged?.invoke(); notifySelection() }
+        return changed
+    }
+    var boardShape = com.example.boschlaser.shared.model.BoardShape.RECTANGLE
+        set(value) { editor.cancelPointer(); field = value; editor.placement = placementSettings(); requestRender() }
+    var boardFill = com.example.boschlaser.shared.model.BoardFill.WHITE
+        set(value) { field = value; editor.placement = placementSettings(); requestRender() }
+    fun finishBoardPlacement(): Boolean {
+        val result = editor.finishBoardPlacement()
+        if (result.failure != null) {
+            android.widget.Toast.makeText(context,R.string.board_invalid,android.widget.Toast.LENGTH_SHORT).show()
+            return false
+        }
+        if (result.documentChanged) onStateChanged?.invoke()
+        requestRender(); notifySelection()
+        return true
+    }
+    fun deleteSelectedBoardVertex(): Boolean {
+        val changed = editor.deleteSelectedBoardVertex()
+        if (changed) { requestRender(); onStateChanged?.invoke(); notifySelection() }
+        return changed
+    }
+    fun setBoardShape(id: String, shape: com.example.boschlaser.shared.model.BoardShape): Boolean {
+        val board = editor.document.boards[id] ?: return false
+        val changed = editor.execute(com.example.boschlaser.shared.command.UpdateBoardCommand(board.withShape(shape)))
+        if (changed) { requestRender(); onStateChanged?.invoke(); notifySelection() }
+        return changed
+    }
+    fun setBoardFill(id: String, fill: com.example.boschlaser.shared.model.BoardFill): Boolean {
+        val board = editor.document.boards[id] ?: return false
+        val changed = editor.execute(com.example.boschlaser.shared.command.UpdateBoardCommand(board.copy(fill = fill)))
+        if (changed) { requestRender(); onStateChanged?.invoke(); notifySelection() }
+        return changed
+    }
     private fun placementSettings() = PlacementSettings(currentWallThickness.toDouble(), when (currentWallControlLine) {
         SketchWallControlLine.CENTER -> WallAlignment.CENTER
         SketchWallControlLine.INNER -> WallAlignment.LEFT
         SketchWallControlLine.OUTER -> WallAlignment.RIGHT
     }, defaultDoorWidth.toDouble(), defaultWindowWidth.toDouble(), placementDoorStyle,
-        placementColumnWidth, placementColumnDepth, placementColumnRotation, columnFill = drawingColumnFill, wallFill = drawingWallFill)
+        placementColumnWidth, placementColumnDepth, placementColumnRotation, columnFill = drawingColumnFill, wallFill = drawingWallFill, boardShape = boardShape, boardFill = boardFill, stair = placementStair, decoration = placementDecoration)
 
     private fun sceneDrawingStyle(density: Density): SketchSceneStyle =
         androidSketchDrawingStyle(context, density, COLUMN_ROTATION_HANDLE_RADIUS_DP * density.density).copy(
+            stairUpLabel = context.getString(R.string.stair_up), stairDownLabel = context.getString(R.string.stair_down),
             fixedReferenceLabel = context.getString(R.string.sketch_fixed_reference),
             movingReferenceLabel = context.getString(R.string.sketch_moving_reference))
 
@@ -621,10 +719,20 @@ class SketchView @JvmOverloads constructor(
         if (event.pointerCount > 1 || event.actionMasked == MotionEvent.ACTION_POINTER_DOWN) {
             multiTouchScale = true
         }
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) navigationFocus = null
+        if (event.pointerCount > 1) {
+            val focus = Vec2((0 until event.pointerCount).sumOf { event.getX(it).toDouble() } / event.pointerCount,
+                (0 until event.pointerCount).sumOf { event.getY(it).toDouble() } / event.pointerCount)
+            if (event.actionMasked == MotionEvent.ACTION_MOVE) navigationFocus?.let {
+                offsetX += (focus.x - it.x).toFloat()
+                offsetY += (focus.y - it.y).toFloat()
+            }
+            navigationFocus = if (event.actionMasked == MotionEvent.ACTION_POINTER_UP) null else focus
+        }
         scaleDetector.onTouchEvent(event)
         if (event.pointerCount > 1 || scaleDetector.isInProgress || event.actionMasked == MotionEvent.ACTION_POINTER_DOWN) {
+            if (!zoomGesture) editor.interruptPointerForViewportChange()
             zoomGesture = true
-            editor.interruptPointerForViewportChange()
 
             requestRender()
             return true
@@ -641,9 +749,11 @@ class SketchView @JvmOverloads constructor(
         val world = Viewport(scale.toDouble(), Vec2(offsetX.toDouble(), offsetY.toDouble()))
             .screenToWorld(Vec2(event.x.toDouble(), event.y.toDouble()))
         when (mode) {
+            SketchMode.ROOM, SketchMode.DECORATION, SketchMode.STAIR, SketchMode.BOARD -> handlePlacement(event, world)
             SketchMode.WALL -> handlePlacement(event, world)
             SketchMode.RECT_COLUMN, SketchMode.CIRCLE_COLUMN -> handlePlacement(event, world)
             SketchMode.DOOR, SketchMode.WINDOW, SketchMode.MEASURE, SketchMode.SPLIT, SketchMode.DIMENSION -> handlePlacement(event, world)
+            SketchMode.PAN -> handleSelect(event, world)
             SketchMode.SELECT -> if (editor.state.wallEditSession != null) handleWallPick(event) else handleSelect(event, world)
         }
         if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
@@ -690,6 +800,13 @@ class SketchView @JvmOverloads constructor(
         }
 
         if (update != null) { offsetX += update.panBy.x.toFloat(); offsetY += update.panBy.y.toFloat() }
+        update?.editRoom?.let { onRoomRequested?.invoke(it) }
+        if (update?.failure == com.example.boschlaser.shared.tool.ToolFailure.ROOM_NOT_ENCLOSED) {
+            android.widget.Toast.makeText(this.context, R.string.room_not_enclosed, android.widget.Toast.LENGTH_SHORT).show()
+        }
+        if (update?.failure == com.example.boschlaser.shared.tool.ToolFailure.INVALID_BOARD) {
+            android.widget.Toast.makeText(this.context, R.string.board_invalid, android.widget.Toast.LENGTH_SHORT).show()
+        }
         if (update?.failure == com.example.boschlaser.shared.tool.ToolFailure.INVALID_SPLIT) {
             android.widget.Toast.makeText(this.context, R.string.sketch_split_invalid, android.widget.Toast.LENGTH_SHORT).show()
         }
@@ -707,6 +824,9 @@ class SketchView @JvmOverloads constructor(
         if (update?.documentChanged == true) {
             if (editor.state.selection is Selection.Dimension) onDimensionPlaced?.invoke()
             when (val selection = editor.state.selection) {
+                is Selection.Decoration -> selectEntity(selection)
+                is Selection.Stair -> selectEntity(selection)
+                is Selection.Board -> selectEntity(selection)
                 is Selection.Wall -> selectWall(selection.id)
                 is Selection.Column -> selectColumn(selection.id)
                 is Selection.Opening -> selectOpening(selection.id)
@@ -745,12 +865,26 @@ class SketchView @JvmOverloads constructor(
             (14f / scale).toDouble(), max(18f / scale, 140f).toDouble(), (12f / scale).toDouble(),
             if (gridSnapEnabled) gridDisplayStepForScale(scale).toDouble() else null,
             rotationHandleColumnId = rotationHandleId, viewportScale = scale.toDouble(),
-            dragThreshold = if (mode == SketchMode.DIMENSION || editor.state.selectionGesture?.target is SelectionGestureTarget.Dimension ||
-                editor.state.selectionGesture?.target is SelectionGestureTarget.FaceDimension)
+            dragThreshold = if (editor.state.boxSelection != null || mode == SketchMode.STAIR || mode == SketchMode.DIMENSION || editor.state.selectionGesture?.target is SelectionGestureTarget.Dimension ||
+                editor.state.selectionGesture?.target is SelectionGestureTarget.FaceDimension ||
+                editor.state.selectionGesture?.target is SelectionGestureTarget.Room || editor.state.selectionGesture?.tapRoomId != null)
                 android.view.ViewConfiguration.get(this.context).scaledTouchSlop.toDouble() else 2.0,
-            dimensionLabelId = if (event.actionMasked == MotionEvent.ACTION_DOWN) findDimensionLabel(event.x, event.y) else null,
+            dimensionLabelId = if (event.actionMasked == MotionEvent.ACTION_DOWN ||
+                (editor.state.boxSelection != null && event.actionMasked == MotionEvent.ACTION_UP))
+                findDimensionLabel(event.x, event.y) else null,
             faceDimensionLabelId = if (event.actionMasked == MotionEvent.ACTION_DOWN) findDimensionLabel(event.x, event.y, temporary = true) else null,
-            dimensionPreviewLabelHit = event.actionMasked == MotionEvent.ACTION_DOWN && hitsDimensionPreviewLabel(event.x, event.y))
+            dimensionPreviewLabelHit = event.actionMasked == MotionEvent.ACTION_DOWN && hitsDimensionPreviewLabel(event.x, event.y),
+            roomLabelId = if (editor.document.rooms.isNotEmpty() && (
+                (event.actionMasked == MotionEvent.ACTION_DOWN && mode == SketchMode.SELECT && editor.state.boxSelection == null) ||
+                    (event.actionMasked == MotionEvent.ACTION_UP && mode == SketchMode.ROOM)))
+                findRoomLabel(event.x, event.y) else null)
+
+    private fun findRoomLabel(x: Float, y: Float): String? {
+        val density = Density(resources.displayMetrics.density, resources.configuration.fontScale)
+        val viewport = Viewport(scale.toDouble(), Vec2(offsetX.toDouble(), offsetY.toDouble()))
+        return com.example.boschlaser.ui.sketchRoomLabelHit(editor.roomQuantities(), viewport, Vec2(x.toDouble(), y.toDouble()),
+            wallTextMeasurer, sceneDrawingStyle(density), density)
+    }
 
     private fun hitsDimensionPreviewLabel(x: Float, y: Float): Boolean {
         if (mode != SketchMode.DIMENSION) return false
@@ -836,6 +970,9 @@ class SketchView @JvmOverloads constructor(
 
     private fun notifySelection() {
         onSelectionChanged?.invoke(when {
+            editor.state.selection is Selection.Decoration -> SketchSelection.Decoration(editor.state.selection!!.id)
+            editor.state.selection is Selection.Stair -> SketchSelection.Stair(editor.state.selection!!.id)
+            editor.state.selection is Selection.Board -> SketchSelection.Board(editor.state.selection!!.id)
             editor.state.selection is Selection.Dimension -> SketchSelection.Dimension(editor.state.selection!!.id)
             selectedWallId != null -> selectedWall()?.let(SketchSelection::Wall)
             selectedColumnId != null -> columns.firstOrNull { it.id == selectedColumnId }?.let(SketchSelection::Column)

@@ -18,17 +18,26 @@ fun SketchEditTools(joinActive: Boolean, extendActive: Boolean, joinLabel: Strin
     additionalTools: @Composable () -> Unit = {}) {
     Surface {
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            IconToggleButton(checked = joinActive, onCheckedChange = { onJoin() },
-                modifier = Modifier.semantics { contentDescription = joinLabel },
-                colors = IconButtonDefaults.iconToggleButtonColors(checkedContainerColor = MaterialTheme.colorScheme.primary,
-                    checkedContentColor = MaterialTheme.colorScheme.onPrimary)) { joinIcon() }
-            IconToggleButton(checked = extendActive, onCheckedChange = { onExtend() },
-                modifier = Modifier.semantics { contentDescription = extendLabel },
-                colors = IconButtonDefaults.iconToggleButtonColors(checkedContainerColor = MaterialTheme.colorScheme.primary,
-                    checkedContentColor = MaterialTheme.colorScheme.onPrimary)) { extendIcon() }
+            SketchEditToggle(joinActive, joinLabel, { onJoin() }, joinIcon)
+            SketchEditToggle(extendActive, extendLabel, { onExtend() }, extendIcon)
             additionalTools()
         }
     }
+}
+
+@Composable
+fun BoxSelectionButton(active: Boolean, label: String, onChange: (Boolean) -> Unit) {
+    SketchEditToggle(active, label, onChange) { DrawingIcon("box_select") }
+}
+
+@Composable
+private fun SketchEditToggle(checked: Boolean, label: String, onCheckedChange: (Boolean) -> Unit,
+    icon: @Composable () -> Unit) {
+    IconToggleButton(checked = checked, onCheckedChange = onCheckedChange,
+        modifier = Modifier.semantics { contentDescription = label },
+        colors = IconButtonDefaults.iconToggleButtonColors(checkedContainerColor = MaterialTheme.colorScheme.primary,
+            checkedContentColor = MaterialTheme.colorScheme.onPrimary),
+        content = icon)
 }
 
 @Composable

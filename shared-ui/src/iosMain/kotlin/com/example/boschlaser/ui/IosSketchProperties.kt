@@ -64,7 +64,21 @@ internal fun IosSketchProperties(editor: SketchEditor, accept: (SketchCommand) -
     val document = editor.document
     Column(Modifier.heightIn(max = 330.dp).verticalScroll(rememberScrollState())) {
         when (selection) {
+            is Selection.Decoration -> document.decorations[selection.id]?.let { item ->
+                DecorationTools(item, ::label) { accept(UpdateDecorationCommand(it)) }
+            }
+            is Selection.Stair -> document.stairs[selection.id]?.let { stair ->
+                StairTools(stair, ::label) { accept(UpdateStairCommand(it)) }
+            }
+            is Selection.Board -> document.boards[selection.id]?.let { board ->
+                BoardTools(board.shape, board.fill, listOf(label("board_rectangle"), label("board_polygon"), label("board_circle")), listOf(label("board_white"), label("board_grid"), label("board_wood")), { accept(UpdateBoardCommand(board.withShape(it))) },
+                    { accept(UpdateBoardCommand(board.copy(fill = it))) })
+                if (board.shape == BoardShape.POLYGON) {
+                    Text(label("board_vertex_hint"))
+                }
+            }
             is Selection.Wall -> document.walls[selection.id]?.let { wall ->
+                IosElevation(wall.id, wall.height, accept)
                 var thicknessVisible by remember(wall.id) { mutableStateOf(false) }
                 Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                     TextButton(onClick = { thicknessVisible = true }) {
@@ -104,6 +118,7 @@ internal fun IosSketchProperties(editor: SketchEditor, accept: (SketchCommand) -
 
 @Composable
 internal fun IosOpeningProperties(opening: Opening, accept: (SketchCommand) -> Boolean) {
+    IosElevation(opening.id, opening.height, accept)
     var widthVisible by remember(opening.id) { mutableStateOf(false) }
     TextButton(onClick = { widthVisible = true }) { Text("${label("width")} ${decimal(opening.width)}") }
     if (widthVisible) IosNumberDialog(label("width"), listOf("width" to opening.width),
@@ -117,4 +132,12 @@ internal fun IosOpeningProperties(opening: Opening, accept: (SketchCommand) -> B
                 if (accept(ChangeDoorStyleCommand(opening.id, it))) styleVisible = false
             } })
     }
+}
+
+@Composable
+private fun IosElevation(id: String, height: Double, accept: (SketchCommand) -> Boolean) {
+    var visible by remember(id) { mutableStateOf(false) }
+    TextButton(onClick = { visible = true }) { Text("${label("element_height")} ${decimal(height)}") }
+    if (visible) IosNumberDialog(label("element_height"), listOf("element_height" to height),
+        { accept(ChangeElevationCommand(id, it[0])) }, { visible = false })
 }

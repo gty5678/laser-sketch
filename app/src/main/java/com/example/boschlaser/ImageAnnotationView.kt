@@ -334,15 +334,7 @@ class ImageAnnotationView @JvmOverloads constructor(
 
     fun exportPreviewBitmap(maxDimension: Int = 720): Bitmap? {
         val source = bitmap ?: return null
-        val scale = minOf(1f, maxDimension / maxOf(source.width, source.height).toFloat())
-        val previewWidth = maxOf(1, (source.width * scale).toInt())
-        val previewHeight = maxOf(1, (source.height * scale).toInt())
-        val result = Bitmap.createBitmap(previewWidth, previewHeight, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(result)
-        val previewRect = RectF(0f, 0f, previewWidth.toFloat(), previewHeight.toFloat())
-        canvas.drawBitmap(source, null, previewRect, imagePaint)
-        drawAnnotationsForExport(canvas, previewRect, previewWidth / 500f)
-        return result
+        return com.example.boschlaser.platform.renderAnnotationPreview(context, source, editor.document, maxDimension)
     }
 
     private fun drawAnnotationsForExport(canvas: Canvas, rect: RectF, scale: Float) {

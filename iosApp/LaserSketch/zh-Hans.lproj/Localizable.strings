@@ -77,7 +77,7 @@
 "flip_side" = "翻方向";
 "wall_edit_hint" = "依次选择两面墙，点击位置决定保留侧。";
 "dimension_hint" = "先选固定参考，再选移动参考，最后放置尺寸；选择对象后点粗体尺寸可输入。";
-"sketch_hint" = "抬手确认落点；空白处拖动平移，双指缩放。";
+"sketch_hint" = "点选后再次拖动编辑；拖动未选构件平移，双指平移和缩放。";
 "length_mm_input" = "距离 (mm)";
 "share_image" = "分享图片";
 "save_album" = "保存相册";
@@ -196,3 +196,80 @@
 "language_ja" = "日本語";
 "language_ko" = "한국어";
 "language_en" = "English";
+
+"wall_drawing_single" = "单次";
+"wall_drawing_continuous" = "连续";
+
+"board" = "板";
+"board_rectangle" = "长方形";
+"board_polygon" = "多边形";
+"board_white" = "白色";
+"board_grid" = "网格";
+"board_wood" = "木地板";
+"board_hint" = "多边形满三个点后按OK结束，或点首点闭合；矩形点对角，圆形点圆心和边缘";
+"board_invalid" = "板无法闭合，请检查边线交叉或尺寸";
+"board_circle" = "圆形";
+"board_delete_vertex" = "删除顶点";
+"board_vertex_hint" = "点击边上的＋添加顶点；选中顶点后用右侧按钮删除，至少保留三个顶点";
+
+"pan" = "平移";
+"pan_hint" = "任意位置单指拖动平移；双指平移和缩放。";
+
+"export_png" = "导出 PNG 图片";
+"export_dxf" = "导出 DXF 文件";
+
+"stair_straight" = "直梯";
+"stair_return" = "两跑梯";
+"stair_up" = "上";
+"stair_down" = "下";
+"stair_mirror" = "左右镜像";
+"stair_dimensions" = "楼梯尺寸";
+"stair_width" = "梯段宽度 (mm)";
+"stair_length" = "每跑水平长度 (mm)";
+"stair_rise" = "总高差 (mm)";
+"stair_steps" = "每跑踏面分格数";
+"stair_landing" = "平台深度 (mm)";
+"stair_gap" = "梯井间隙 (mm)";
+"stair_rotation" = "旋转角度 (°)";
+"stair_invalid" = "尺寸范围 100～100000 mm，间隙 0～10000 mm，分格数为 2～200 的整数";
+"stair_apply" = "应用";
+"stair_cancel" = "取消";
+"stair_hint" = "从第一跑入口中心拖到梯段末端，也可依次点这两处";
+"stair" = "楼梯";
+
+"plan_shadow" = "淡阴影";
+"light_direction" = "光源方向";
+"light_altitude" = "光源仰角";
+"element_height" = "高度 (mm)";
+
+"cut_height" = "剖切高度 (mm)";
+
+"decoration_rotate" = "旋转 90°";
+"decoration_mirror_x" = "左右镜像";
+"decoration_mirror_y" = "上下镜像";
+"decoration_size" = "尺寸与角度";
+"decoration_width" = "宽度 (mm)";
+"decoration_depth" = "深度 (mm)";
+"decoration_angle" = "角度 (°)";
+"decoration_invalid" = "宽度和深度须为 100～100000 mm，角度须为有效数值";
+"decoration_apply" = "应用";
+"decoration_cancel" = "取消";
+"decoration" = "装饰";
+"box_select" = "框选";
+"box_hint" = "向右拖全选框内，向左拖选相交";
+"box_selected" = "已选 %1$d 项";
+"box_dependent" = "已选 %1$d 项，另联动删除 %2$d 项";
+
+"room" = "房间";
+"room_default_name" = "房间%1$d";
+"room_name" = "房间名称";
+"room_hint" = "点击封闭房间内部，添加或编辑房间标签";
+"room_quantities" = "房间工程量";
+"room_total" = "合计";
+"room_empty" = "给封闭房间添加标签后，可在这里查看工程量。";
+"room_unresolved" = "房间边界已变化，或同一房间内已有其他标签。";
+"room_not_enclosed" = "请点击墙体围合的房间内部。";
+"room_invalid" = "请输入有效的房间名称。";
+"room_properties" = "房间属性";
+"room_open_label" = "房间未闭合";
+"room_duplicate_label" = "房间标签重复";

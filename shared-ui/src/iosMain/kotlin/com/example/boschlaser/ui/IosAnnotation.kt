@@ -15,6 +15,8 @@ import androidx.compose.ui.graphics.drawscope.*
 import androidx.compose.ui.input.pointer.*
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.*
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.*
@@ -109,7 +111,8 @@ internal fun IosAnnotation(project: Project, assetId: String, platform: IosPlatf
                 onBack = { cancel(); save(editor.document, true) }, onShare = { services.run { platform.share(export(), "png") } },
                 onSave = { services.run { platform.savePhoto(export()) { notice = label(if (it) "photo_saved" else "photo_error") } } }, onTool = ::mode,
                 backIcon = { DrawingIcon("back") }, shareIcon = { DrawingIcon("share") },
-                saveIcon = { DrawingIcon("save") }, toolIcon = { DrawingIcon(it.name.lowercase()) })
+                saveIcon = { DrawingIcon("save") }, toolIcon = { DrawingIcon(it.name.lowercase()) },
+                exportLabel = label("share"))
         }, placementOptions = {
             AnnotationSecondaryToolbar(scrollable = false) {
                 if (editor.state.mode != AnnotationMode.MOVE) {
@@ -133,7 +136,10 @@ internal fun IosAnnotation(project: Project, assetId: String, platform: IosPlatf
                     PhotoMagnifierStyle(colors.surface, colors.outline, colors.primary, 2f, 1f, 8f), magnifier)
             }, painter = painter, drawPhoto = { target ->
                 drawImage(bitmap, dstOffset = IntOffset(target.left.toInt(), target.top.toInt()), dstSize = IntSize(target.width.toInt(), target.height.toInt()))
-            }, modifier = Modifier.fillMaxSize().onSizeChanged {
+            }, modifier = Modifier.fillMaxSize().semantics {
+                revision
+                contentDescription = label("annotation_counts").replace("%s", editor.document.annotations.size.toString())
+            }.onSizeChanged {
                 viewport = fitPhotoViewport(Vec2(it.width.toDouble(), it.height.toDouble()), Vec2(bitmap.width.toDouble(), bitmap.height.toDouble()))
             }.pointerInput(editor) {
                 awaitEachGesture {

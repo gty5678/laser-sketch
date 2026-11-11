@@ -2,16 +2,36 @@ package com.example.boschlaser.shared.geometry
 
 import com.example.boschlaser.shared.model.SketchDocument
 
-/** Legacy export framing follows wall centers and column centers with 800 mm breathing room. */
+/** Include visible geometry and labels with the legacy 800 mm padding. */
 fun sketchContentBounds(document: SketchDocument): Rect2 {
-    val points = document.walls.values.flatMap { wall ->
+    var minX = Double.POSITIVE_INFINITY
+    var minY = Double.POSITIVE_INFINITY
+    var maxX = Double.NEGATIVE_INFINITY
+    var maxY = Double.NEGATIVE_INFINITY
+    fun include(point: Vec2) {
+        minX = minOf(minX, point.x)
+        minY = minOf(minY, point.y)
+        maxX = maxOf(maxX, point.x)
+        maxY = maxOf(maxY, point.y)
+    }
+    for (wall in document.walls.values) {
         val reference = WallGeometry.referenceLine(wall)
         val center = if (Geometry.length(reference) < 1.0) reference else WallGeometry.build(wall).centerLine
-        listOf(center.start, center.end)
-    } + document.columns.values.map { it.center } + document.dimensions.values.flatMap { dimension ->
-        WallDimensionGeometry.layout(document, dimension)?.let { listOf(it.line.start, it.line.end) } ?: listOf(dimension.position)
+        include(center.start)
+        include(center.end)
     }
-    if (points.isEmpty()) return Rect2(Vec2(-2500.0, -1800.0), Vec2(2500.0, 1800.0))
-    return Rect2(Vec2(points.minOf { it.x } - 800.0, points.minOf { it.y } - 800.0),
-        Vec2(points.maxOf { it.x } + 800.0, points.maxOf { it.y } + 800.0))
+    for (room in document.rooms.values) include(room.anchor)
+    for (item in document.decorations.values) item.corners.forEach(::include)
+    for (stair in document.stairs.values) stair.corners.forEach(::include)
+    for (board in document.boards.values) board.vertices.forEach(::include)
+    for (column in document.columns.values) include(column.center)
+    for (dimension in document.dimensions.values) {
+        val line = WallDimensionGeometry.layout(document, dimension)?.line
+        if (line == null) include(dimension.position) else {
+            include(line.start)
+            include(line.end)
+        }
+    }
+    if (minX == Double.POSITIVE_INFINITY) return Rect2(Vec2(-2500.0, -1800.0), Vec2(2500.0, 1800.0))
+    return Rect2(Vec2(minX - 800.0, minY - 800.0), Vec2(maxX + 800.0, maxY + 800.0))
 }

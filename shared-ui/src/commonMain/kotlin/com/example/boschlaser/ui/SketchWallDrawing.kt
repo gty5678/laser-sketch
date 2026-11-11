@@ -5,6 +5,7 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 import com.example.boschlaser.shared.model.WallFill
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Matrix
 import androidx.compose.ui.graphics.PathOperation
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -39,11 +40,11 @@ fun DrawScope.drawSketchWallNetwork(document: SketchDocument, viewport: Viewport
 internal fun DrawScope.drawSketchWallNetwork(document: SketchDocument, viewport: Viewport, style: WallDrawingStyle,
     geometryCache: SketchWallGeometryCache?) {
     val paths = if (geometryCache == null) {
-        buildSketchWallPaths(document, viewport, null)
+        buildSketchWallPaths(document, viewport, null, viewport.scale)
     } else {
-        geometryCache.paths.get(document, viewport.scale) {
-            buildSketchWallPaths(document, Viewport(viewport.scale, Vec2(0.0, 0.0)), geometryCache)
-        }.translated(viewport.offset)
+        geometryCache.paths.get(document, wallPathGeometryKey(document, viewport.scale)) {
+            buildSketchWallPaths(document, Viewport(1.0, Vec2(0.0, 0.0)), geometryCache, viewport.scale)
+        }.transformed(viewport)
     }
     paths.outline?.let { path ->
         clipPath(path) { paths.fills.forEach { (fill, region) -> drawWallFill(region, fill, style) } }
@@ -52,17 +53,20 @@ internal fun DrawScope.drawSketchWallNetwork(document: SketchDocument, viewport:
 }
 
 internal data class SketchWallPaths(val outline: Path?, val fills: Map<WallFill, Path>) {
-    fun translated(offset: Vec2): SketchWallPaths {
-        if (offset == Vec2(0.0, 0.0)) return this
-        val delta = Offset(offset.x.toFloat(), offset.y.toFloat())
-        fun moved(path: Path) = Path().apply { addPath(path, delta) }
+    fun transformed(viewport: Viewport): SketchWallPaths {
+        val matrix = Matrix().apply {
+            translate(viewport.offset.x.toFloat(), viewport.offset.y.toFloat())
+            scale(viewport.scale.toFloat(), viewport.scale.toFloat())
+        }
+        fun moved(path: Path) = Path().apply { addPath(path); transform(matrix) }
         return SketchWallPaths(outline?.let { moved(it) }, fills.mapValues { moved(it.value) })
     }
 }
 
 private fun DrawScope.buildSketchWallPaths(document: SketchDocument, viewport: Viewport,
-    geometryCache: SketchWallGeometryCache?): SketchWallPaths {
+    geometryCache: SketchWallGeometryCache?, displayScale: Double): SketchWallPaths {
     val walls = document.walls.values
+    val openingsByWall = document.openings.values.groupBy { it.hostWallId }
     var union: Path? = null
     val regions = mutableMapOf<String, Path>()
     fun add(polygon: List<Vec2>, wall: Wall) {
@@ -73,15 +77,17 @@ private fun DrawScope.buildSketchWallPaths(document: SketchDocument, viewport: V
     }
     val sortedWalls = walls.sortedWith(compareBy<Wall>({ min(it.start.x, it.end.x) }, { min(it.start.y, it.end.y) },
         { max(it.start.x, it.end.x) }, { max(it.start.y, it.end.y) }))
-    val cached = geometryCache?.polygons(document.walls, 2.5 / viewport.scale)
+    val cached = geometryCache?.polygons(document.walls, 2.5 / displayScale)
     // The cache preserves document order; union still uses the established sorted order.
     val bodies = if (cached != null) walls.mapIndexed { index, wall -> wall.id to cached[index] }.toMap() else null
     sortedWalls.forEach { wall ->
-        if (Geometry.length(WallGeometry.referenceLine(wall)) * viewport.scale >= 1.0) {
-            add(bodies?.getValue(wall.id) ?: WallNetworkGeometry.bodyPolygon(wall, walls, 2.5 / viewport.scale), wall)
+        if (Geometry.length(WallGeometry.referenceLine(wall)) * displayScale >= 1.0) {
+            val body = bodies?.getValue(wall.id) ?: WallNetworkGeometry.bodyPolygon(wall, walls, 2.5 / displayScale)
+            WallNetworkGeometry.solidBodyPolygons(body, wall, openingsByWall[wall.id].orEmpty())
+                .forEach { add(it, wall) }
         }
     }
-    (cached?.drop(walls.size) ?: WallNetworkGeometry.jointPolygons(walls, 2.5 / viewport.scale)).forEach { polygon ->
+    (cached?.drop(walls.size) ?: WallNetworkGeometry.jointPolygons(walls, 2.5 / displayScale)).forEach { polygon ->
         val center = polygon.reduce { a, b -> a + b } * (1.0 / polygon.size)
         val owner = walls.minByOrNull { Geometry.distanceToSegment(center, WallGeometry.referenceLine(it)) }
         if (owner != null) {
@@ -137,13 +143,6 @@ private fun DrawScope.buildSketchWallPaths(document: SketchDocument, viewport: V
     sortedWalls.forEach { wall -> regions[wall.id]?.let { region ->
         fills[wall.fill] = fills[wall.fill]?.let { combineDrawingPaths(it, region, PathOperation.Union) } ?: region
     } }
-    document.openings.values.forEach { opening ->
-        val host = document.walls[opening.hostWallId] ?: return@forEach
-        if (Geometry.length(WallGeometry.referenceLine(host)) < 1.0) return@forEach
-        val cutout = polygonDrawingPath(OpeningGeometry.cutoutPolygon(opening, host,
-            minimumHalfWidth = 2.5 / viewport.scale, margin = 3.0 / viewport.scale), viewport)
-        union = union?.let { combineDrawingPaths(it, cutout, PathOperation.Difference) }
-    }
     return SketchWallPaths(union, fills)
 }
 
@@ -156,7 +155,7 @@ fun DrawScope.drawSketchWallBody(wall: Wall, neighbors: Collection<Wall>, viewpo
     drawPath(path, style.outline, style = Stroke(style.outlineWidthPx))
 }
 
-/** Pattern is clipped again by the opening-free network for screen, magnifier and export. */
+/** Pattern is clipped again by the wall network outline for screen, magnifier and export. */
 private fun DrawScope.drawWallFill(path: Path, fill: WallFill, style: WallDrawingStyle) {
     when (fill) {
         WallFill.BLANK -> drawPath(path, style.blankFill)

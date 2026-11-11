@@ -44,9 +44,15 @@ object ProjectSerializer {
             val metadata = ProjectManifest(manifest.string("projectId"), manifest.string("name"), manifest.long("updatedAt"))
             val assets = unique(manifest.array("assets").map { asset(it.obj()) }) { it.id }
             val sketch = parseMetadata(files.getValue("sketch.json")).obj()
-            sketch.keys("formatVersion", "walls", "openings", "columns", "bindings", "dimensions")
+            sketch.keys("formatVersion", "walls", "openings", "columns", "bindings", "dimensions", "boards", "stairs", "decorations", "rooms")
             if (sketch.int("formatVersion") != 1) fail(ProjectFormatFailure.UNSUPPORTED_VERSION)
-            val document = SketchDocument(walls = unique(sketch.array("walls").map { wall(it.obj()) }) { it.id },
+            val rooms = sketch["rooms"]?.array()?.map { item ->
+                val data = item.obj()
+                data.keys("id", "name", "anchor", "unit")
+                val unit = data.optionalString("unit")?.let { RoomUnit.valueOf(it) } ?: RoomUnit.METERS
+                RoomLabel(data.string("id"), data.string("name"), data.vector("anchor"), unit)
+            }.orEmpty()
+            val document = SketchDocument(rooms = unique(rooms) { it.id }, decorations = unique(sketch["decorations"]?.array()?.map { decoration(it.obj()) }.orEmpty()) { it.id }, stairs = unique(sketch["stairs"]?.array()?.map { stair(it.obj()) }.orEmpty()) { it.id }, boards = unique(sketch["boards"]?.array()?.map { board(it.obj()) }.orEmpty()) { it.id }, walls = unique(sketch.array("walls").map { wall(it.obj()) }) { it.id },
                 openings = unique(sketch.array("openings").map { opening(it.obj()) }) { it.id },
                 columns = unique(sketch.array("columns").map { column(it.obj()) }) { it.id },
                 dimensions = unique(sketch["dimensions"]?.array()?.map { dimension(it.obj()) }.orEmpty()) { it.id })
@@ -72,6 +78,28 @@ object ProjectSerializer {
     }
     private fun sketch(project: Project) = buildJsonObject {
         put("formatVersion", project.sketch.formatVersion)
+        if (project.sketch.rooms.isNotEmpty()) put("rooms", JsonArray(project.sketch.rooms.values.map { room ->
+            buildJsonObject {
+                put("id", room.id)
+                put("name", room.name)
+                put("anchor", point(room.anchor.x, room.anchor.y))
+                if (room.unit != RoomUnit.METERS) put("unit", room.unit.name)
+            }
+        }))
+        if (project.sketch.decorations.isNotEmpty()) put("decorations", JsonArray(project.sketch.decorations.values.map { item -> buildJsonObject {
+            put("id", item.id); put("kind", item.kind.name); put("center", point(item.center.x,item.center.y))
+            put("width", item.width); put("depth", item.depth); put("rotation", item.rotation)
+            put("mirrorX", item.mirrorX); put("mirrorY", item.mirrorY)
+        } }))
+        if (project.sketch.stairs.isNotEmpty()) put("stairs", JsonArray(project.sketch.stairs.values.map { stair -> buildJsonObject {
+            put("id", stair.id); put("origin", point(stair.origin.x, stair.origin.y)); put("rotation", stair.rotation)
+            put("shape", stair.shape.name); put("direction", stair.direction.name)
+            put("width", stair.width); put("length", stair.length); put("rise", stair.rise); put("steps", stair.steps)
+            put("landing", stair.landing); put("gap", stair.gap); put("mirrored", stair.mirrored)
+        } }))
+        if (project.sketch.boards.isNotEmpty()) put("boards", JsonArray(project.sketch.boards.values.map { board -> buildJsonObject {
+            put("id", board.id); put("fill", board.fill.name); put("shape", board.shape.name); put("vertices", JsonArray(board.vertices.map { point(it.x,it.y) }))
+        } }))
         if (project.sketch.dimensions.isNotEmpty()) put("dimensions", JsonArray(project.sketch.dimensions.values.map { dimension -> buildJsonObject {
             put("id", dimension.id)
             fun reference(value: DimensionReference) = buildJsonObject {
@@ -83,15 +111,16 @@ object ProjectSerializer {
             }
             put("first", reference(dimension.first)); put("second", reference(dimension.second))
             put("position", point(dimension.position.x, dimension.position.y))
+            if (dimension.angular) put("angular", true)
         } }))
         put("walls", JsonArray(project.sketch.walls.values.map { wall -> buildJsonObject {
             put("id", wall.id); put("start", point(wall.start.x, wall.start.y)); put("end", point(wall.end.x, wall.end.y))
-            put("thickness", wall.thickness); put("alignment", wall.alignment.name); put("fill", wall.fill.name)
+            put("height", wall.height); put("thickness", wall.thickness); put("alignment", wall.alignment.name); put("fill", wall.fill.name)
             wall.measuredLength?.let { put("measuredLength", it) }
         } }))
         put("openings", JsonArray(project.sketch.openings.values.map { opening -> buildJsonObject {
             put("id", opening.id); put("hostWallId", opening.hostWallId); put("offset", opening.offset)
-            put("width", opening.width); put("type", opening.type.name)
+            put("height", opening.height); put("sillHeight", opening.sillHeight); put("width", opening.width); put("type", opening.type.name)
             put("flipped", opening.flipped); put("hingeFlipped", opening.hingeFlipped)
             if (opening.doorStyle != DoorStyle.SINGLE) put("doorStyle", opening.doorStyle.name)
         } }))
@@ -107,7 +136,7 @@ object ProjectSerializer {
         } }))
     }
     private fun dimension(data: JsonObject): WallDimension {
-        data.keys("id", "first", "second", "position")
+        data.keys("id", "first", "second", "position", "angular")
         fun reference(key: String): DimensionReference {
             val value = data.required(key).obj()
             return when {
@@ -125,7 +154,7 @@ object ProjectSerializer {
                 }
             }
         }
-        return WallDimension(data.string("id"), reference("first"), reference("second"), data.vector("position"))
+        return WallDimension(data.string("id"), reference("first"), reference("second"), data.vector("position"), data["angular"]?.jsonPrimitive?.boolean ?: false)
     }
     private fun measurement(record: MeasurementRecord) = buildJsonObject {
         val item = record.measurement
@@ -153,16 +182,35 @@ object ProjectSerializer {
         return ProjectAsset(data.string("id"), data.string("path"), data.string("mimeType"), data.optionalInt("pixelWidth"), data.optionalInt("pixelHeight"))
     }
     private fun wall(data: JsonObject): Wall {
-        data.keys("id", "start", "end", "thickness", "alignment", "measuredLength", "fill")
+        data.keys("id", "start", "end", "thickness", "alignment", "measuredLength", "fill", "height")
         return Wall(data.string("id"), data.vector("start"), data.vector("end"), data.double("thickness"),
             WallAlignment.valueOf(data.string("alignment")), data.optionalDouble("measuredLength"),
-            data.optionalString("fill")?.let { WallFill.valueOf(if (it == "GRAY") "BLANK" else it) } ?: WallFill.BLANK)
+            data.optionalString("fill")?.let { WallFill.valueOf(if (it == "GRAY") "BLANK" else it) } ?: WallFill.BLANK, data.optionalDouble("height") ?: 2800.0)
     }
     private fun opening(data: JsonObject): Opening {
-        data.keys("id", "hostWallId", "offset", "width", "type", "flipped", "hingeFlipped", "doorStyle")
+        data.keys("id", "hostWallId", "offset", "width", "type", "flipped", "hingeFlipped", "doorStyle", "height", "sillHeight")
         return Opening(data.string("id"), data.string("hostWallId"), data.double("offset"), data.double("width"),
             OpeningType.valueOf(data.string("type")), data.boolean("flipped"), data.boolean("hingeFlipped"),
-            if ("doorStyle" in data) DoorStyle.valueOf(data.string("doorStyle")) else DoorStyle.SINGLE)
+            if ("doorStyle" in data) DoorStyle.valueOf(data.string("doorStyle")) else DoorStyle.SINGLE,
+            data.optionalDouble("height") ?: if (data.string("type") == "DOOR") 2200.0 else 800.0,
+            data.optionalDouble("sillHeight") ?: if (data.string("type") == "DOOR") 0.0 else 800.0)
+    }
+    private fun decoration(data: JsonObject): Decoration {
+        data.keys("id", "kind", "center", "width", "depth", "rotation", "mirrorX", "mirrorY")
+        return Decoration(data.string("id"), DecorationKind.valueOf(data.string("kind")), data.vector("center"),
+            data.double("width"), data.double("depth"), data.double("rotation"), data.boolean("mirrorX"), data.boolean("mirrorY"))
+    }
+    private fun stair(data: JsonObject): Stair {
+        data.keys("id", "origin", "rotation", "shape", "direction", "width", "length", "rise", "steps", "landing", "gap", "mirrored")
+        return Stair(data.string("id"), data.vector("origin"), data.double("rotation"), StairShape.valueOf(data.string("shape")),
+            StairDirection.valueOf(data.string("direction")), data.double("width"), data.double("length"), data.double("rise"),
+            data.int("steps"), data.double("landing"), data.double("gap"), data.boolean("mirrored"))
+    }
+    private fun board(data: JsonObject): Board {
+        data.keys("id", "fill", "vertices", "shape")
+        val points = data.array("vertices").map { val p = it.coordinates(); Vec2(p.first, p.second) }
+        return Board(data.string("id"), points, BoardFill.valueOf(data.string("fill")),
+            data.optionalString("shape")?.let(BoardShape::valueOf) ?: Board.inferShape(points))
     }
     private fun column(data: JsonObject): Column = when (data.string("type")) {
         "RECTANGLE" -> {

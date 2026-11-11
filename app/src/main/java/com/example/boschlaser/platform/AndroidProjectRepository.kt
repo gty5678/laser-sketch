@@ -2,7 +2,9 @@ package com.example.boschlaser.platform
 
 import com.example.boschlaser.shared.model.Project
 import com.example.boschlaser.shared.model.ProjectInfo
+import com.example.boschlaser.shared.storage.ProjectCatalogEntry
 import com.example.boschlaser.shared.storage.ProjectRepository
+import com.example.boschlaser.shared.storage.toCatalogEntry
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -51,14 +53,35 @@ class AndroidProjectRepository(directory: File,
     suspend fun loadAsset(id: String, assetId: String): ByteArray? = mutex.withLock {
         withContext(Dispatchers.IO) { read(id)?.assets?.get(assetId) }
     }
-    override suspend fun list(): List<ProjectInfo> = mutex.withLock {
+    override suspend fun list(): List<ProjectInfo> = listCatalog().map { it.info }
+        .sortedWith(compareByDescending<ProjectInfo> { it.updatedAt }.thenBy { it.id })
+
+    override suspend fun listCatalog(): List<ProjectCatalogEntry> = mutex.withLock {
         withContext(Dispatchers.IO) {
             root.listFiles().orEmpty().filter { it.isFile && it.extension == "lsk" }.map { file ->
-                val project = file.inputStream().use { archive.read(it).project }
-                check(file == projectFile(project.manifest.projectId))
-                project.manifest.let { ProjectInfo(it.projectId, it.name, it.updatedAt) }
-            }.sortedWith(compareByDescending<ProjectInfo> { it.updatedAt }.thenBy { it.id })
+                readLocalMetadata(file).toCatalogEntry()
+            }
         }
+    }
+
+    internal suspend fun loadSketchPreview(id: String) = mutex.withLock {
+        withContext(Dispatchers.IO) {
+            projectFile(id).takeIf { it.isFile }?.let { readLocalMetadata(it).sketch }
+        }
+    }
+
+    internal suspend fun loadPhotoPreview(id: String, assetId: String) = mutex.withLock {
+        withContext(Dispatchers.IO) {
+            val file = projectFile(id)
+            if (!file.isFile) return@withContext null
+            val (project, bytes) = archive.readPhotoPreview(file, assetId) ?: return@withContext null
+            check(project.manifest.projectId == id)
+            project.annotations.getValue(assetId) to bytes
+        }
+    }
+
+    private fun readLocalMetadata(file: File) = archive.readMetadata(file).also {
+        check(file == projectFile(it.manifest.projectId))
     }
     override suspend fun delete(id: String) = mutex.withLock {
         withContext(Dispatchers.IO) {

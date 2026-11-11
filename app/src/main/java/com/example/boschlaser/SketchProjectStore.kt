@@ -3,6 +3,7 @@ package com.example.boschlaser
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import com.example.boschlaser.shared.model.RoomUnit
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -24,6 +25,7 @@ data class SketchWall(
     val measuredLength: Float? = null,
     val controlLine: SketchWallControlLine = SketchWallControlLine.CENTER,
     val fill: com.example.boschlaser.shared.model.WallFill = com.example.boschlaser.shared.model.WallFill.BLANK,
+    val height: Double = 2800.0,
 )
 
 enum class SketchColumnType { RECTANGLE, CIRCLE }
@@ -49,9 +51,15 @@ data class SketchOpening(
     val flipped: Boolean = false,
     val hingeFlipped: Boolean = false,
     val doorStyle: com.example.boschlaser.shared.model.DoorStyle = com.example.boschlaser.shared.model.DoorStyle.SINGLE,
+    val height: Double = if (type == SketchOpeningType.DOOR) 2200.0 else 800.0,
+    val sillHeight: Double = if (type == SketchOpeningType.DOOR) 0.0 else 800.0,
 )
 
 data class SketchState(
+    val decorations: List<com.example.boschlaser.shared.model.Decoration> = emptyList(),
+    val stairs: List<com.example.boschlaser.shared.model.Stair> = emptyList(),
+    val boards: List<com.example.boschlaser.shared.model.Board> = emptyList(),
+    val rooms: List<com.example.boschlaser.shared.model.RoomLabel> = emptyList(),
     val walls: List<SketchWall> = emptyList(),
     val columns: List<SketchColumn> = emptyList(),
     val openings: List<SketchOpening> = emptyList(),
@@ -147,9 +155,32 @@ object SketchProjectStore {
     }
 
     private fun encode(state: SketchState) = JSONObject().apply {
+        put("decorations", JSONArray().apply { state.decorations.forEach { item -> put(JSONObject().apply {
+            put("id", item.id); put("kind", item.kind.name); put("x", item.center.x); put("y", item.center.y)
+            put("width", item.width); put("depth", item.depth); put("rotation", item.rotation)
+            put("mirrorX", item.mirrorX); put("mirrorY", item.mirrorY)
+        }) } })
+        put("stairs", JSONArray().apply { state.stairs.forEach { stair -> put(JSONObject().apply {
+            put("id", stair.id); put("x", stair.origin.x); put("y", stair.origin.y); put("rotation", stair.rotation)
+            put("shape", stair.shape.name); put("direction", stair.direction.name)
+            put("width", stair.width); put("length", stair.length); put("rise", stair.rise); put("steps", stair.steps)
+            put("landing", stair.landing); put("gap", stair.gap); put("mirrored", stair.mirrored)
+        }) } })
+        if (state.rooms.isNotEmpty()) put("rooms", JSONArray().apply {
+            state.rooms.forEach { room ->
+                put(JSONObject().put("id", room.id).put("name", room.name)
+                    .put("x", room.anchor.x).put("y", room.anchor.y).apply {
+                        if (room.unit != RoomUnit.METERS) put("unit", room.unit.name)
+                    })
+            }
+        })
+        put("boards", JSONArray().apply { state.boards.forEach { board -> put(JSONObject().apply {
+            put("id", board.id); put("fill", board.fill.name); put("shape", board.shape.name)
+            put("vertices", JSONArray().apply { board.vertices.forEach { point -> put(JSONArray().put(point.x).put(point.y)) } })
+        }) } })
         put("walls", JSONArray().apply { state.walls.forEach { wall -> put(JSONObject().apply {
             put("id", wall.id); point("start", wall.start); point("end", wall.end)
-            put("thickness", wall.thickness); wall.measuredLength?.let { put("measuredLength", it) }
+            put("height", wall.height); put("thickness", wall.thickness); wall.measuredLength?.let { put("measuredLength", it) }
             put("controlLine", wall.controlLine.name); put("fill", wall.fill.name)
         }) } })
         put("columns", JSONArray().apply { state.columns.forEach { column -> put(JSONObject().apply {
@@ -160,11 +191,39 @@ object SketchProjectStore {
             put("id", opening.id); put("type", opening.type.name); put("wallId", opening.wallId)
             put("position", opening.position); put("width", opening.width); put("flipped", opening.flipped)
             put("hingeFlipped", opening.hingeFlipped)
-            put("doorStyle", opening.doorStyle.name)
+            put("doorStyle", opening.doorStyle.name); put("height", opening.height); put("sillHeight", opening.sillHeight)
         }) } })
     }
 
     private fun decode(data: JSONObject) = SketchState(
+        decorations = data.optJSONArray("decorations").objects().map { item ->
+            com.example.boschlaser.shared.model.Decoration(item.getString("id"),
+                com.example.boschlaser.shared.model.DecorationKind.valueOf(item.getString("kind")),
+                com.example.boschlaser.shared.geometry.Vec2(item.getDouble("x"),item.getDouble("y")),
+                item.getDouble("width"),item.getDouble("depth"),item.getDouble("rotation"),
+                item.getBoolean("mirrorX"),item.getBoolean("mirrorY"))
+        },
+        stairs = data.optJSONArray("stairs").objects().map { item ->
+            com.example.boschlaser.shared.model.Stair(item.getString("id"),
+                com.example.boschlaser.shared.geometry.Vec2(item.getDouble("x"),item.getDouble("y")),
+                item.getDouble("rotation"), com.example.boschlaser.shared.model.StairShape.valueOf(item.getString("shape")),
+                com.example.boschlaser.shared.model.StairDirection.valueOf(item.getString("direction")),
+                item.getDouble("width"),item.getDouble("length"),item.getDouble("rise"),item.getInt("steps"),
+                item.getDouble("landing"),item.getDouble("gap"),item.getBoolean("mirrored"))
+        },
+        rooms = data.optJSONArray("rooms").objects().map { room ->
+            com.example.boschlaser.shared.model.RoomLabel(room.getString("id"), room.getString("name"),
+                com.example.boschlaser.shared.geometry.Vec2(room.getDouble("x"), room.getDouble("y")),
+                RoomUnit.valueOf(room.optString("unit", RoomUnit.METERS.name)))
+        },
+        boards = data.optJSONArray("boards").objects().map { item ->
+            val points = item.getJSONArray("vertices")
+            com.example.boschlaser.shared.model.Board(item.getString("id"), (0 until points.length()).map { i ->
+                val p = points.getJSONArray(i); com.example.boschlaser.shared.geometry.Vec2(p.getDouble(0), p.getDouble(1))
+            }, com.example.boschlaser.shared.model.BoardFill.valueOf(item.getString("fill"))).let { board ->
+                if (item.has("shape")) board.copy(shape = com.example.boschlaser.shared.model.BoardShape.valueOf(item.getString("shape"))) else board
+            }
+        },
         walls = data.optJSONArray("walls").objects().map { item -> SketchWall(
             item.optString("id", UUID.randomUUID().toString()), item.point("start"), item.point("end"),
             item.optDouble("thickness", 240.0).toFloat(),
@@ -172,6 +231,7 @@ object SketchProjectStore {
             runCatching { SketchWallControlLine.valueOf(item.optString("controlLine")) }
                 .getOrDefault(SketchWallControlLine.CENTER),
             runCatching { com.example.boschlaser.shared.model.WallFill.valueOf(item.optString("fill", "BLANK").let { if (it == "GRAY") "BLANK" else it }) }.getOrDefault(com.example.boschlaser.shared.model.WallFill.BLANK),
+            height = item.optDouble("height", 2800.0),
         ) },
         columns = data.optJSONArray("columns").objects().map { item -> SketchColumn(
             item.optString("id", UUID.randomUUID().toString()),
@@ -186,6 +246,8 @@ object SketchProjectStore {
             item.optString("wallId"), item.optDouble("position", .5).toFloat().coerceIn(0f, 1f),
             item.optDouble("width", 900.0).toFloat(), item.optBoolean("flipped"), item.optBoolean("hingeFlipped"),
             com.example.boschlaser.shared.model.DoorStyle.valueOf(item.optString("doorStyle", "SINGLE")),
+            height = item.optDouble("height", if (item.optString("type") == "WINDOW") 800.0 else 2200.0),
+            sillHeight = item.optDouble("sillHeight", if (item.optString("type") == "WINDOW") 800.0 else 0.0),
         ) },
     )
 

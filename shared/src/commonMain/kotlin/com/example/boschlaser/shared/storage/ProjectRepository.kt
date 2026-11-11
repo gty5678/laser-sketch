@@ -8,5 +8,7 @@ interface ProjectRepository {
     suspend fun save(project: Project)
     suspend fun load(id: String): Project?
     suspend fun list(): List<ProjectInfo>
+    suspend fun listCatalog(): List<ProjectCatalogEntry> =
+        list().mapNotNull { load(it.id)?.toCatalogEntry() }
     suspend fun delete(id: String)
 }

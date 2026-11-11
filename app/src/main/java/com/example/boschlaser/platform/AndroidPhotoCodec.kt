@@ -25,5 +25,4 @@ object AndroidPhotoCodec {
         return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
     }
     fun jpeg(bitmap: Bitmap): ByteArray = ByteArrayOutputStream().also { check(bitmap.compress(Bitmap.CompressFormat.JPEG, 96, it)) }.toByteArray()
-    fun png(bitmap: Bitmap): ByteArray = ByteArrayOutputStream().also { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }.toByteArray()
 }

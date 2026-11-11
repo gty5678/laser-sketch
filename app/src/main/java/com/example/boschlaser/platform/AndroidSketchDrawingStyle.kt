@@ -23,6 +23,7 @@ internal fun androidSketchDrawingStyle(context: Context, density: Density, rotat
         wall.outline, wall.outlineWidthPx)
     val controls = ControlDrawingStyle(selected, color(R.color.white))
     return SketchSceneStyle(
+        stairUpLabel = context.getString(R.string.stair_up), stairDownLabel = context.getString(R.string.stair_down),
         grid = GridDrawingStyle(color(R.color.sketch_grid), dimension(R.dimen.sketch_grid_stroke),
             color(R.color.sketch_major_grid), dimension(R.dimen.sketch_major_grid_stroke)),
         wall = wall,
@@ -41,6 +42,8 @@ internal fun androidSketchDrawingStyle(context: Context, density: Density, rotat
         previewCross = selected,
         previewCrossWidthPx = selectedWidth,
         measurementLabelOffsetPx = dimension(R.dimen.sketch_measurement_label_offset).toDouble(),
+        openRoomLabel = context.getString(R.string.room_open_label),
+        duplicateRoomLabel = context.getString(R.string.room_duplicate_label),
         invalidDimensionLabel = context.getString(R.string.sketch_dimension_unavailable),
         dimension = DimensionDrawingStyle(dimension(R.dimen.sketch_dimension_line_width), dimension(R.dimen.sketch_dimension_active_width),
             dimension(R.dimen.sketch_dimension_tick_width), dimension(R.dimen.sketch_dimension_active_tick_width),

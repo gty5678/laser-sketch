@@ -32,7 +32,7 @@ class ProjectTransferInstrumentedTest {
             val document = AnnotationDocument(mapOf("text" to TextAnnotation("text", PhotoPoint(.123456789, .5), "Preserved", -1)), asset)
             val copies = mutableListOf<String>()
             try {
-                services.saveAnnotation(source.manifest.projectId, asset, document, null).await()
+                services.saveAnnotation(source.manifest.projectId, asset, document).await()
                 val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", output)
                 services.exportProject(source.manifest.projectId, uri).await()
                 val archive = output.inputStream().use { AndroidProjectArchive().read(it) }

@@ -6,12 +6,15 @@ import com.example.boschlaser.shared.storage.ProjectSerializer
 import java.io.ByteArrayOutputStream
 import java.io.FilterInputStream
 import java.io.FilterOutputStream
+import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
 import java.nio.ByteBuffer
 import java.nio.charset.CodingErrorAction
 import java.util.zip.ZipEntry
+import java.util.zip.CRC32
 import java.util.zip.ZipException
+import java.util.zip.ZipFile
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
@@ -85,10 +88,61 @@ class AndroidProjectArchive(private val limits: ProjectArchiveLimits = ProjectAr
         val metadata = entries.filterKeys { it in ProjectSerializer.entries }.mapValues { decodeText(it.value) }
         val project = ProjectSerializer.decode(metadata)
         val assetEntries = entries.filterKeys { it !in ProjectSerializer.entries }
-        val expectedPaths = project.assets.values.map { it.path }.toSet()
-        if (!assetEntries.keys.containsAll(expectedPaths)) fail(ProjectArchiveFailure.MISSING_ASSET)
-        if (assetEntries.keys != expectedPaths) fail(ProjectArchiveFailure.UNKNOWN_ASSET)
+        validateAssetPaths(project, assetEntries.keys)
         return ProjectArchive(project, project.assets.mapValues { assetEntries.getValue(it.value.path) })
+    }
+
+    // Only used for local catalog/preview reads. Import and full project open verify every payload.
+    internal fun readMetadata(file: File): Project = ZipFile(file).use { readMetadata(it) }
+
+    internal fun readPhotoPreview(file: File, id: String): Pair<Project, ByteArray>? = ZipFile(file).use { zip ->
+        val project = readMetadata(zip)
+        if (id !in project.annotations) return@use null
+        val entry = zip.getEntry(project.assets.getValue(id).path)
+        project to readEntry(zip, entry)
+    }
+
+    private fun readMetadata(zip: ZipFile): Project {
+        if (zip.size() > limits.entryCount) fail(ProjectArchiveFailure.SIZE_LIMIT)
+        val names = mutableSetOf<String>()
+        val metadata = mutableMapOf<String, String>()
+        var total = 0L
+        for (entry in zip.entries()) {
+            validatePath(entry.name)
+            if (entry.isDirectory) fail(ProjectArchiveFailure.INVALID_PATH)
+            if (!names.add(entry.name)) fail(ProjectArchiveFailure.DUPLICATE_ENTRY)
+            val limit = if (entry.name in ProjectSerializer.entries) limits.metadataBytes else limits.assetBytes
+            if (entry.size < 0) fail(ProjectArchiveFailure.INVALID_ARCHIVE)
+            if (entry.size > limit || entry.size > limits.totalBytes - total) fail(ProjectArchiveFailure.SIZE_LIMIT)
+            total += entry.size
+            if (entry.name in ProjectSerializer.entries) metadata[entry.name] = decodeText(readEntry(zip, entry))
+        }
+        val project = ProjectSerializer.decode(metadata)
+        validateAssetPaths(project, names - ProjectSerializer.entries)
+        return project
+    }
+
+    private fun readEntry(zip: ZipFile, entry: ZipEntry): ByteArray {
+        val output = ByteArrayOutputStream()
+        val crc = CRC32()
+        zip.getInputStream(entry).use { input ->
+            val buffer = ByteArray(8192)
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                if (output.size().toLong() + count > entry.size) fail(ProjectArchiveFailure.INVALID_ARCHIVE)
+                output.write(buffer, 0, count)
+                crc.update(buffer, 0, count)
+            }
+        }
+        if (output.size().toLong() != entry.size || crc.value != entry.crc) fail(ProjectArchiveFailure.INVALID_ARCHIVE)
+        return output.toByteArray()
+    }
+
+    private fun validateAssetPaths(project: Project, paths: Set<String>) {
+        val expected = project.assets.values.map { it.path }.toSet()
+        if (!paths.containsAll(expected)) fail(ProjectArchiveFailure.MISSING_ASSET)
+        if (paths != expected) fail(ProjectArchiveFailure.UNKNOWN_ASSET)
     }
 
     private fun validatePath(path: String) {

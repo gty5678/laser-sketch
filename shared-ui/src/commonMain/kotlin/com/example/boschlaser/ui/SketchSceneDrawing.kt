@@ -1,10 +1,17 @@
 package com.example.boschlaser.ui
 
+import com.example.boschlaser.shared.model.WallFaceReference
+import com.example.boschlaser.shared.model.WallFaceSide
+
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.dp
 import com.example.boschlaser.shared.editor.EditorState
 import com.example.boschlaser.shared.editor.PlacementSettings
 import com.example.boschlaser.shared.editor.Selection
@@ -12,6 +19,7 @@ import com.example.boschlaser.shared.editor.SketchPreview
 import com.example.boschlaser.shared.editor.ToolType
 import com.example.boschlaser.shared.editor.Viewport
 import com.example.boschlaser.shared.geometry.Geometry
+import com.example.boschlaser.shared.geometry.RoomPlan
 import com.example.boschlaser.shared.geometry.WallDimensionGeometry
 import com.example.boschlaser.shared.geometry.Vec2
 import com.example.boschlaser.shared.model.SketchDocument
@@ -33,8 +41,12 @@ data class SketchSceneStyle(
     val invalidDimensionLabel: String = "",
     val dimension: DimensionDrawingStyle = DimensionDrawingStyle(),
     val formatDimensionValue: ((Double) -> String)? = null,
+    val stairUpLabel: String = "",
+    val stairDownLabel: String = "",
     val fixedReferenceLabel: String = "",
     val movingReferenceLabel: String = "",
+    val openRoomLabel: String = "",
+    val duplicateRoomLabel: String = "",
 )
 
 data class SketchSceneOptions(
@@ -45,6 +57,9 @@ data class SketchSceneOptions(
     val showColumnCenter: Boolean = false,
     val rotationHandleOffsetPx: Double,
     val showAutomaticDimensions: Boolean = true,
+    val showStairDirectionLabels: Boolean = true,
+    val showRoomLabels: Boolean = true,
+    val lighting: com.example.boschlaser.shared.geometry.PlanLighting = com.example.boschlaser.shared.geometry.PlanLighting(),
 )
 
 /** One rendering order for the screen, magnifier and export. All products are disposable. */
@@ -58,8 +73,29 @@ internal fun DrawScope.drawSketchScene(document: SketchDocument, state: EditorSt
     viewport: Viewport, sizePx: Vec2, style: SketchSceneStyle, options: SketchSceneOptions,
     measurer: TextMeasurer, formatWallLength: (Double) -> String, geometryCache: SketchWallGeometryCache?) {
     val selection = state.selection.takeIf { options.showSelection }
+    val box = state.boxSelection.takeIf { options.showSelection }
+    fun highlighted(target: Selection) = target == selection ||
+        (box != null && (target in box.selected || target in box.candidates || target in box.dependent))
     if (options.showGrid) drawSketchGrid(viewport, sizePx, options.gridStepMm, style.grid)
+    document.boards.values.forEach { drawSketchBoard(it.vertices, it.fill, viewport,
+        if (highlighted(Selection.Board(it.id))) style.selectedControls.line else style.controls.line, highlighted(Selection.Board(it.id)), it.shape, state.selectedBoardVertex.takeIf { _ -> selection == Selection.Board(it.id) },
+        showControls = false) }
+    drawPlanShadow(document, viewport, options.lighting, geometryCache?.shadows)
+    document.decorations.values.forEach { item ->
+        drawSketchDecoration(item, viewport, if (highlighted(Selection.Decoration(item.id))) style.selectedControls.line else style.wall.outline,
+            if (highlighted(Selection.Decoration(item.id))) style.selectedControls.widthPx else style.wall.outlineWidthPx)
+    }
+    document.stairs.values.forEach { stair -> drawSketchStair(stair, viewport,
+        if (highlighted(Selection.Stair(stair.id))) style.selectedControls.line else style.wall.outline,
+        if (highlighted(Selection.Stair(stair.id))) style.selectedControls.widthPx else style.wall.outlineWidthPx, measurer, style.label, if (!options.showStairDirectionLabels) "" else if (stair.direction == com.example.boschlaser.shared.model.StairDirection.UP) style.stairUpLabel else style.stairDownLabel, options.lighting.cutHeight) }
     drawSketchWallNetwork(document, viewport, style.wall, geometryCache)
+    if (box != null) document.walls.values.forEach { wall ->
+        if (highlighted(Selection.Wall(wall.id))) {
+            val polygon = com.example.boschlaser.shared.geometry.WallGeometry.build(wall).polygon
+            drawPath(polygonDrawingPath(polygon, viewport), style.selectedControls.line,
+                style = Stroke(style.selectedControls.widthPx))
+        }
+    }
     (selection as? Selection.Wall)?.let { document.walls[it.id] }?.let {
         drawSketchWallControls(it, viewport, true, style.selectedControls)
         val selectedLine = com.example.boschlaser.shared.geometry.WallGeometry.referenceLine(it)
@@ -71,21 +107,54 @@ internal fun DrawScope.drawSketchScene(document: SketchDocument, state: EditorSt
         }.forEach { connected -> drawSketchWallControls(connected, viewport, false, style.controls) }
     }
     document.columns.values.forEach {
-        drawSketchColumn(it, viewport, selection == Selection.Column(it.id),
-            options.showColumnRotation && state.tool == ToolType.SELECT, options.showColumnCenter,
+        drawSketchColumn(it, viewport, highlighted(Selection.Column(it.id)),
+            options.showColumnRotation && box == null && state.tool == ToolType.SELECT, options.showColumnCenter,
             options.rotationHandleOffsetPx, style.column)
     }
     document.openings.values.forEach { opening ->
         document.walls[opening.hostWallId]?.let { host ->
             drawSketchOpening(opening, host, viewport,
-                if (selection == Selection.Opening(opening.id)) style.selectedOpening else style.opening)
+                if (highlighted(Selection.Opening(opening.id))) style.selectedOpening else style.opening)
+        }
+    }
+    if (options.showRoomLabels && document.rooms.isNotEmpty()) {
+        val rooms = geometryCache?.rooms?.quantities(document)
+            ?: RoomPlan.from(document.walls.values).quantities(document.rooms.values)
+        rooms.forEach { quantity ->
+            if (!options.showSelection && quantity.region == null) return@forEach
+            drawSketchRoom(quantity, viewport, options.showSelection && state.selectedRoomId == quantity.label.id,
+                measurer, style)
         }
     }
     document.dimensions.values.forEach {
-        val editable = state.tool == ToolType.SELECT && state.wallEditSession == null && WallDimensionGeometry.forMovingSelection(it, selection) != null &&
-            WallDimensionGeometry.layout(document, it) != null
-        drawSketchDimension(document, it, viewport, style, selection == Selection.Dimension(it.id), measurer,
+        val editable = state.tool == ToolType.SELECT && state.wallEditSession == null &&
+            WallDimensionGeometry.forMovingSelection(it, selection) != null
+        drawSketchDimension(document, it, viewport, style, highlighted(Selection.Dimension(it.id)), measurer,
             style.formatDimensionValue ?: formatWallLength, editable)
+    }
+    if (state.tool == ToolType.SELECT) {
+        (selection as? Selection.Decoration)?.let { document.decorations[it.id] }?.let {
+            drawDecorationControls(it, viewport, style.selectedControls)
+        }
+        (selection as? Selection.Stair)?.let { document.stairs[it.id] }?.let { stair ->
+            drawSketchControlPoint(stair.origin, viewport, style.selectedControls.point)
+            drawSketchControlPoint(stair.end, viewport, style.selectedControls.point)
+        }
+    }
+    (selection as? Selection.Board)?.let { document.boards[it.id] }?.let {
+        drawSketchBoardControls(it.vertices,viewport,style.selectedControls.line,it.shape,state.selectedBoardVertex,
+            showEdgeControls = state.tool == ToolType.SELECT)
+    }
+    box?.window?.let { window ->
+        val bounds = window.bounds
+        val start = viewport.worldToScreen(bounds.min)
+        val end = viewport.worldToScreen(bounds.max)
+        val topLeft = Offset(start.x.toFloat(), start.y.toFloat())
+        val size = Size((end.x - start.x).toFloat(), (end.y - start.y).toFloat())
+        val color = if (window.crossing) Color(0xFF237D46) else Color(0xFF246AC4)
+        drawRect(color.copy(alpha = 0.14f), topLeft, size)
+        drawRect(color, topLeft, size, style = Stroke(1.5.dp.toPx(),
+            pathEffect = if (window.crossing) PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx())) else null))
     }
     if (!options.showGrid) return
     state.wallEditRemovedParts.forEach { removed ->
@@ -97,7 +166,8 @@ internal fun DrawScope.drawSketchScene(document: SketchDocument, state: EditorSt
     }
     if (state.tool == ToolType.DIMENSION) {
         // Expose otherwise invisible center axes only while choosing references.
-        WallDimensionGeometry.references(document).forEach { reference ->
+        (if (state.angularDimension) document.walls.keys.map { WallFaceReference(it, WallFaceSide.CONTROL) }
+        else WallDimensionGeometry.references(document)).forEach { reference ->
             WallDimensionGeometry.face(document, reference)?.let { line ->
                 val start = viewport.worldToScreen(line.start)
                 val end = viewport.worldToScreen(line.end)
@@ -130,6 +200,14 @@ internal fun DrawScope.drawSketchScene(document: SketchDocument, state: EditorSt
         document.walls.values.forEach { drawSketchWallControls(it, viewport, false, style.controls) }
     }
     when (val preview = state.preview) {
+        is SketchPreview.Decoration -> drawSketchDecoration(preview.decoration, viewport, style.selectedControls.line, style.selectedControls.widthPx)
+        is SketchPreview.Stair -> {
+            drawSketchStair(preview.stair, viewport, style.selectedControls.line, style.selectedControls.widthPx, measurer, style.label,
+                if (preview.stair.direction == com.example.boschlaser.shared.model.StairDirection.UP) style.stairUpLabel else style.stairDownLabel, options.lighting.cutHeight)
+            drawSketchControlPoint(preview.stair.origin, viewport, style.selectedControls.point)
+            drawSketchControlPoint(preview.stair.end, viewport, style.selectedControls.point)
+        }
+        is SketchPreview.Board -> drawSketchBoard(preview.vertices, placement.boardFill, viewport, style.selectedControls.line, true, placement.boardShape)
         is SketchPreview.Dimension -> drawSketchDimension(document, preview.dimension, viewport, style, true, measurer,
             style.formatDimensionValue ?: formatWallLength)
         is SketchPreview.Measurement -> {

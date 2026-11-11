@@ -53,11 +53,52 @@ class SketchDimensionInstrumentedTest {
         return SketchDocument(walls = walls.associateBy { it.id }, openings = mapOf(opening.id to opening))
     }
 
+    @Test fun angleToolPicksControlLinesAndDrivesSelectedWall() {
+        val services = ProjectServices.get(context)
+        val a = Wall("angle-a", Vec2(-1000.0, -1000.0), Vec2(2000.0, -1000.0), 200.0)
+        val b = Wall("angle-b", a.start, Vec2(-1000.0, 2000.0), 200.0)
+        val initial = SketchDocument(walls = mapOf(a.id to a, b.id to b))
+        val project = runBlocking { services.createSketch("Angle fixture").await() }
+        runBlocking { services.saveSketch(project.manifest.projectId, initial).await() }
+        val scenario = ActivityScenario.launch<SketchActivity>(Intent(context, SketchActivity::class.java)
+            .putExtra(SketchActivity.EXTRA_PROJECT_ID, project.manifest.projectId))
+        try {
+            compose.waitUntil(5000) {
+                var loaded = false
+                scenario.onActivity { loaded = view(it).isEnabled && view(it).snapshotDocument() == initial }
+                loaded
+            }
+            fun tap(point: Vec2) {
+                var screen = point
+                scenario.onActivity { screen = view(it).worldToScreen(point) }
+                compose.onNodeWithTag("sketch-canvas").performTouchInput { click(Offset(screen.x.toFloat(), screen.y.toFloat())) }
+            }
+            compose.onNodeWithContentDescription(context.getString(R.string.sketch_tool_dimension)).performScrollTo().performClick()
+            compose.onNodeWithContentDescription(context.getString(R.string.sketch_angle_properties)).performClick()
+            tap(Vec2(1000.0, -1000.0))
+            tap(Vec2(-1000.0, 1000.0))
+            tap(Vec2(-500.0, -500.0))
+            scenario.onActivity {
+                val canvas = view(it)
+                val dimension = canvas.snapshotDocument().dimensions.values.single()
+                assertTrue(dimension.angular)
+                canvas.setMode(SketchMode.SELECT)
+                canvas.selectEntity(Selection.Wall(b.id))
+                assertTrue(canvas.applyDimension(dimension.id, 60.0))
+                assertEquals(a, canvas.snapshotDocument().walls[a.id])
+                assertEquals(60.0, WallDimensionGeometry.layout(canvas.snapshotDocument(), dimension)!!.valueMm, .001)
+            }
+        } finally {
+            scenario.close()
+            runBlocking { services.flush().await(); services.delete(project.manifest.projectId).await() }
+        }
+    }
+
     @Test fun draggingPreviewAfterSecondReferenceMovesDimensionWithoutMovingViewportAndPlacesOnRelease() {
         val services = ProjectServices.get(context)
         val initial = room()
         val project = runBlocking { services.createSketch("Dimension preview drag fixture").await() }
-        runBlocking { services.saveSketch(project.manifest.projectId, initial, null).await() }
+        runBlocking { services.saveSketch(project.manifest.projectId, initial).await() }
         val scenario = ActivityScenario.launch<SketchActivity>(Intent(context, SketchActivity::class.java)
             .putExtra(SketchActivity.EXTRA_PROJECT_ID, project.manifest.projectId))
         try {
@@ -130,7 +171,7 @@ class SketchDimensionInstrumentedTest {
         val services = ProjectServices.get(context)
         val initial = room()
         val project = runBlocking { services.createSketch("Dimension pan fixture").await() }
-        runBlocking { services.saveSketch(project.manifest.projectId, initial, null).await() }
+        runBlocking { services.saveSketch(project.manifest.projectId, initial).await() }
         val scenario = ActivityScenario.launch<SketchActivity>(Intent(context, SketchActivity::class.java)
             .putExtra(SketchActivity.EXTRA_PROJECT_ID, project.manifest.projectId))
         try {
@@ -202,7 +243,7 @@ class SketchDimensionInstrumentedTest {
         val services = ProjectServices.get(context)
         val initial = room()
         val project = runBlocking { services.createSketch("Dimension zoom fixture").await() }
-        runBlocking { services.saveSketch(project.manifest.projectId, initial, null).await() }
+        runBlocking { services.saveSketch(project.manifest.projectId, initial).await() }
         val scenario = ActivityScenario.launch<SketchActivity>(Intent(context, SketchActivity::class.java)
             .putExtra(SketchActivity.EXTRA_PROJECT_ID, project.manifest.projectId))
         try {
@@ -293,7 +334,7 @@ class SketchDimensionInstrumentedTest {
             WallFaceReference("right", WallFaceSide.LEFT), Vec2(0.0, 2300.0))
         val initial = room().copy(dimensions = mapOf(existing.id to existing))
         val project = runBlocking { services.createSketch("Dimension endpoint snap fixture").await() }
-        runBlocking { services.saveSketch(project.manifest.projectId, initial, null).await() }
+        runBlocking { services.saveSketch(project.manifest.projectId, initial).await() }
         val scenario = ActivityScenario.launch<SketchActivity>(Intent(context, SketchActivity::class.java)
             .putExtra(SketchActivity.EXTRA_PROJECT_ID, project.manifest.projectId))
         try {
@@ -426,7 +467,7 @@ class SketchDimensionInstrumentedTest {
         val column = RectColumn("column", Vec2(-500.0, 500.0), 600.0, 500.0)
         val initial = room().copy(columns = mapOf(column.id to column))
         val project = runBlocking { services.createSketch("Object dimension UI fixture").await() }
-        runBlocking { services.saveSketch(project.manifest.projectId, initial, null).await() }
+        runBlocking { services.saveSketch(project.manifest.projectId, initial).await() }
         val scenario = ActivityScenario.launch<SketchActivity>(Intent(context, SketchActivity::class.java)
             .putExtra(SketchActivity.EXTRA_PROJECT_ID, project.manifest.projectId))
         try {
@@ -486,7 +527,7 @@ class SketchDimensionInstrumentedTest {
         val services = ProjectServices.get(context)
         val project = runBlocking { services.createSketch("Dimension UI fixture").await() }
         val initial = room()
-        runBlocking { services.saveSketch(project.manifest.projectId, initial, null).await() }
+        runBlocking { services.saveSketch(project.manifest.projectId, initial).await() }
         val scenario = ActivityScenario.launch<SketchActivity>(Intent(context, SketchActivity::class.java)
             .putExtra(SketchActivity.EXTRA_PROJECT_ID, project.manifest.projectId))
         var result: SketchDocument? = null
@@ -577,7 +618,7 @@ class SketchDimensionInstrumentedTest {
         val services = ProjectServices.get(context)
         val project = runBlocking { services.createSketch("Dimension visibility fixture").await() }
         val initial = room()
-        runBlocking { services.saveSketch(project.manifest.projectId, initial, null).await() }
+        runBlocking { services.saveSketch(project.manifest.projectId, initial).await() }
         val scenario = ActivityScenario.launch<SketchActivity>(Intent(context, SketchActivity::class.java)
             .putExtra(SketchActivity.EXTRA_PROJECT_ID, project.manifest.projectId))
         try {
@@ -652,7 +693,7 @@ class SketchDimensionInstrumentedTest {
         val services = ProjectServices.get(context)
         val initial = room()
         val project = runBlocking { services.createSketch("Selected wall input fixture").await() }
-        runBlocking { services.saveSketch(project.manifest.projectId, initial, null).await() }
+        runBlocking { services.saveSketch(project.manifest.projectId, initial).await() }
         val scenario = ActivityScenario.launch<SketchActivity>(Intent(context, SketchActivity::class.java)
             .putExtra(SketchActivity.EXTRA_PROJECT_ID, project.manifest.projectId))
         var result: SketchDocument? = null
@@ -711,7 +752,7 @@ class SketchDimensionInstrumentedTest {
         val services = ProjectServices.get(context)
         val initial = room()
         val project = runBlocking { services.createSketch("Net distance cancel fixture").await() }
-        runBlocking { services.saveSketch(project.manifest.projectId, initial, null).await() }
+        runBlocking { services.saveSketch(project.manifest.projectId, initial).await() }
         val scenario = ActivityScenario.launch<SketchActivity>(Intent(context, SketchActivity::class.java)
             .putExtra(SketchActivity.EXTRA_PROJECT_ID, project.manifest.projectId))
         try {
@@ -758,7 +799,7 @@ class SketchDimensionInstrumentedTest {
             WallFaceReference("top", WallFaceSide.RIGHT), Vec2(800.0, 0.0))
         val initial = room().copy(dimensions = mapOf(dimension.id to dimension))
         val project = runBlocking { services.createSketch("Placed dimension input fixture").await() }
-        runBlocking { services.saveSketch(project.manifest.projectId, initial, null).await() }
+        runBlocking { services.saveSketch(project.manifest.projectId, initial).await() }
         val scenario = ActivityScenario.launch<SketchActivity>(Intent(context, SketchActivity::class.java)
             .putExtra(SketchActivity.EXTRA_PROJECT_ID, project.manifest.projectId))
         var result: SketchDocument? = null

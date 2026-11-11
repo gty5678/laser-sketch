@@ -9,6 +9,13 @@ import kotlin.math.*
 class SelectTool : SketchTool {
     override fun pointerDown(editor: SketchEditor, point: Vec2, context: PointerContext): ToolUpdate {
         editor.cancelEdit()
+        if (editor.state.tool == ToolType.PAN) {
+            editor.updateState(editor.state.copy(dragging = false,
+                selectionGesture = SelectionGesture(SelectionGestureTarget.Pan, point, context.screenPoint)))
+            return ToolUpdate()
+        }
+        val previousSelection = editor.state.selection
+        val previousRoom = editor.state.selectedRoomId
         val doc = editor.document
         val rotation = context.rotationHandleColumnId?.takeIf { doc.columns[it] is RectColumn }
         val dimension = context.dimensionLabelId?.let { doc.dimensions[it] }
@@ -23,7 +30,39 @@ class SelectTool : SketchTool {
         val hit = editor.hitTestEngine.hitTest(doc, point, HitTestContext(context.endpointTolerance,
             context.openingTolerance, context.columnTolerance, context.wallTolerance,
             (editor.state.selection as? Selection.Wall)?.id)).firstOrNull()
+        val decoration = (previousSelection as? Selection.Decoration)?.let { doc.decorations[it.id] }
+        val decorationRotation = decoration?.let {
+            val handle = DecorationGeometry.rotationHandle(it, context.viewportScale)
+            Geometry.distance(handle,point) <= context.endpointTolerance
+        } == true
+        val stair = (previousSelection as? Selection.Stair)?.let { doc.stairs[it.id] }
+        val stairEndpoint = stair?.let {
+            listOf(true to it.origin, false to it.end).minByOrNull { (_, p) -> Geometry.distance(p, point) }
+                ?.takeIf { (_, p) -> Geometry.distance(p, point) <= context.endpointTolerance }?.first
+        }
+        val board = (editor.state.selection as? Selection.Board)?.let { doc.boards[it.id] }
+        val boardControl = board?.controls?.indices?.minByOrNull { Geometry.distance(board.controls[it],point) }
+            ?.takeIf { Geometry.distance(board.controls[it],point) <= context.endpointTolerance }
+        val edge = board?.edgeMidpoints?.indices?.minByOrNull { Geometry.distance(board.edgeMidpoints[it],point) }
+            ?.takeIf { Geometry.distance(board.edgeMidpoints[it],point) <= context.endpointTolerance && board.insertedVertex(it) != null }
+        val roomId = context.roomLabelId?.takeIf {
+            it in doc.rooms && rotation == null && context.dimensionLabelId == null && faceDimension == null &&
+                !decorationRotation && stairEndpoint == null && boardControl == null && edge == null
+        }
+        if (roomId != null) {
+            val alreadySelected = roomId == previousRoom
+            val target = if (alreadySelected) SelectionGestureTarget.Room(roomId) else SelectionGestureTarget.Pan
+            if (alreadySelected) editor.beginEdit()
+            editor.updateState(editor.state.copy(dragging = false,
+                selectionGesture = SelectionGesture(target, point, context.screenPoint,
+                    tapRoomId = roomId.takeUnless { alreadySelected })))
+            return ToolUpdate()
+        }
         val target = when {
+            decorationRotation -> SelectionGestureTarget.DecorationRotation(decoration!!.id)
+            stairEndpoint != null -> SelectionGestureTarget.StairEndpoint(stair!!.id, stairEndpoint)
+            boardControl != null -> SelectionGestureTarget.BoardVertex(board.id, boardControl)
+            edge != null -> SelectionGestureTarget.BoardEdge(board.id, edge)
             rotation != null -> {
                 editor.select(Selection.Column(rotation))
                 SelectionGestureTarget.ColumnRotation(rotation)
@@ -41,12 +80,18 @@ class SelectTool : SketchTool {
             }
             else -> {
                 editor.select(when (hit) {
+                    is HitResult.Decoration -> Selection.Decoration(hit.decorationId)
+                    is HitResult.Stair -> Selection.Stair(hit.stairId)
+                    is HitResult.Board -> Selection.Board(hit.boardId)
                     is HitResult.Opening -> Selection.Opening(hit.openingId)
                     is HitResult.Column -> Selection.Column(hit.columnId)
                     is HitResult.Wall -> Selection.Wall(hit.wallId)
                     else -> null
                 })
                 when (val selection = editor.state.selection) {
+                    is Selection.Decoration -> SelectionGestureTarget.Decoration(selection.id)
+                    is Selection.Stair -> SelectionGestureTarget.Stair(selection.id)
+                    is Selection.Board -> SelectionGestureTarget.Board(selection.id)
                     is Selection.Wall -> SelectionGestureTarget.WallBody(selection.id)
                     is Selection.Column -> SelectionGestureTarget.Column(selection.id)
                     is Selection.Opening -> SelectionGestureTarget.Opening(selection.id)
@@ -55,9 +100,25 @@ class SelectTool : SketchTool {
                 }
             }
         }
-        if (target != SelectionGestureTarget.Pan && target !is SelectionGestureTarget.FaceDimension) editor.beginEdit()
-        editor.updateState(editor.state.copy(dragging = false,
-            selectionGesture = SelectionGesture(target, point, context.screenPoint)))
+        // A newly hit entity is only selected on release. Its first drag navigates.
+        val tapSelection = editor.state.selection
+        val selectOnTap = tapSelection != previousSelection || tapSelection == null
+        val effectiveTarget = if (selectOnTap) SelectionGestureTarget.Pan else target
+        if (selectOnTap) {
+            editor.select(previousSelection)
+            editor.updateState(editor.state.copy(selectedRoomId = previousRoom))
+        }
+        if (effectiveTarget != SelectionGestureTarget.Pan && effectiveTarget !is SelectionGestureTarget.FaceDimension) editor.beginEdit()
+        if (effectiveTarget is SelectionGestureTarget.BoardEdge) {
+            doc.boards[effectiveTarget.id]?.insertedVertex(effectiveTarget.index)?.let { editor.preview(UpdateBoardCommand(it)) }
+        }
+        editor.updateState(editor.state.copy(selectedBoardVertex = when (effectiveTarget) {
+            is SelectionGestureTarget.BoardVertex -> effectiveTarget.index
+            is SelectionGestureTarget.BoardEdge -> effectiveTarget.index + 1
+            else -> null
+        }, dragging = false,
+            selectionGesture = SelectionGesture(effectiveTarget, point, context.screenPoint,
+                selectOnTap = selectOnTap, tapSelection = tapSelection)))
         return ToolUpdate()
     }
     override fun pointerMove(editor: SketchEditor, point: Vec2, context: PointerContext): ToolUpdate {
@@ -66,6 +127,7 @@ class SelectTool : SketchTool {
         val delta = point - gesture.lastWorld
         if (hypot(screenDelta.x, screenDelta.y) > context.dragThreshold) editor.updateState(editor.state.copy(dragging = true))
         if (gesture.target == SelectionGestureTarget.Pan) {
+            if (!editor.state.dragging) return ToolUpdate()
             editor.updateState(editor.state.copy(selectionGesture = gesture.copy(
                 lastWorld = point - screenDelta * (1.0 / context.viewportScale), lastScreen = context.screenPoint)))
             return ToolUpdate(panBy = screenDelta)
@@ -78,6 +140,62 @@ class SelectTool : SketchTool {
         val doc = editor.renderDocument
         var magnifier: Vec2? = point
         when (val target = gesture.target) {
+            is SelectionGestureTarget.Room -> {
+                editor.previewRoomMove(target.id, point - gesture.startWorld)
+                magnifier = null
+            }
+            is SelectionGestureTarget.BoardEdge -> {
+                val original = editor.document.boards[target.id]?.insertedVertex(target.index) ?: return cancelMissingTarget(editor)
+                val proposed = original.vertices[target.index+1] + (point - gesture.startWorld)
+                val snap = editor.snapEngine.boardVertex(editor.document,proposed,context.snapTolerance,context.gridStep,target.id,
+                    original.vertices.filterIndexed { i, _ -> i != target.index+1 })
+                original.editedControl(target.index+1, snap.point)?.let { editor.preview(UpdateBoardCommand(it)) }
+                editor.updateState(editor.state.copy(snap = snap))
+                magnifier = editor.renderDocument.boards[target.id]?.vertices?.getOrNull(target.index+1)
+            }
+            is SelectionGestureTarget.BoardVertex -> {
+                val original = editor.document.boards[target.id] ?: return cancelMissingTarget(editor)
+                val proposed = original.controls[target.index] + (point - gesture.startWorld)
+                val snap = editor.snapEngine.boardVertex(editor.document,proposed,context.snapTolerance,context.gridStep,target.id,
+                    original.controls.filterIndexed { i, _ -> i != target.index })
+                original.editedControl(target.index, snap.point)?.let { editor.preview(UpdateBoardCommand(it)) }
+                editor.updateState(editor.state.copy(snap = snap))
+                magnifier = editor.renderDocument.boards[target.id]?.controls?.getOrNull(target.index)
+            }
+            is SelectionGestureTarget.StairEndpoint -> {
+                val original = editor.document.stairs[target.id] ?: return cancelMissingTarget(editor)
+                val endpoint = if (target.start) original.origin else original.end
+                val proposed = endpoint + (point - gesture.startWorld)
+                val accepted = context.gridStep?.let { editor.snapEngine.grid(proposed, it) } ?: proposed
+                original.movedEndpoint(target.start, accepted)?.let { editor.preview(UpdateStairCommand(it)) }
+                val preview = editor.renderDocument.stairs[target.id] ?: return cancelMissingTarget(editor)
+                magnifier = if (target.start) preview.origin else preview.end
+            }
+            is SelectionGestureTarget.Decoration -> {
+                val original = editor.document.decorations[target.id] ?: return cancelMissingTarget(editor)
+                val proposed = original.center + (point - gesture.startWorld)
+                val accepted = context.gridStep?.let { editor.snapEngine.grid(proposed, it) } ?: proposed
+                editor.preview(UpdateDecorationCommand(original.copy(center = accepted)))
+                magnifier = null
+            }
+            is SelectionGestureTarget.DecorationRotation -> {
+                val original = editor.document.decorations[target.id] ?: return cancelMissingTarget(editor)
+                val initial = atan2(gesture.startWorld.y-original.center.y, gesture.startWorld.x-original.center.x)
+                val current = atan2(point.y-original.center.y, point.x-original.center.x)
+                val rotation = original.rotation + (current-initial)*180.0/PI
+                editor.preview(UpdateDecorationCommand(original.copy(rotation = (rotation%360.0+360.0)%360.0)))
+                magnifier = null
+            }
+            is SelectionGestureTarget.Stair -> {
+                val stair = doc.stairs[target.id] ?: return cancelMissingTarget(editor)
+                editor.preview(UpdateStairCommand(stair.copy(origin = stair.origin + delta)))
+                magnifier = null
+            }
+            is SelectionGestureTarget.Board -> {
+                val board = doc.boards[target.id] ?: return cancelMissingTarget(editor)
+                editor.preview(UpdateBoardCommand(board.copy(vertices = board.vertices.map { it + delta })))
+                magnifier = null
+            }
             is SelectionGestureTarget.FaceDimension -> magnifier = null
             is SelectionGestureTarget.Dimension -> {
                 val dimension = doc.dimensions[target.id] ?: return cancelMissingTarget(editor)
@@ -131,10 +249,17 @@ class SelectTool : SketchTool {
         return ToolUpdate()
     }
     override fun pointerUp(editor: SketchEditor, point: Vec2, context: PointerContext): ToolUpdate {
+        val gesture = editor.state.selectionGesture
+        if (gesture?.target is SelectionGestureTarget.Room) pointerMove(editor, point, context)
+        val wasDragging = editor.state.dragging
+        val tapped = gesture?.selectOnTap == true && !wasDragging
         val faceDimension = (editor.state.selectionGesture?.target as? SelectionGestureTarget.FaceDimension)
             ?.takeUnless { editor.state.dragging }?.dimension
-        val changed = if (editor.state.dragging && editor.state.selectionGesture?.target != SelectionGestureTarget.Pan) editor.commitEdit() else { editor.cancelEdit(); false }
+        val changed = if ((editor.state.dragging || editor.state.selectionGesture?.target is SelectionGestureTarget.BoardEdge) && editor.state.selectionGesture?.target != SelectionGestureTarget.Pan) editor.commitEdit() else { editor.cancelEdit(); false }
         cancel(editor)
+        if (tapped) editor.select(gesture?.tapSelection)
+        if (gesture?.tapRoomId != null && Geometry.distance(gesture.lastScreen, context.screenPoint) <= context.dragThreshold &&
+            !wasDragging) editor.selectRoom(gesture.tapRoomId)
         return ToolUpdate(changed, editFaceDimension = faceDimension)
     }
     private fun cancelMissingTarget(editor: SketchEditor): ToolUpdate {
@@ -143,6 +268,8 @@ class SelectTool : SketchTool {
     }
 
     override fun cancel(editor: SketchEditor) {
+        if (editor.state.selectionGesture?.target is SelectionGestureTarget.BoardEdge)
+            editor.updateState(editor.state.copy(selectedBoardVertex = null))
         editor.cancelEdit()
         editor.updateState(editor.state.copy(dragging = false, snap = null, magnifierTarget = null, selectionGesture = null))
     }

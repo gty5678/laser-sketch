@@ -77,7 +77,7 @@
 "flip_side" = "Side";
 "wall_edit_hint" = "Choose two walls. Your tap selects the retained side.";
 "dimension_hint" = "Pick the fixed reference, the moving reference, then place the dimension. Select an object and tap a bold dimension to edit.";
-"sketch_hint" = "Release to confirm. Drag empty space to pan; pinch to zoom.";
+"sketch_hint" = "Tap to select, then drag to edit. Drag unselected objects to pan; use two fingers to pan and zoom.";
 "length_mm_input" = "Distance (mm)";
 "share_image" = "Share image";
 "save_album" = "Save to Photos";
@@ -196,3 +196,80 @@
 "language_ja" = "日本語";
 "language_ko" = "한국어";
 "language_en" = "English";
+
+"wall_drawing_single" = "Single";
+"wall_drawing_continuous" = "Continuous";
+
+"board" = "Board";
+"board_rectangle" = "Rectangle";
+"board_polygon" = "Polygon";
+"board_white" = "White";
+"board_grid" = "Grid";
+"board_wood" = "Wood floor";
+"board_hint" = "Polygon: OK after 3 points or tap first point to close. Rectangle: corners. Circle: center and edge";
+"board_invalid" = "Invalid board: check crossing edges or size";
+"board_circle" = "Circle";
+"board_delete_vertex" = "Delete vertex";
+"board_vertex_hint" = "Tap edge + to add; select a vertex and use the right-side delete button. Keep at least 3 vertices";
+
+"pan" = "Pan";
+"pan_hint" = "Drag anywhere to pan; use two fingers to pan and zoom.";
+
+"export_png" = "Export PNG image";
+"export_dxf" = "Export DXF file";
+
+"stair_straight" = "Straight";
+"stair_return" = "Return";
+"stair_up" = "Up";
+"stair_down" = "Down";
+"stair_mirror" = "Mirror";
+"stair_dimensions" = "Stair dimensions";
+"stair_width" = "Flight width (mm)";
+"stair_length" = "Run length (mm)";
+"stair_rise" = "Total rise (mm)";
+"stair_steps" = "Tread divisions per flight";
+"stair_landing" = "Landing depth (mm)";
+"stair_gap" = "Well gap (mm)";
+"stair_rotation" = "Rotation (°)";
+"stair_invalid" = "Dimensions: 100–100000 mm; gap: 0–10000 mm; divisions: integer 2–200";
+"stair_apply" = "Apply";
+"stair_cancel" = "Cancel";
+"stair_hint" = "Drag from first flight entrance centre to its end, or tap both points";
+"stair" = "Stair";
+
+"plan_shadow" = "Pale shadows";
+"light_direction" = "Light direction";
+"light_altitude" = "Light altitude";
+"element_height" = "Height (mm)";
+
+"cut_height" = "Cut height (mm)";
+
+"decoration_rotate" = "Rotate 90°";
+"decoration_mirror_x" = "Mirror horizontally";
+"decoration_mirror_y" = "Mirror vertically";
+"decoration_size" = "Size and angle";
+"decoration_width" = "Width (mm)";
+"decoration_depth" = "Depth (mm)";
+"decoration_angle" = "Angle (°)";
+"decoration_invalid" = "Width and depth: 100–100000 mm; angle must be finite";
+"decoration_apply" = "Apply";
+"decoration_cancel" = "Cancel";
+"decoration" = "Decorations";
+"box_select" = "Box Select";
+"box_hint" = "Drag right to contain, left to cross";
+"box_selected" = "Selected: %1$d";
+"box_dependent" = "Selected: %1$d · Linked to delete: %2$d";
+
+"room" = "Room";
+"room_default_name" = "Room %1$d";
+"room_name" = "Room name";
+"room_hint" = "Tap inside an enclosed room to add or edit its label";
+"room_quantities" = "Room quantities";
+"room_total" = "Total";
+"room_empty" = "Label an enclosed room to see its quantities here.";
+"room_unresolved" = "Room boundary changed or overlaps another label.";
+"room_not_enclosed" = "Tap an open floor area enclosed by walls.";
+"room_invalid" = "Enter a valid name for this room.";
+"room_properties" = "Room properties";
+"room_open_label" = "Room not enclosed";
+"room_duplicate_label" = "Duplicate room label";

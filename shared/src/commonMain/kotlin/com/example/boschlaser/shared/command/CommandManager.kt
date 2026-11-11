@@ -1,5 +1,9 @@
 package com.example.boschlaser.shared.command
 
+import com.example.boschlaser.shared.model.Decoration
+import com.example.boschlaser.shared.model.Stair
+import com.example.boschlaser.shared.model.RoomLabel
+import com.example.boschlaser.shared.model.Board
 import com.example.boschlaser.shared.model.Column
 import com.example.boschlaser.shared.model.Opening
 import com.example.boschlaser.shared.model.SketchDocument
@@ -10,7 +14,7 @@ import com.example.boschlaser.shared.model.WallDimension
 class CommandManager(initial: SketchDocument = SketchDocument(), private val historyLimit: Int = 100) {
     init { require(historyLimit > 0) }
     var document: SketchDocument = initial.copy(
-        walls = initial.walls.toMap(), openings = initial.openings.toMap(), columns = initial.columns.toMap(), dimensions = initial.dimensions.toMap(),
+        rooms = initial.rooms.toMap(), walls = initial.walls.toMap(), openings = initial.openings.toMap(), columns = initial.columns.toMap(), dimensions = initial.dimensions.toMap(), boards = initial.boards.toMap(), stairs = initial.stairs.toMap(), decorations = initial.decorations.toMap(),
     )
         private set
     private val undoStack = ArrayDeque<DocumentDelta>()
@@ -41,8 +45,8 @@ class CommandManager(initial: SketchDocument = SketchDocument(), private val his
         return true
     }
     fun replace(document: SketchDocument) {
-        this.document = document.copy(walls = document.walls.toMap(),
-            openings = document.openings.toMap(), columns = document.columns.toMap(), dimensions = document.dimensions.toMap())
+        this.document = document.copy(rooms = document.rooms.toMap(), walls = document.walls.toMap(),
+            openings = document.openings.toMap(), columns = document.columns.toMap(), dimensions = document.dimensions.toMap(), boards = document.boards.toMap(), stairs = document.stairs.toMap(), decorations = document.decorations.toMap())
         undoStack.clear()
         redoStack.clear()
     }
@@ -50,6 +54,14 @@ class CommandManager(initial: SketchDocument = SketchDocument(), private val his
 
 private data class EntityChange<T>(val before: T?, val after: T?)
 private data class DocumentDelta(
+    val rooms: Map<String, EntityChange<RoomLabel>>,
+    val roomOrder: Pair<List<String>, List<String>>?,
+    val decorations: Map<String, EntityChange<Decoration>>,
+    val decorationOrder: Pair<List<String>, List<String>>?,
+    val stairs: Map<String, EntityChange<Stair>>,
+    val stairOrder: Pair<List<String>, List<String>>?,
+    val boards: Map<String, EntityChange<Board>>,
+    val boardOrder: Pair<List<String>, List<String>>?,
     val walls: Map<String, EntityChange<Wall>>,
     val openings: Map<String, EntityChange<Opening>>,
     val columns: Map<String, EntityChange<Column>>,
@@ -60,6 +72,10 @@ private data class DocumentDelta(
     val dimensionOrder: Pair<List<String>, List<String>>?,
 ) {
     fun apply(document: SketchDocument, forward: Boolean) = document.copy(
+        rooms = applyChanges(document.rooms, rooms, roomOrder, forward),
+        decorations = applyChanges(document.decorations, decorations, decorationOrder, forward),
+        stairs = applyChanges(document.stairs, stairs, stairOrder, forward),
+        boards = applyChanges(document.boards, boards, boardOrder, forward),
         walls = applyChanges(document.walls, walls, wallOrder, forward),
         openings = applyChanges(document.openings, openings, openingOrder, forward),
         columns = applyChanges(document.columns, columns, columnOrder, forward),
@@ -67,6 +83,10 @@ private data class DocumentDelta(
     )
     companion object {
         fun between(before: SketchDocument, after: SketchDocument) = DocumentDelta(
+            changes(before.rooms, after.rooms), order(before.rooms, after.rooms),
+            changes(before.decorations, after.decorations), order(before.decorations, after.decorations),
+            changes(before.stairs, after.stairs), order(before.stairs, after.stairs),
+            changes(before.boards, after.boards), order(before.boards, after.boards),
             changes(before.walls, after.walls), changes(before.openings, after.openings), changes(before.columns, after.columns),
             changes(before.dimensions, after.dimensions),
             order(before.walls, after.walls), order(before.openings, after.openings), order(before.columns, after.columns),

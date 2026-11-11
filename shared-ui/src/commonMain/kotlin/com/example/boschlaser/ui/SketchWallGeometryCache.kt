@@ -6,6 +6,8 @@ import com.example.boschlaser.shared.model.Wall
 
 /** Canvas-owned derived geometry. Retains only the current wall map and two display widths. */
 internal class SketchWallGeometryCache {
+    val rooms = com.example.boschlaser.shared.geometry.RoomPlanCache()
+    val shadows = PlanShadowCache()
     val paths = SketchWallPathCache<SketchWallPaths>()
     private var walls: Map<String, Wall>? = null
     private var minimumThickness = Double.POSITIVE_INFINITY

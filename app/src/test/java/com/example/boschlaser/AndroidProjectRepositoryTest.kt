@@ -1,7 +1,11 @@
 package com.example.boschlaser
 
 import com.example.boschlaser.platform.*
+import com.example.boschlaser.shared.annotation.AnnotationDocument
 import com.example.boschlaser.shared.model.*
+import com.example.boschlaser.shared.storage.ProjectSerializer
+import com.example.boschlaser.shared.storage.ProjectService
+import com.example.boschlaser.shared.storage.toCatalogEntry
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.runBlocking
@@ -11,12 +15,70 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.util.zip.CRC32
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 
 class AndroidProjectRepositoryTest {
+    @Test fun photoProjectKeepsSketchEntryAfterLastRoomWallIsRemoved() = runBlocking {
+        val repository = AndroidProjectRepository(temporary.newFolder())
+        val room = RoomLabel("room", "Room", com.example.boschlaser.shared.geometry.Vec2(50000.0, 0.0))
+        val mixed = project.copy(sketch = SketchDocument(rooms = mapOf(room.id to room)),
+            annotations = mapOf(asset.id to AnnotationDocument(photoAssetId = asset.id)))
+        repository.save(mixed, mapOf(asset.id to bytes))
+        val entry = repository.listCatalog().single()
+        assertTrue(entry.hasSketch)
+        assertEquals(listOf(asset.id), entry.photoAssetIds)
+        assertEquals(mixed.sketch, repository.loadSketchPreview(entry.info.id))
+    }
+
     @get:Rule val temporary = TemporaryFolder()
     private val asset = ProjectAsset("photo", "assets/photo.jpg", "image/jpeg")
     private val project = Project(ProjectManifest("../logical/id", "Fixture", 1), assets = mapOf(asset.id to asset))
     private val bytes = byteArrayOf(1, 2, -1)
+
+    @Test fun catalogAndThumbnailsReadOnlyTheirRequiredPayloads() = runBlocking {
+        val root = temporary.newFolder()
+        val repository = AndroidProjectRepository(root)
+        val other = ProjectAsset("other", "assets/other.jpg", "image/jpeg")
+        val documents = listOf(asset, other).associate { it.id to AnnotationDocument(photoAssetId = it.id) }
+        val photoProject = project.copy(assets = project.assets + (other.id to other), annotations = documents)
+        val id = photoProject.manifest.projectId
+        repository.save(photoProject, mapOf(asset.id to bytes, other.id to bytes))
+        val archive = root.listFiles()!!.single()
+        val damagedPhoto = byteArrayOf(-17, 51, -100, 22, -5)
+        val entries = ProjectSerializer.encode(photoProject).mapValues { it.value.toByteArray() } +
+            mapOf(asset.path to bytes, other.path to damagedPhoto)
+        ZipOutputStream(archive.outputStream()).use { zip ->
+            entries.forEach { (path, payload) ->
+                zip.putNextEntry(ZipEntry(path).apply {
+                    method = ZipEntry.STORED
+                    size = payload.size.toLong()
+                    crc = CRC32().apply { update(payload) }.value
+                })
+                zip.write(payload)
+                zip.closeEntry()
+            }
+        }
+        val content = archive.readBytes()
+        val damagedOffset = (0..content.size - damagedPhoto.size).single { offset ->
+            damagedPhoto.indices.all { content[offset + it] == damagedPhoto[it] }
+        }
+        content[damagedOffset] = 0
+        archive.writeBytes(content)
+
+        val service = ProjectService(repository, { 0L }, { "unused" })
+        service.refresh()
+        assertEquals(listOf(photoProject.toCatalogEntry()), service.projects.value)
+        assertEquals(photoProject.sketch, repository.loadSketchPreview(id))
+        val (document, photo) = requireNotNull(repository.loadPhotoPreview(id, asset.id))
+        assertEquals(documents.getValue(asset.id), document)
+        assertArrayEquals(bytes, photo)
+        for (read in listOf<suspend () -> Any?>({ repository.loadPhotoPreview(id, other.id) }, { repository.load(id) })) {
+            try { read(); fail("Expected the damaged photo to be rejected when read") }
+            catch (failure: ProjectArchiveException) { assertEquals(ProjectArchiveFailure.INVALID_ARCHIVE, failure.reason) }
+        }
+    }
     @Test fun saveReopenRenameExportDeletePreservesImageAndSafeLogicalId() = runBlocking {
         val root = temporary.newFolder()
         val repository = AndroidProjectRepository(root)

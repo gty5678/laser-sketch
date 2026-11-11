@@ -94,7 +94,7 @@ class SketchActivityProjectInstrumentedTest {
         val document = SketchDocument(walls = mapOf(wall.id to wall),
             openings = mapOf(doorway.id to doorway, window.id to window))
         val project = services.createSketch("Overlap warning fixture").awaitResult()
-        services.saveSketch(project.manifest.projectId, document, null).awaitResult()
+        services.saveSketch(project.manifest.projectId, document).awaitResult()
         val scenario = ActivityScenario.launch<SketchActivity>(Intent(context, SketchActivity::class.java)
             .putExtra(SketchActivity.EXTRA_PROJECT_ID, project.manifest.projectId))
         var moved = document
@@ -105,6 +105,8 @@ class SketchActivityProjectInstrumentedTest {
             val event = automation.executeAndWaitForEvent({
                 scenario.onActivity {
                     val canvas = view(it)
+                    touch(canvas, MotionEvent.ACTION_DOWN, canvas.worldToScreen(Vec2(-800.0, 0.0)))
+                    touch(canvas, MotionEvent.ACTION_UP, canvas.worldToScreen(Vec2(-800.0, 0.0)))
                     touch(canvas, MotionEvent.ACTION_DOWN, canvas.worldToScreen(Vec2(-800.0, 0.0)))
                     touch(canvas, MotionEvent.ACTION_MOVE, canvas.worldToScreen(Vec2(200.0, 0.0)))
                     touch(canvas, MotionEvent.ACTION_UP, canvas.worldToScreen(Vec2(200.0, 0.0)))
@@ -132,7 +134,7 @@ class SketchActivityProjectInstrumentedTest {
             doorStyle = DoorStyle.OPENING)
         val document = SketchDocument(walls = mapOf(wall.id to wall), openings = mapOf(doorway.id to doorway))
         val project = services.createSketch("Doorway drag fixture").awaitResult()
-        services.saveSketch(project.manifest.projectId, document, null).awaitResult()
+        services.saveSketch(project.manifest.projectId, document).awaitResult()
         val scenario = ActivityScenario.launch<SketchActivity>(Intent(context, SketchActivity::class.java)
             .putExtra(SketchActivity.EXTRA_PROJECT_ID, project.manifest.projectId))
         var moved = document
@@ -141,6 +143,8 @@ class SketchActivityProjectInstrumentedTest {
             scenario.onActivity {
                 val canvas = view(it)
                 val start = canvas.worldToScreen(Vec2(0.0, 0.0))
+                touch(canvas, MotionEvent.ACTION_DOWN, start)
+                touch(canvas, MotionEvent.ACTION_UP, start)
                 val end = canvas.worldToScreen(Vec2(400.0, 0.0))
                 touch(canvas, MotionEvent.ACTION_DOWN, start)
                 assertEquals(SelectionGestureTarget.Opening(doorway.id), canvas.editorState().selectionGesture?.target)
@@ -177,7 +181,7 @@ class SketchActivityProjectInstrumentedTest {
             OpeningType.DOOR, flipped = true, hingeFlipped = true)
         val document = SketchDocument(walls = mapOf(wall.id to wall), openings = mapOf(door.id to door))
         val project = services.createSketch("Door style edit fixture").awaitResult()
-        services.saveSketch(project.manifest.projectId, document, null).awaitResult()
+        services.saveSketch(project.manifest.projectId, document).awaitResult()
         val scenario = ActivityScenario.launch<SketchActivity>(Intent(context, SketchActivity::class.java)
             .putExtra(SketchActivity.EXTRA_PROJECT_ID, project.manifest.projectId))
         var expected = document
@@ -220,7 +224,7 @@ class SketchActivityProjectInstrumentedTest {
         val wall = Wall("door-styles-wall", Vec2(-3000.0, 0.0), Vec2(3000.0, 0.0))
         val document = SketchDocument(walls = mapOf(wall.id to wall))
         val project = services.createSketch("Door styles fixture").awaitResult()
-        services.saveSketch(project.manifest.projectId, document, null).awaitResult()
+        services.saveSketch(project.manifest.projectId, document).awaitResult()
         val scenario = ActivityScenario.launch<SketchActivity>(Intent(context, SketchActivity::class.java)
             .putExtra(SketchActivity.EXTRA_PROJECT_ID, project.manifest.projectId))
         var expected = document
@@ -298,7 +302,7 @@ class SketchActivityProjectInstrumentedTest {
         val wall = Wall("test-wall", Vec2(-1000.123456789, 0.987654321), Vec2(1000.987654321, 0.987654321), 240.5, WallAlignment.RIGHT)
         val document = SketchDocument(walls = mapOf(wall.id to wall))
         val project = services.createSketch("Precision test fixture").awaitResult()
-        services.saveSketch(project.manifest.projectId, document, null).awaitResult()
+        services.saveSketch(project.manifest.projectId, document).awaitResult()
         val scenario = ActivityScenario.launch<SketchActivity>(Intent(context, SketchActivity::class.java).putExtra(SketchActivity.EXTRA_PROJECT_ID, project.manifest.projectId))
         var scenarioClosed = false
         fun closeScenario() {
@@ -331,7 +335,7 @@ class SketchActivityProjectInstrumentedTest {
         val column = RectColumn("test-column", Vec2(100.123456789, 100.987654321), 400.0, 400.0)
         val document = SketchDocument(columns = mapOf(column.id to column))
         val project = services.createSketch("Cancel test fixture").awaitResult()
-        services.saveSketch(project.manifest.projectId, document, null).awaitResult()
+        services.saveSketch(project.manifest.projectId, document).awaitResult()
         val scenario = ActivityScenario.launch<SketchActivity>(Intent(context, SketchActivity::class.java).putExtra(SketchActivity.EXTRA_PROJECT_ID, project.manifest.projectId))
         var stoppedView: SketchView? = null
         var scenarioClosed = false
@@ -402,7 +406,7 @@ class SketchActivityProjectInstrumentedTest {
         val column = RectColumn("action-column", Vec2(0.0, 0.0), 400.0, 400.0)
         val document = SketchDocument(columns = mapOf(column.id to column))
         val project = services.createSketch("Action fixture").awaitResult()
-        services.saveSketch(project.manifest.projectId, document, null).awaitResult()
+        services.saveSketch(project.manifest.projectId, document).awaitResult()
         val scenario = ActivityScenario.launch<SketchActivity>(Intent(context, SketchActivity::class.java)
             .putExtra(SketchActivity.EXTRA_PROJECT_ID, project.manifest.projectId))
         try {
@@ -433,7 +437,7 @@ class SketchActivityProjectInstrumentedTest {
             val opening = Opening("dialog-opening", wall.id, 1500.0, 500.0, type)
             val original = SketchDocument(walls = mapOf(wall.id to wall), openings = mapOf(opening.id to opening))
             val project = services.createSketch("Opening dialog fixture").awaitResult()
-            services.saveSketch(project.manifest.projectId, original, null).awaitResult()
+            services.saveSketch(project.manifest.projectId, original).awaitResult()
             val scenario = ActivityScenario.launch<SketchActivity>(Intent(context, SketchActivity::class.java)
                 .putExtra(SketchActivity.EXTRA_PROJECT_ID, project.manifest.projectId))
             try {
@@ -473,7 +477,7 @@ class SketchActivityProjectInstrumentedTest {
             flipped = true, hingeFlipped = true)
         val document = SketchDocument(walls = mapOf(wall.id to wall), openings = mapOf(opening.id to opening))
         val project = services.createSketch("Opening precision fixture").awaitResult()
-        services.saveSketch(project.manifest.projectId, document, null).awaitResult()
+        services.saveSketch(project.manifest.projectId, document).awaitResult()
         val scenario = ActivityScenario.launch<SketchActivity>(Intent(context, SketchActivity::class.java)
             .putExtra(SketchActivity.EXTRA_PROJECT_ID, project.manifest.projectId))
         var closed = false
@@ -558,7 +562,7 @@ class SketchActivityProjectInstrumentedTest {
         val circle = CircularColumn("property-circle", Vec2(800.123456789, .987654321), 500.987654321)
         val document = SketchDocument(columns = mapOf(rectangle.id to rectangle, circle.id to circle))
         val project = services.createSketch("Column properties fixture").awaitResult()
-        services.saveSketch(project.manifest.projectId, document, null).awaitResult()
+        services.saveSketch(project.manifest.projectId, document).awaitResult()
         val scenario = ActivityScenario.launch<SketchActivity>(Intent(context, SketchActivity::class.java)
             .putExtra(SketchActivity.EXTRA_PROJECT_ID, project.manifest.projectId))
         var closed = false
@@ -640,7 +644,7 @@ class SketchActivityProjectInstrumentedTest {
         val wall = Wall("sheet-wall", Vec2(.123456789, -.987654321), Vec2(3000.123456789, -.987654321), 240.987654321)
         val document = SketchDocument(walls = mapOf(wall.id to wall))
         val project = services.createSketch("Property sheet fixture").awaitResult()
-        services.saveSketch(project.manifest.projectId, document, null).awaitResult()
+        services.saveSketch(project.manifest.projectId, document).awaitResult()
         val scenario = ActivityScenario.launch<SketchActivity>(Intent(context, SketchActivity::class.java)
             .putExtra(SketchActivity.EXTRA_PROJECT_ID, project.manifest.projectId))
         var closed = false
@@ -697,7 +701,7 @@ class SketchActivityProjectInstrumentedTest {
         val document = SketchDocument(walls = mapOf(wall.id to wall), openings = mapOf(door.id to door),
             dimensions = mapOf(forward.id to forward, backward.id to backward))
         val project = services.createSketch("Wall properties fixture").awaitResult()
-        services.saveSketch(project.manifest.projectId, document, null).awaitResult()
+        services.saveSketch(project.manifest.projectId, document).awaitResult()
         val scenario = ActivityScenario.launch<SketchActivity>(Intent(context, SketchActivity::class.java)
             .putExtra(SketchActivity.EXTRA_PROJECT_ID, project.manifest.projectId))
         var closed = false
@@ -851,7 +855,7 @@ class SketchActivityProjectInstrumentedTest {
         val original = SketchDocument(walls = listOf(horizontal, vertical).associateBy { it.id })
         val services = ProjectServices.get(context)
         val project = services.createSketch("Wall pair fixture").awaitResult()
-        services.saveSketch(project.manifest.projectId, original, null).awaitResult()
+        services.saveSketch(project.manifest.projectId, original).awaitResult()
         val scenario = ActivityScenario.launch<SketchActivity>(Intent(context, SketchActivity::class.java)
             .putExtra(SketchActivity.EXTRA_PROJECT_ID, project.manifest.projectId))
         try {
@@ -909,7 +913,7 @@ class SketchActivityProjectInstrumentedTest {
         val document = SketchDocument(walls = mapOf(wall.id to wall))
         val services = ProjectServices.get(context)
         val project = services.createSketch("Core property display fixture").awaitResult()
-        services.saveSketch(project.manifest.projectId, document, null).awaitResult()
+        services.saveSketch(project.manifest.projectId, document).awaitResult()
         val scenario = ActivityScenario.launch<SketchActivity>(Intent(context, SketchActivity::class.java)
             .putExtra(SketchActivity.EXTRA_PROJECT_ID, project.manifest.projectId))
         try {
@@ -935,7 +939,7 @@ class SketchActivityProjectInstrumentedTest {
         val original = SketchDocument(walls = mapOf(wall.id to wall))
         val services = ProjectServices.get(context)
         val project = services.createSketch("Measure split fixture").awaitResult()
-        services.saveSketch(project.manifest.projectId, original, null).awaitResult()
+        services.saveSketch(project.manifest.projectId, original).awaitResult()
         val scenario = ActivityScenario.launch<SketchActivity>(Intent(context, SketchActivity::class.java)
             .putExtra(SketchActivity.EXTRA_PROJECT_ID, project.manifest.projectId))
         try {

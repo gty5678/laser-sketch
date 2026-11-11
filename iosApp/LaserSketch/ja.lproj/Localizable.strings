@@ -77,7 +77,7 @@
 "flip_side" = "開く方向を反転";
 "wall_edit_hint" = "2つの壁を順に選択。タップした位置の側を残します。";
 "dimension_hint" = "固定基準、移動基準を選び寸法を配置。オブジェクトを選び太字の寸法をタップして編集。";
-"sketch_hint" = "指を離して確定。空白をドラッグして画面移動、ピンチで拡大縮小。";
+"sketch_hint" = "タップで選択後、ドラッグで編集。未選択の図形をドラッグして画面移動。2本指で移動・拡大縮小。";
 "length_mm_input" = "距離 (mm)";
 "share_image" = "画像を共有";
 "save_album" = "写真に保存";
@@ -196,3 +196,80 @@
 "language_ja" = "日本語";
 "language_ko" = "한국어";
 "language_en" = "English";
+
+"wall_drawing_single" = "単発";
+"wall_drawing_continuous" = "連続";
+
+"board" = "床板";
+"board_rectangle" = "長方形";
+"board_polygon" = "多角形";
+"board_white" = "白";
+"board_grid" = "グリッド";
+"board_wood" = "フローリング";
+"board_hint" = "多角形は3点以上でOK、または始点で閉じる。長方形は対角、円形は中心と円周";
+"board_invalid" = "辺の交差またはサイズを確認してください";
+"board_circle" = "円形";
+"board_delete_vertex" = "頂点を削除";
+"board_vertex_hint" = "辺の＋で追加。頂点を選択し右側ボタンで削除。最低3頂点が必要です";
+
+"pan" = "画面移動";
+"pan_hint" = "どこでもドラッグして画面移動。2本指で移動・拡大縮小。";
+
+"export_png" = "Export PNG image";
+"export_dxf" = "Export DXF file";
+
+"stair_straight" = "直階段";
+"stair_return" = "折り返し階段";
+"stair_up" = "上";
+"stair_down" = "下";
+"stair_mirror" = "左右反転";
+"stair_dimensions" = "階段寸法";
+"stair_width" = "階段幅 (mm)";
+"stair_length" = "各段の水平長さ (mm)";
+"stair_rise" = "総高低差 (mm)";
+"stair_steps" = "各段の踏面分割数";
+"stair_landing" = "踊り場奥行 (mm)";
+"stair_gap" = "中央の隙間 (mm)";
+"stair_rotation" = "回転角度 (°)";
+"stair_invalid" = "寸法：100～100000 mm、隙間：0～10000 mm、分割数：2～200 の整数";
+"stair_apply" = "適用";
+"stair_cancel" = "キャンセル";
+"stair_hint" = "最初の階段の入口中央から終点までドラッグ、または順にタップ";
+"stair" = "階段";
+
+"plan_shadow" = "Pale shadows";
+"light_direction" = "Light direction";
+"light_altitude" = "Light altitude";
+"element_height" = "Height (mm)";
+
+"cut_height" = "Cut height (mm)";
+
+"decoration_rotate" = "90° 回転";
+"decoration_mirror_x" = "左右反転";
+"decoration_mirror_y" = "上下反転";
+"decoration_size" = "寸法と角度";
+"decoration_width" = "幅 (mm)";
+"decoration_depth" = "奥行 (mm)";
+"decoration_angle" = "角度 (°)";
+"decoration_invalid" = "幅と奥行は 100～100000 mm、角度は有効な数値にしてください";
+"decoration_apply" = "適用";
+"decoration_cancel" = "キャンセル";
+"decoration" = "装飾";
+"box_select" = "範囲選択";
+"box_hint" = "右ドラッグで内包、左ドラッグで交差";
+"box_selected" = "選択 %1$d 件";
+"box_dependent" = "選択 %1$d 件・連動削除 %2$d 件";
+
+"room" = "部屋";
+"room_default_name" = "部屋%1$d";
+"room_name" = "部屋名";
+"room_hint" = "壁で囲まれた部屋をタップしてラベルを追加・編集";
+"room_quantities" = "部屋の数量";
+"room_total" = "合計";
+"room_empty" = "部屋にラベルを付けると、ここに数量が表示されます。";
+"room_unresolved" = "部屋の境界が変わったか、同じ部屋に別のラベルがあります。";
+"room_not_enclosed" = "壁で囲まれた部屋の内側をタップしてください。";
+"room_invalid" = "有効な部屋名を入力してください。";
+"room_properties" = "部屋のプロパティ";
+"room_open_label" = "部屋が閉じていません";
+"room_duplicate_label" = "部屋ラベルが重複";

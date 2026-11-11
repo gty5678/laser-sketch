@@ -4,6 +4,12 @@ import com.example.boschlaser.shared.command.CommandManager
 import com.example.boschlaser.shared.command.SketchCommand
 import com.example.boschlaser.shared.model.SketchDocument
 import com.example.boschlaser.shared.geometry.Vec2
+import com.example.boschlaser.shared.geometry.RoomEdit
+import com.example.boschlaser.shared.geometry.RoomPlanCache
+import com.example.boschlaser.shared.model.RoomLabel
+import com.example.boschlaser.shared.model.RoomUnit
+import com.example.boschlaser.shared.tool.RoomTool
+import com.example.boschlaser.shared.tool.BoxSelectTool
 import com.example.boschlaser.shared.tool.ColumnTool
 import com.example.boschlaser.shared.tool.OpeningTool
 import com.example.boschlaser.shared.tool.PointerContext
@@ -17,9 +23,23 @@ import kotlin.random.Random
 
 /** Owns the permanent document. Gesture previews are isolated until one atomic commit. */
 class SketchEditor(initial: SketchDocument = SketchDocument(), historyLimit: Int = 50,
+    roomDefaultName: ((Int) -> String)? = null,
     private val idFactory: () -> String = { Random.nextBytes(16).joinToString("") { (it.toInt() and 255).toString(16).padStart(2, '0') } }) {
     private val commands = CommandManager(initial, historyLimit)
     private var preview: SketchDocument? = null
+    private val lastMovedWallEndpoints = mutableMapOf<String, Boolean>()
+
+    /** Session preference; translations do not choose between two moving endpoints. */
+    fun wallFreeEndpointIsStart(wallId: String): Boolean = lastMovedWallEndpoints[wallId] ?: false
+
+    private fun rememberMovedEndpoints(before: SketchDocument) {
+        for ((id, wall) in document.walls) {
+            val previous = before.walls[id] ?: continue
+            val startMoved = previous.start != wall.start
+            val endMoved = previous.end != wall.end
+            if (startMoved != endMoved) lastMovedWallEndpoints[id] = startMoved
+        }
+    }
     val document get() = commands.document
     val renderDocument get() = preview ?: document
     val hasPreview get() = preview != null
@@ -29,23 +49,147 @@ class SketchEditor(initial: SketchDocument = SketchDocument(), historyLimit: Int
     val hitTestEngine = HitTestEngine()
     var state = EditorState()
         private set
+    private val stairTool = com.example.boschlaser.shared.tool.StairTool()
     var placement = PlacementSettings()
+        set(value) {
+            val previous = field.stair
+            field = value
+            if (state.tool == ToolType.STAIR && previous != value.stair) {
+                stairTool.refreshPreview(this, previous, value.stair)
+            }
+        }
+    var continuousWallDrawing: Boolean = true
     private val wallTool = WallTool()
     private val tools: Map<ToolType, SketchTool> = mapOf(
-        ToolType.SELECT to SelectTool(), ToolType.WALL to wallTool,
+        ToolType.ROOM to RoomTool(roomDefaultName),
+        ToolType.DECORATION to com.example.boschlaser.shared.tool.DecorationTool(),
+        ToolType.STAIR to stairTool,
+        ToolType.BOARD to com.example.boschlaser.shared.tool.BoardTool(),
+        ToolType.SELECT to SelectTool(), ToolType.PAN to SelectTool(), ToolType.WALL to wallTool,
         ToolType.RECT_COLUMN to ColumnTool(false), ToolType.CIRCLE_COLUMN to ColumnTool(true),
         ToolType.DOOR to OpeningTool(false), ToolType.WINDOW to OpeningTool(true),
         ToolType.MEASURE to MeasureTool(), ToolType.SPLIT to SplitTool(),
         ToolType.DIMENSION to com.example.boschlaser.shared.tool.DimensionTool(),
     )
     internal fun nextId() = idFactory()
+
+    private val roomPlans = RoomPlanCache()
+
+    fun roomQuantities() = roomPlans.quantities(document)
+
+    fun selectedRoom(): RoomEdit? = state.selectedRoomId?.let(::roomForLabel)
+
+    internal fun roomForLabel(id: String): RoomEdit? = roomQuantities().firstOrNull { it.label.id == id }
+        ?.let { RoomEdit(it.label.anchor, it.label, it.region) }
+
+    fun selectRoom(id: String) {
+        if (id !in document.rooms) return
+        select(null)
+        state = state.copy(selectedRoomId = id)
+    }
+
+    internal fun previewRoomMove(id: String, offset: Vec2) {
+        val room = document.rooms[id] ?: return
+        val proposed = room.anchor + offset
+        val plan = roomPlans.get(document)
+        if (plan.at(proposed) !== plan.at(room.anchor)) return
+        preview { current -> current.copy(rooms = current.rooms + (id to room.copy(anchor = proposed))) }
+    }
+
+    internal fun roomAt(point: Vec2): RoomEdit? {
+        val plan = roomPlans.get(document)
+        val region = plan.at(point) ?: return null
+        val label = document.rooms.values.firstOrNull { plan.at(it.anchor) === region }
+        return RoomEdit(label?.anchor ?: point, label, region)
+    }
+
+    fun saveRoom(target: RoomEdit, name: String, unit: RoomUnit? = null): Boolean {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty() || trimmed.length > RoomLabel.MAX_NAME_LENGTH || trimmed.any { it.isISOControl() }) return false
+        val existing = target.label
+        val label = if (existing == null) {
+            val current = roomAt(target.anchor) ?: return false
+            if (current.label != null) return false
+            val id = nextId()
+            if (id in document.rooms) return false
+            RoomLabel(id, trimmed, target.anchor, unit ?: RoomUnit.METERS)
+        } else {
+            val current = document.rooms[existing.id] ?: return false
+            current.copy(name = trimmed, unit = unit ?: current.unit)
+        }
+        if (document.rooms[label.id] == label) return true
+        return execute { it.copy(rooms = it.rooms + (label.id to label)) }
+    }
+
+    fun deleteRoom(id: String): Boolean = execute { current ->
+        if (id in current.rooms) current.copy(rooms = current.rooms - id) else null
+    }
+    fun setAngularDimension(enabled: Boolean) {
+        cancelPointer()
+        state = state.copy(angularDimension = enabled)
+    }
+
+    private val boxSelectTool = BoxSelectTool()
+    private val activeTool get() = if (state.boxSelection != null) boxSelectTool else tools.getValue(state.tool)
+
+    fun setBoxSelectionEnabled(enabled: Boolean) {
+        setTool(ToolType.SELECT)
+        state = state.copy(selection = null, boxSelection = if (enabled) BoxSelection() else null)
+    }
+
+    internal fun updateBoxSelection(selection: Set<Selection>) {
+        val after = SelectionManager.deleteAll(selection).apply(document)
+        val dependent = if (after == null) emptySet() else buildSet {
+            (document.openings.keys - after.openings.keys).mapTo(this) { Selection.Opening(it) }
+            (document.dimensions.keys - after.dimensions.keys).mapTo(this) { Selection.Dimension(it) }
+            removeAll(selection)
+        }
+        state = state.copy(boxSelection = BoxSelection(selection, dependent))
+    }
+
+    fun deleteSelection(): Boolean {
+        val box = state.boxSelection
+        val command = if (box != null) SelectionManager.deleteAll(box.selected)
+            else state.selection?.let(SelectionManager::delete) ?: return false
+        return execute(command)
+    }
+
     internal fun updateState(updated: EditorState) { state = updated }
-    fun select(selection: Selection?) { state = state.copy(selection = SelectionManager.valid(renderDocument, selection)) }
+    fun select(selection: Selection?) {
+        val valid = SelectionManager.valid(renderDocument, selection)
+        val board = (valid as? Selection.Board)?.let { renderDocument.boards[it.id] }
+        state = state.copy(selection = valid, selectedRoomId = null, selectedBoardVertex = state.selectedBoardVertex?.takeIf {
+            valid == state.selection && board?.shape == com.example.boschlaser.shared.model.BoardShape.POLYGON && it in board.vertices.indices
+        })
+    }
+    /** OK closes the confirmed polygon; incomplete one/two-point drafts are discarded. */
+    fun finishBoardPlacement(): com.example.boschlaser.shared.tool.ToolUpdate {
+        if (state.tool != ToolType.BOARD) return com.example.boschlaser.shared.tool.ToolUpdate()
+        var changed = false
+        val points = state.boardPoints
+        if (placement.boardShape == com.example.boschlaser.shared.model.BoardShape.POLYGON && points.size >= 3) {
+            if (!com.example.boschlaser.shared.model.Board.valid(points)) return com.example.boschlaser.shared.tool.ToolUpdate(
+                failure = com.example.boschlaser.shared.tool.ToolFailure.INVALID_BOARD)
+            changed = execute(com.example.boschlaser.shared.command.AddBoardCommand(
+                com.example.boschlaser.shared.model.Board(nextId(),points,placement.boardFill,placement.boardShape)))
+        }
+        cancelPointer()
+        return com.example.boschlaser.shared.tool.ToolUpdate(changed)
+    }
+    fun deleteSelectedBoardVertex(): Boolean {
+        val selected = state.selection as? Selection.Board ?: return false
+        val index = state.selectedBoardVertex ?: return false
+        val board = document.boards[selected.id] ?: return false
+        val updated = board.removedVertex(index) ?: return false
+        val changed = execute(com.example.boschlaser.shared.command.UpdateBoardCommand(updated))
+        if (changed) state = state.copy(selectedBoardVertex = null)
+        return changed
+    }
     fun setTool(tool: ToolType) {
         cancelPointer()
         wallTool.resetChain(this)
-        state = state.copy(tool = tool, selection = if (tool == ToolType.SELECT) state.selection else null,
-            preview = null, snap = null, wallAnchor = null, wallEditSession = null)
+        state = state.copy(tool = tool, selectedRoomId = null, selectedBoardVertex = null, selection = if (tool == ToolType.SELECT) state.selection else null,
+            preview = null, snap = null, wallAnchor = null, wallEditSession = null, boxSelection = null)
     }
     fun startWallEdit(operation: WallEditOperation) {
         setTool(ToolType.SELECT)
@@ -88,11 +232,11 @@ class SketchEditor(initial: SketchDocument = SketchDocument(), historyLimit: Int
         return applyWallEditPick(wallId, point)
     }
     fun resumeWallChain(point: Vec2) { wallTool.resume(this, point) }
-    fun pointerDown(point: Vec2, context: PointerContext) = tools.getValue(state.tool).pointerDown(this, point, context)
-    fun pointerMove(point: Vec2, context: PointerContext) = tools.getValue(state.tool).pointerMove(this, point, context)
-    fun pointerUp(point: Vec2, context: PointerContext) = tools.getValue(state.tool).pointerUp(this, point, context)
+    fun pointerDown(point: Vec2, context: PointerContext) = activeTool.pointerDown(this, point, context)
+    fun pointerMove(point: Vec2, context: PointerContext) = activeTool.pointerMove(this, point, context)
+    fun pointerUp(point: Vec2, context: PointerContext) = activeTool.pointerUp(this, point, context)
     fun cancelPointer() {
-        tools.getValue(state.tool).cancel(this)
+        activeTool.cancel(this)
         cancelEdit()
         state = state.copy(magnifierTarget = null, dragging = false)
     }
@@ -107,6 +251,12 @@ class SketchEditor(initial: SketchDocument = SketchDocument(), historyLimit: Int
         state = state.copy(snap = null, magnifierTarget = null, dragging = false, dimensionGesture = null)
     }
     fun undoPlacement(): Boolean = when (state.tool) {
+        ToolType.STAIR -> if (state.stairAnchor != null) { cancelPointer(); true } else undo()
+        ToolType.BOARD -> if (state.boardPoints.isNotEmpty()) {
+            val points = state.boardPoints.dropLast(1)
+            state = state.copy(boardPoints = points, preview = points.takeIf { it.isNotEmpty() }?.let { SketchPreview.Board(it) })
+            true
+        } else undo()
         ToolType.WALL -> wallTool.undoPlacement(this)
         ToolType.MEASURE -> {
             val hadMeasurement = state.preview is SketchPreview.Measurement
@@ -132,15 +282,22 @@ class SketchEditor(initial: SketchDocument = SketchDocument(), historyLimit: Int
         preview = null
         clearSelectionGesture()
         if (approved == null) return false
+        val before = document
         val changed = commands.execute(SketchCommand { approved })
-        select(state.selection)
+        if (changed) rememberMovedEndpoints(before)
+        refreshSelection()
         return changed
     }
     fun cancelEdit() {
         state = state.copy(wallEditRemovedParts = emptyList())
         preview = null
         clearSelectionGesture()
+        refreshSelection()
+    }
+    private fun refreshSelection() {
+        val roomId = state.selectedRoomId?.takeIf { it in document.rooms }
         select(state.selection)
+        state = state.copy(selectedRoomId = roomId)
     }
     private fun clearSelectionGesture() {
         if (state.selectionGesture != null) {
@@ -149,16 +306,32 @@ class SketchEditor(initial: SketchDocument = SketchDocument(), historyLimit: Int
     }
     fun execute(command: SketchCommand): Boolean {
         cancelEdit()
+        val before = document
         val changed = commands.execute(command)
-        select(state.selection)
+        if (changed) {
+            rememberMovedEndpoints(before)
+            state.boxSelection?.let { box ->
+                updateBoxSelection(box.selected.filterTo(mutableSetOf()) { SelectionManager.valid(document, it) != null })
+            }
+        }
+        refreshSelection()
         return changed
     }
-    fun undo(): Boolean { cancelEdit(); val changed = commands.undo(); select(null); return changed }
-    fun redo(): Boolean { cancelEdit(); val changed = commands.redo(); select(null); return changed }
+    fun undo(): Boolean = navigateHistory(commands::undo)
+    fun redo(): Boolean = navigateHistory(commands::redo)
+
+    private fun navigateHistory(step: () -> Boolean): Boolean {
+        cancelEdit()
+        val changed = step()
+        select(null)
+        if (state.boxSelection != null) updateBoxSelection(emptySet())
+        return changed
+    }
     fun restore(document: SketchDocument) {
         cancelPointer()
         commands.replace(document)
+        lastMovedWallEndpoints.clear()
         wallTool.resetChain(this)
-        state = state.copy(selection = null, preview = null, wallAnchor = null, wallEditSession = null)
+        state = state.copy(selection = null, selectedRoomId = null, preview = null, wallAnchor = null, wallEditSession = null, boxSelection = null)
     }
 }

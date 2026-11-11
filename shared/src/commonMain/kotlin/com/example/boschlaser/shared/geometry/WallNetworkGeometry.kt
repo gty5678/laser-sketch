@@ -1,5 +1,6 @@
 package com.example.boschlaser.shared.geometry
 
+import com.example.boschlaser.shared.model.Opening
 import com.example.boschlaser.shared.model.Wall
 import kotlin.math.PI
 import kotlin.math.abs
@@ -8,6 +9,37 @@ import kotlin.math.max
 
 /** Derived polygons for the light wall network. No boolean kernel, screen units or drawing cache. */
 object WallNetworkGeometry {
+    /** Split the host body at the jambs before it is merged with neighboring walls and joints. */
+    fun solidBodyPolygons(body: List<Vec2>, wall: Wall, openings: List<Opening>): List<List<Vec2>> {
+        if (body.isEmpty()) return emptyList()
+        if (openings.isEmpty()) return listOf(body)
+        val line = WallGeometry.build(wall).centerLine
+        val length = Geometry.length(line)
+        val axis = Geometry.normalize(line.end - line.start)
+        val normal = Vec2(-axis.y, axis.x)
+        var pieces = listOf(body)
+        for (opening in openings) {
+            val center = OpeningGeometry.constrainedOffset(opening.offset, length, opening.width)
+            val half = minOf(opening.width, length) / 2.0
+            val start = center - half
+            val end = center + half
+            pieces = pieces.flatMap { piece ->
+                val first = piece.minOf { (it - line.start).dot(axis) }
+                val last = piece.maxOf { (it - line.start).dot(axis) }
+                if (last <= start || first >= end) listOf(piece)
+                else buildList {
+                    if (first < start - Geometry.EPSILON) {
+                        add(clipToHalfPlane(piece, line.start + axis * start, normal))
+                    }
+                    if (last > end + Geometry.EPSILON) {
+                        add(clipToHalfPlane(piece, line.start + axis * end, normal * -1.0))
+                    }
+                }
+            }
+        }
+        return pieces
+    }
+
     fun bodyPolygon(wall: Wall, neighbors: Collection<Wall>, minimumHalfWidth: Double = 0.0): List<Vec2> {
         require(minimumHalfWidth.isFinite() && minimumHalfWidth >= 0.0)
         if (Geometry.length(WallGeometry.referenceLine(wall)) < 1.0) return emptyList()

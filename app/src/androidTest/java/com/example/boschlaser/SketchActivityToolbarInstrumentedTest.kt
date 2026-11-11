@@ -1,6 +1,7 @@
 package com.example.boschlaser
 
 import android.content.Intent
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.*
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
@@ -17,6 +18,59 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class SketchActivityToolbarInstrumentedTest {
     @get:Rule val compose = createEmptyComposeRule()
+
+    @Test fun toolbarOmitsDecorationPlacement() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val services = ProjectServices.get(context)
+        val project = runBlocking { services.createSketch("Toolbar fixture").await() }
+        val scenario = ActivityScenario.launch<SketchActivity>(Intent(context, SketchActivity::class.java)
+            .putExtra(SketchActivity.EXTRA_PROJECT_ID, project.manifest.projectId))
+        try {
+            compose.onNodeWithContentDescription(context.getString(R.string.sketch_tool_stair)).assertExists()
+            compose.onNodeWithContentDescription(context.getString(R.string.sketch_tool_dimension)).assertExists()
+            compose.onNodeWithContentDescription(context.getString(R.string.sketch_tool_decoration)).assertDoesNotExist()
+        } finally {
+            finishAndCloseScenario(scenario)
+            runBlocking { services.flush().await(); services.delete(project.manifest.projectId).await() }
+        }
+    }
+
+    @Test fun boxSelectionDirectionAndUndo() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val services = ProjectServices.get(context)
+        val project = runBlocking { services.createSketch("Box selection fixture").await() }
+        val scenario = ActivityScenario.launch<SketchActivity>(Intent(context, SketchActivity::class.java)
+            .putExtra(SketchActivity.EXTRA_PROJECT_ID, project.manifest.projectId))
+        try {
+            val canvas = compose.onNodeWithTag("sketch-canvas")
+            compose.onNodeWithContentDescription(context.getString(R.string.sketch_tool_wall)).performClick()
+            canvas.performTouchInput {
+                click(Offset(width * .25f, height * .5f))
+                click(Offset(width * .75f, height * .5f))
+            }
+            compose.onNodeWithContentDescription(context.getString(R.string.sketch_tool_select)).performClick()
+            val box = compose.onNodeWithContentDescription(context.getString(R.string.sketch_box_select))
+            box.assertIsOff().performClick().assertIsOn()
+            val delete = compose.onNodeWithContentDescription(context.getString(R.string.sketch_action_delete))
+            canvas.performTouchInput {
+                swipe(Offset(width * .4f, height * .4f), Offset(width * .6f, height * .6f))
+            }
+            delete.assertDoesNotExist()
+            canvas.performTouchInput {
+                swipe(Offset(width * .6f, height * .6f), Offset(width * .4f, height * .4f))
+            }
+            compose.onNodeWithText(context.getString(R.string.sketch_box_selected, 1)).assertIsDisplayed()
+            delete.performClick().assertDoesNotExist()
+            compose.onNodeWithContentDescription(context.getString(R.string.sketch_action_undo)).performClick()
+            canvas.performTouchInput {
+                swipe(Offset(width * .6f, height * .6f), Offset(width * .4f, height * .4f))
+            }
+            delete.assertIsDisplayed()
+        } finally {
+            finishAndCloseScenario(scenario)
+            runBlocking { services.flush().await(); services.delete(project.manifest.projectId).await() }
+        }
+    }
 
     private fun assertCompactReferenceSwitch() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext

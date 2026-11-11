@@ -23,3 +23,11 @@ internal class SketchWallPathCache<T> {
         return result
     }
 }
+
+/** Only pixel minimum widths and subpixel wall visibility change the world-space network. */
+internal fun wallPathGeometryKey(document: SketchDocument, scale: Double): Double =
+    if (document.walls.values.all {
+        it.thickness * scale >= 5.0 &&
+            com.example.boschlaser.shared.geometry.Geometry.length(
+                com.example.boschlaser.shared.geometry.WallGeometry.referenceLine(it)) * scale >= 1.0
+    }) 0.0 else scale

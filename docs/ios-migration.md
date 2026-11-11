@@ -89,3 +89,172 @@ xcodebuild -project iosApp/LaserSketch.xcodeproj -scheme LaserSketch -configurat
 - 按用户当前确认，本阶段完成代码和模拟器验证。后续真机验收尚包括：真实 iPhone 上的相册权限组合、完整绘图/手势逐项验收、与 Bosch GLM 的权限授予/拒绝、测量及重连；当前仅有模拟器，未声称这些检查已通过。
 
 语言资源与首页切换行为见 [国际化说明](internationalization.md)。
+
+
+板工具增量：Android 与 iOS 共用两点长方形、逐点闭合多边形、白色/网格/木地板填充、选择移动、删除、差量撤销及工程保存。该增量不代表其他 iOS 功能已完整对齐。
+
+板工具补充：两端采用三形状与三材料图形分段单选开关，新增圆心/圆周两点创建圆板；选择板后可拖角点、顶点或圆周控制点编辑轮廓，支持形状转换。木地板统一使用白底灰色板缝。
+
+多边形板增量：两端支持选中后的边中点加点（可连续拖动定位），以及顶点选择和删除；共享校验、预览事务、差量撤销与现有工程序列化复用。
+
+板工具：两端 OK 可提交尚未手动闭合的有效多边形，右侧独立顶点删除按钮只随顶点选择显示。共享板顶点吸附覆盖放置、角点编辑与新增顶点拖动。
+
+楼梯工具增量：两端在板后接入直梯、U 形两跑梯、上下行、镜像、尺寸和角度编辑、选择平移、删除、差量撤销及保存导出。高于当前楼层 1.2 m 的构件线为虚线。此增量不代表 iOS 其他功能已完成完整对齐；真机与触控验收以本次实际运行记录为准。
+
+
+### 2026-11-11 楼梯增量验证
+
+使用 Android Studio 内置 JDK（`JAVA_HOME=/Applications/Android Studio.app/Contents/jbr/Contents/Home`）。执行的检查命令：
+
+```sh
+python3 scripts/check-localizations.py
+./gradlew :shared:jvmTest :shared:checkSharedBoundaries :shared-ui:checkSharedUiBoundaries :shared-ui:jvmTest :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :shared-ui:compileKotlinIosSimulatorArm64 :shared:iosSimulatorArm64Test --console=plain
+./gradlew :shared:iosSimulatorArm64Test --tests '*StairToolTest*' --console=plain
+./gradlew :shared:iosSimulatorArm64Test :shared-ui:jvmTest :app:testDebugUnitTest :app:assembleDebug :shared-ui:checkSharedUiBoundaries :shared:checkSharedBoundaries --console=plain
+xcodebuild -project iosApp/LaserSketch.xcodeproj -scheme LaserSketch -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath /tmp/laser-sketch-ios-build CODE_SIGNING_ALLOWED=NO build
+git diff --check
+```
+
+- JVM 共享核心 356 项、共享 UI 60 项、Android 单元测试 59 项通过，两个分层检查、Android Debug APK 与仪器测试 APK 编译通过，五语言资源校验及 diff 检查通过。
+- 首次 iOS 共享测试进程出现 Bus error；单独重跑楼梯测试及随后完整 356 项共享核心测试均通过，零失败、零跳过。
+- 最终 iOS Simulator 宿主 Xcode 未签名构建通过。
+- 新增 Android 楼梯仪器测试已编译，未执行：本机无 Android 模拟器组件，仅有日常真机，依仓库规则不在该真机运行仪器测试。iOS 界面手势测试和楼梯真机视觉验收也未执行。
+
+
+### 2026-11-12 直梯端点编辑
+
+- 选中直梯显示入口与出口边中心控制点；拖动任一端固定另一端，长度与角度联动，保留按下偏移、网格吸附、放大镜、有效预览和取消恢复；一次拖动一次撤销。两跑梯沿用现有行为。
+- 使用 Android Studio JDK 执行下列命令通过；新增共享测试覆盖端点固定、参数保留、取消、网格吸附、无效尺寸和撤销重做，Android 宿主触控回归已编译。
+
+```sh
+./gradlew :shared:jvmTest :shared-ui:jvmTest :shared:checkSharedBoundaries :shared-ui:checkSharedUiBoundaries :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :shared:iosSimulatorArm64Test :shared-ui:compileKotlinIosSimulatorArm64 --console=plain
+git diff --check
+```
+
+- Android 仪器测试未运行：本机缺少模拟器组件，依仓库规则不在日常真机上运行。iOS 界面手势测试未运行；本次验证包含共享 iOS 测试与 UI Kotlin 编译。
+
+
+### 2026-11-13 直梯斜断符号
+
+上行直梯跨越 1.2 m 时增加双斜断线与留白带，屏幕、预览、放大镜及 PNG/DXF 共用几何。新增回归覆盖斜线、踏步裁剪、旋转镜像、不跨剖切面及端点附近的边界尺寸。
+
+使用 Android Studio JDK 执行并通过：
+
+```sh
+./gradlew :shared:jvmTest :shared-ui:jvmTest :shared:checkSharedBoundaries :shared-ui:checkSharedUiBoundaries :app:testDebugUnitTest :app:assembleDebug :shared-ui:compileKotlinIosSimulatorArm64 --console=plain
+git diff --check
+```
+
+未执行本次手机视觉或触控仪器验收；Android 环境无专用模拟器，未在日常真机运行仪器测试。本次 iOS 验证范围为 Kotlin UI 编译。
+
+
+### 2026-11-13 斜断线两侧线型修正
+
+直梯以斜断线作为统一线型分界：低侧踏步和轮廓全部实线，高侧全部虚线。新增回归测试先复现旧实现错误，再验证跨分界踏步、旋转及镜像后的所有线段两侧线型一致。
+
+使用 Android Studio JDK 执行并通过：
+
+```sh
+./gradlew :shared:jvmTest :shared-ui:jvmTest :shared:checkSharedBoundaries :shared-ui:checkSharedUiBoundaries :app:testDebugUnitTest :app:assembleDebug :shared:iosSimulatorArm64Test :shared-ui:compileKotlinIosSimulatorArm64 --console=plain
+git diff --check
+```
+
+手机视觉及触控仪器验收未运行；本机无 Android 专用模拟器，未在日常真机执行仪器测试。
+
+- 平面淡阴影：双端共用 1200 mm 剖切投影、墙/门窗高度与开关、光源方向/仰角设置；iOS 本机保存光源偏好，PNG 沿用当前光源，工程交换保留构件高度。此项不代表其他 iOS 预览功能已完整对齐。
+
+
+### 2026-11-14 双跑楼梯斜断线
+
+双跑上行楼梯在跨越 1.2 m 的梯段显示双斜断线与留白，另一跑及平台保留各自高度线型；剖切面落在平台时，将符号放在第一跑临近平台的内侧。回归覆盖第一/第二跑、平台等高、零梯井间隙、镜像与旋转，屏幕和导出共用几何。
+
+使用 Android Studio JDK 执行并通过：
+
+```sh
+./gradlew :shared:jvmTest :shared-ui:jvmTest :shared:checkSharedBoundaries :shared-ui:checkSharedUiBoundaries :app:testDebugUnitTest :app:assembleDebug :shared:iosSimulatorArm64Test :shared-ui:compileKotlinIosSimulatorArm64 --console=plain
+git diff --check
+```
+
+本次未进行手机视觉和触控仪器验收；Android 无专用模拟器，未在日常真机运行仪器测试。
+
+- 绘图设置支持修改剖切高度（默认 1200 mm），本机保存；阴影、楼梯虚实线与断线、PNG 和 DXF 使用当前剖切高度。
+
+
+### 2026-11-17 双跑断线中点定位
+
+根据用户确认，双斜断线的整体中点固定在剖切高度（默认 1200 mm）对应的实际位置，去掉平台处向梯段内部的偏移；恰好位于平台连接处时保持中点不变，斜线跨度按平台深度约束。新增回归先复现旧平台偏移，再验证不同剖切高度、第一/第二跑、平台、旋转和镜像下的世界坐标中点。
+
+使用 Android Studio JDK 执行并通过：
+
+```sh
+./gradlew :shared:jvmTest :shared-ui:jvmTest :shared:checkSharedBoundaries :shared-ui:checkSharedUiBoundaries :app:testDebugUnitTest :app:assembleDebug :shared:iosSimulatorArm64Test :shared-ui:compileKotlinIosSimulatorArm64 --console=plain
+git diff --check
+```
+
+本次未进行手机视觉或触控仪器验收；未在日常真机运行仪器测试。
+
+
+### 2026-11-17 装饰工具
+
+- 两端在楼梯后增加装饰工具，第二栏提供草丛、树木、沙发、床、餐桌和椅子矢量缩略图。支持抬手放置、选中平移、旋转手柄、90° 快捷旋转、局部左右/上下镜像及尺寸角度输入，预览取消和有效操作一次撤销。
+- 共享几何覆盖屏幕、放大镜、缩略图与 PNG/DXF；Android 本地保存和共享交换格式均增加可选 decorations 字段，旧工程按空集合读取。装饰不参与墙体宿主、尺寸驱动或阴影投影。
+- 使用实际共享 DrawScope 生成六种装饰预览并目视检查；新增像素测试验证所有符号可见，以及沙发镜像和旋转后的绘制变化。临时预览生成代码未保留在仓库。
+- 使用 Android Studio 内置 JDK 执行并通过以下验证：
+
+```sh
+./gradlew :shared:jvmTest :shared-ui:jvmTest :shared:checkSharedBoundaries :shared-ui:checkSharedUiBoundaries :app:testDebugUnitTest :app:assembleDebug :shared:iosSimulatorArm64Test :shared-ui:compileKotlinIosSimulatorArm64 --console=plain
+./gradlew :shared-ui:jvmTest :app:assembleDebugAndroidTest --console=plain
+xcodebuild -project iosApp/LaserSketch.xcodeproj -scheme LaserSketch -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath /tmp/laser-sketch-ios-build CODE_SIGNING_ALLOWED=NO build
+python3 scripts/check-localizations.py
+git diff --check
+```
+
+- JVM：共享核心 377 项、共享 UI 68 项、Android 单元测试 61 项通过；iOS 共享核心 377 项通过。Android 应用和仪器测试包、iOS Simulator 宿主构建通过，两项分层检查及五语言资源校验通过。
+- 新增 Android 仪器回归覆盖放置、镜像旋转、保存恢复、删除与撤销，已编译但未执行；本机缺少 Android 模拟器组件，未在日常真机运行仪器测试。iOS 界面手势和手机视觉验收未执行，此增量不表示其他 iOS 功能已完整对齐。
+
+
+### 2026-11-17 装饰图形精细化
+
+- 根据 Pinterest 可检索的平面配景参考重新绘制六种参数化矢量符号：不规则双层树冠/分枝、曲线叶簇、圆角软包沙发、双枕与床品折线、圆角木纹餐桌及弧背扶手椅。轮廓和内部细节分层绘制；规范化曲线模板只计算一次并缓存，旋转、镜像、尺寸和数据格式沿用现有模型。
+- 风格参考：[植物平面符号](https://www.pinterest.com/pin/575405289872311070/)、[沙发平面符号](https://www.pinterest.com/pin/sofa-symbols-for-floor-plan--47780446036014150/)、[家具平面集合](https://www.pinterest.com/pin/835769643374507794/)。参考来自 Pinterest 公开检索/可访问页面，部分原图访问返回 403；仓库内使用新绘制的几何，不内置远程图片。
+- 已以实际共享 DrawScope 生成六种装饰预览并目视检查。新增测试覆盖模板可重复性、边界、主次线层次；保留旋转/镜像、持久化、命中和导出断言。
+
+使用 Android Studio JDK 执行并通过：
+
+```sh
+./gradlew :shared:jvmTest :shared-ui:jvmTest :shared:checkSharedBoundaries :shared-ui:checkSharedUiBoundaries :app:testDebugUnitTest :app:assembleDebug :shared:iosSimulatorArm64Test :shared-ui:compileKotlinIosSimulatorArm64 --console=plain
+git diff --check
+```
+
+JVM 共享核心 378 项、共享 UI 69 项、Android 单元测试 61 项及 iOS 共享核心 378 项通过。手机视觉与触控仪器验收未执行。
+
+最终 iOS Simulator 宿主构建也通过：
+
+```sh
+xcodebuild -project iosApp/LaserSketch.xcodeproj -scheme LaserSketch -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath /tmp/laser-sketch-ios-build CODE_SIGNING_ALLOWED=NO build
+```
+
+
+### 2026-11-17 装饰库扩充至 20 种
+
+新增灌木、棕榈、盆栽、多肉、绿篱，以及转角沙发、双人沙发、躺椅、长凳、圆桌、茶几、书桌、四人餐桌组合、衣柜，共新增 14 种。两端第二栏增加植物、座椅、桌几、卧室分类筛选，所有新图形延续共享矢量与缓存、旋转镜像、尺寸编辑、撤销和保存导出。原有类型标识及工程字段不变。
+
+现有参数化测试已遍历全部 20 种类型，验证模板边界、线型、放置/撤销、镜像、保存恢复、导出和像素可见性；实际渲染整套 20 种配景并目视检查。临时预览生成文件未保留在仓库。
+
+使用 Android Studio JDK 执行并通过：
+
+```sh
+./gradlew :shared:jvmTest :shared-ui:jvmTest :shared:checkSharedBoundaries :shared-ui:checkSharedUiBoundaries :app:testDebugUnitTest :app:assembleDebug :shared:iosSimulatorArm64Test :shared-ui:compileKotlinIosSimulatorArm64 --console=plain
+./gradlew :shared-ui:jvmTest --console=plain
+xcodebuild -project iosApp/LaserSketch.xcodeproj -scheme LaserSketch -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath /tmp/laser-sketch-ios-build CODE_SIGNING_ALLOWED=NO build
+python3 scripts/check-localizations.py
+git diff --check
+```
+
+手机视觉与触控仪器验收未执行；本次不在日常真机运行仪器测试。
+
+### 2026-11-18 暂停放置装饰
+
+Android 和 iOS 已移除植物和家具的放置入口与类型选择。已有装饰仍可查看、编辑、删除和导出，草图格式沿用原有字段。
+
+Android 和 iOS 的选择工具第二排提供共享 CAD 方向框选，支持候选高亮、累加选择和可一次撤销的批量删除。具体交互见 [绘图行为规范](DRAWING_BEHAVIOR_SPEC.md#13-网格视图和撤销)。
