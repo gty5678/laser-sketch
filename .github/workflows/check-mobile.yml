@@ -1,0 +1,30 @@
+name: Check mobile apps
+
+'on':
+  pull_request:
+    paths:
+      - '.github/workflows/check-mobile.yml'
+      - 'app/**'
+      - 'shared/**'
+      - 'shared-ui/**'
+      - 'iosApp/**'
+      - 'gradle/**'
+      - '*.gradle.kts'
+      - 'gradle.properties'
+      - 'gradlew'
+      - 'scripts/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  mobile:
+    runs-on: xcode-27
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify Android, iOS and shared code
+        run: |
+          export JAVA_HOME="${JAVA_HOME_25_arm64:?JDK 25 is required}"
+          ./scripts/check-mobile.sh
