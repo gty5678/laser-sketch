@@ -46,7 +46,8 @@ private fun formatNumber(value: Double, maximum: Int, minimum: Int): String {
 @Composable
 internal fun iosSketchStyle(): SketchSceneStyle {
     val colors = MaterialTheme.colorScheme
-    return remember(colors) {
+    val density = LocalDensity.current.density
+    return remember(colors, density) {
         val controls = ControlDrawingStyle(colors.primary, colors.primary.copy(alpha = .2f))
         SketchSceneStyle(GridDrawingStyle(colors.outlineVariant, 1f, colors.outline, 1f),
             WallDrawingStyle(androidx.compose.ui.graphics.Color(0xFF555555), colors.onSurface, 2f),
@@ -58,7 +59,14 @@ internal fun iosSketchStyle(): SketchSceneStyle {
             TextStyle(color = colors.onSurface, fontSize = 12.sp), colors.primary, 2f, 20.0,
             invalidDimensionLabel = label("invalid_dimension"), stairUpLabel = label("stair_up"), stairDownLabel = label("stair_down"),
             fixedReferenceLabel = label("fixed_reference"), movingReferenceLabel = label("moving_reference"),
-            openRoomLabel = label("room_open_label"), duplicateRoomLabel = label("room_duplicate_label"))
+            openRoomLabel = label("room_open_label"), duplicateRoomLabel = label("room_duplicate_label"),
+            note = NoteDrawingStyle(
+                text = TextStyle(color = colors.onSurface, fontSize = 13.sp),
+                background = colors.surface, border = colors.outline, leader = colors.onSurface, selected = colors.primary,
+                paddingPx = 6f * density, cornerRadiusPx = 4f * density, arrowSizePx = 12f * density,
+                leaderWidthPx = 1.5f * density, selectedWidthPx = 2.5f * density,
+                hitPaddingPx = 6f * density, leaderHitPx = 14f * density, tipHitPx = 18f * density,
+            ))
     }
 }
 

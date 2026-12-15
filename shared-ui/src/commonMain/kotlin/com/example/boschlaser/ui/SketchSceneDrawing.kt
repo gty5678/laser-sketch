@@ -47,6 +47,7 @@ data class SketchSceneStyle(
     val movingReferenceLabel: String = "",
     val openRoomLabel: String = "",
     val duplicateRoomLabel: String = "",
+    val note: NoteDrawingStyle = NoteDrawingStyle(),
 )
 
 data class SketchSceneOptions(
@@ -60,6 +61,7 @@ data class SketchSceneOptions(
     val showStairDirectionLabels: Boolean = true,
     val showRoomLabels: Boolean = true,
     val lighting: com.example.boschlaser.shared.geometry.PlanLighting = com.example.boschlaser.shared.geometry.PlanLighting(),
+    val showNotes: Boolean = true,
 )
 
 /** One rendering order for the screen, magnifier and export. All products are disposable. */
@@ -131,6 +133,9 @@ internal fun DrawScope.drawSketchScene(document: SketchDocument, state: EditorSt
             WallDimensionGeometry.forMovingSelection(it, selection) != null
         drawSketchDimension(document, it, viewport, style, highlighted(Selection.Dimension(it.id)), measurer,
             style.formatDimensionValue ?: formatWallLength, editable)
+    }
+    if (options.showNotes) document.notes.values.forEach { note ->
+        drawSketchNote(note, viewport, options.showSelection && selection == Selection.Note(note.id), measurer, style)
     }
     if (state.tool == ToolType.SELECT) {
         (selection as? Selection.Decoration)?.let { document.decorations[it.id] }?.let {
@@ -235,6 +240,7 @@ internal fun DrawScope.drawSketchScene(document: SketchDocument, state: EditorSt
                 options.rotationHandleOffsetPx, style.column)
             drawSketchControlPoint(preview.column.center, viewport, style.controls.point)
         }
+        is SketchPreview.Note -> drawSketchNotePreview(preview, viewport, style)
         null -> Unit
     }
     if (state.tool == ToolType.DIMENSION || (state.tool == ToolType.MEASURE && state.preview == null)) {

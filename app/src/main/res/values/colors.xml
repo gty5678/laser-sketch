@@ -19,6 +19,10 @@
     <color name="annotation_color_selected">#00BCD4</color>
     <color name="annotation_area_point_delete">#E66E00</color>
     <color name="sketch_dimension_text">#191919</color>
+    <color name="sketch_note_text">#191919</color>
+    <color name="sketch_note_background">#FFFFFFFF</color>
+    <color name="sketch_note_border">#6E7476</color>
+    <color name="sketch_note_leader">#333333</color>
     <color name="sketch_magnifier_shadow">#37000000</color>
     <color name="sketch_magnifier_border">#007052</color>
     <color name="annotation_selected_vertex">#FF9800</color>

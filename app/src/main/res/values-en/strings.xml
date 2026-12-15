@@ -442,4 +442,11 @@
     <string name="room_unit">Unit</string>
     <string name="room_open_label">Room not enclosed</string>
     <string name="room_duplicate_label">Duplicate room label</string>
+    <string name="sketch_tool_note">Text note</string>
+    <string name="sketch_note_properties">Note properties</string>
+    <string name="sketch_note_text">Note text</string>
+    <string name="sketch_note_invalid">Enter 1–80 characters without control characters</string>
+    <string name="sketch_note_add_leader">Add leader arrow</string>
+    <string name="sketch_note_remove_leader">Remove leader arrow</string>
+    <string name="sketch_note_hint">Tap to add a note; drag to add a note with a leader arrow</string>
 </resources>

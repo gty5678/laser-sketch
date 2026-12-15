@@ -24,13 +24,19 @@ class SketchExportLayoutTest {
         assertEquals(.03, sketchExportViewport(document, size).scale, 1e-12)
     }
 
-    @Test fun thumbnailHidesStairDirectionsAndRoomLabelsWhileEditingKeepsThem() {
+    @Test fun thumbnailHidesStairDirectionsRoomLabelsAndNotesWhileEditingKeepsThem() {
         val thumbnail = sketchThumbnailSceneOptions()
         assertFalse(thumbnail.showStairDirectionLabels)
         assertFalse(thumbnail.showRoomLabels)
+        assertFalse(thumbnail.showNotes)
         val editing = SketchSceneOptions(100.0, rotationHandleOffsetPx = 0.0)
         assertTrue(editing.showStairDirectionLabels)
         assertTrue(editing.showRoomLabels)
+        assertTrue(editing.showNotes)
+        val note = Note("note", "Check", Vec2(100.0, 100.0), Vec2(400.0, 0.0))
+        val source = SketchDocument(notes = mapOf(note.id to note))
+        assertTrue(sketchThumbnailDocument(source).notes.isEmpty())
+        assertEquals(note, source.notes.getValue(note.id))
     }
 
     @Test fun thumbnailOmitsDimensionsWithoutChangingSourceAndScalesWithDensity() {

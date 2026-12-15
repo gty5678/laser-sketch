@@ -11,6 +11,7 @@ data class SketchDocument(
     val stairs: Map<String, Stair> = emptyMap(),
     val boards: Map<String, Board> = emptyMap(),
     val rooms: Map<String, RoomLabel> = emptyMap(),
+    val notes: Map<String, Note> = emptyMap(),
 ) {
     val hasGeometry: Boolean
         get() = walls.isNotEmpty() || columns.isNotEmpty() || decorations.isNotEmpty() ||
@@ -19,6 +20,7 @@ data class SketchDocument(
     init {
         require(formatVersion == 1)
         require(rooms.all { (id, room) -> id == room.id })
+        require(notes.all { (id, note) -> id == note.id })
         require(decorations.all { (id, item) -> id == item.id })
         require(stairs.all { (id, stair) -> id == stair.id })
         require(boards.all { (id, board) -> id == board.id })

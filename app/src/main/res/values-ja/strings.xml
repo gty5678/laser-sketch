@@ -442,4 +442,11 @@
     <string name="room_unit">単位</string>
     <string name="room_open_label">部屋が閉じていません</string>
     <string name="room_duplicate_label">部屋ラベルが重複</string>
+    <string name="sketch_tool_note">テキスト注記</string>
+    <string name="sketch_note_properties">注記のプロパティ</string>
+    <string name="sketch_note_text">注記テキスト</string>
+    <string name="sketch_note_invalid">制御文字を含まない 1～80 文字で入力してください</string>
+    <string name="sketch_note_add_leader">引き出し矢印を追加</string>
+    <string name="sketch_note_remove_leader">引き出し矢印を削除</string>
+    <string name="sketch_note_hint">タップで注記を追加、ドラッグで引き出し矢印付きの注記を追加</string>
 </resources>

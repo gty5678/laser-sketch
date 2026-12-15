@@ -30,6 +30,9 @@ class SelectTool : SketchTool {
         val hit = editor.hitTestEngine.hitTest(doc, point, HitTestContext(context.endpointTolerance,
             context.openingTolerance, context.columnTolerance, context.wallTolerance,
             (editor.state.selection as? Selection.Wall)?.id)).firstOrNull()
+        val selectedNote = (previousSelection as? Selection.Note)?.let { doc.notes[it.id] }
+        val noteLeader = selectedNote?.leader?.takeIf { Geometry.distance(it, point) <= context.endpointTolerance }
+        val noteId = (context.noteId ?: (hit as? HitResult.Note)?.noteId)?.takeIf { it in doc.notes }
         val decoration = (previousSelection as? Selection.Decoration)?.let { doc.decorations[it.id] }
         val decorationRotation = decoration?.let {
             val handle = DecorationGeometry.rotationHandle(it, context.viewportScale)
@@ -56,6 +59,23 @@ class SelectTool : SketchTool {
             editor.updateState(editor.state.copy(dragging = false,
                 selectionGesture = SelectionGesture(target, point, context.screenPoint,
                     tapRoomId = roomId.takeUnless { alreadySelected })))
+            return ToolUpdate()
+        }
+        if (noteId != null && rotation == null && context.dimensionLabelId == null && faceDimension == null &&
+            driveDimension == null && !decorationRotation && stairEndpoint == null && boardControl == null &&
+            edge == null && hit !is HitResult.WallEndpoint) {
+            val alreadySelected = previousSelection is Selection.Note && previousSelection.id == noteId
+            if (alreadySelected) {
+                editor.beginEdit()
+                val target = if (noteLeader != null) SelectionGestureTarget.NoteLeader(noteId)
+                    else SelectionGestureTarget.Note(noteId)
+                editor.updateState(editor.state.copy(dragging = false,
+                    selectionGesture = SelectionGesture(target, point, context.screenPoint)))
+                return ToolUpdate()
+            }
+            editor.updateState(editor.state.copy(dragging = false,
+                selectionGesture = SelectionGesture(SelectionGestureTarget.Pan, point, context.screenPoint,
+                    selectOnTap = true, tapSelection = Selection.Note(noteId))))
             return ToolUpdate()
         }
         val target = when {
@@ -86,9 +106,11 @@ class SelectTool : SketchTool {
                     is HitResult.Opening -> Selection.Opening(hit.openingId)
                     is HitResult.Column -> Selection.Column(hit.columnId)
                     is HitResult.Wall -> Selection.Wall(hit.wallId)
+                    is HitResult.Note -> Selection.Note(hit.noteId)
                     else -> null
                 })
                 when (val selection = editor.state.selection) {
+                    is Selection.Note -> SelectionGestureTarget.Note(selection.id)
                     is Selection.Decoration -> SelectionGestureTarget.Decoration(selection.id)
                     is Selection.Stair -> SelectionGestureTarget.Stair(selection.id)
                     is Selection.Board -> SelectionGestureTarget.Board(selection.id)
@@ -195,6 +217,16 @@ class SelectTool : SketchTool {
                 val board = doc.boards[target.id] ?: return cancelMissingTarget(editor)
                 editor.preview(UpdateBoardCommand(board.copy(vertices = board.vertices.map { it + delta })))
                 magnifier = null
+            }
+            is SelectionGestureTarget.Note -> {
+                val original = editor.document.notes[target.id] ?: return cancelMissingTarget(editor)
+                editor.preview(UpdateNoteCommand(NoteGeometry.translated(original, point - gesture.startWorld)))
+                magnifier = null
+            }
+            is SelectionGestureTarget.NoteLeader -> {
+                val original = editor.document.notes[target.id] ?: return cancelMissingTarget(editor)
+                editor.preview(UpdateNoteCommand(original.copy(leader = point)))
+                magnifier = point
             }
             is SelectionGestureTarget.FaceDimension -> magnifier = null
             is SelectionGestureTarget.Dimension -> {

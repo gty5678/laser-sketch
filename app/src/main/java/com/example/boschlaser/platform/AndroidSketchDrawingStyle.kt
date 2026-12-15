@@ -50,5 +50,22 @@ internal fun androidSketchDrawingStyle(context: Context, density: Density, rotat
             dimension(R.dimen.sketch_dimension_tick_length), dimension(R.dimen.sketch_dimension_extension_gap),
             dimension(R.dimen.sketch_dimension_extension_overrun), dimension(R.dimen.sketch_dimension_text_gap)),
         formatDimensionValue = ::formatSketchMillimeters,
+        note = NoteDrawingStyle(
+            text = TextStyle(color = color(R.color.sketch_note_text),
+                fontSize = with(density) { dimension(R.dimen.sketch_note_text_size).toSp() },
+                fontFamily = FontFamily.Default, fontWeight = FontWeight.Normal),
+            background = color(R.color.sketch_note_background),
+            border = color(R.color.sketch_note_border),
+            leader = color(R.color.sketch_note_leader),
+            selected = selected,
+            paddingPx = dimension(R.dimen.sketch_note_padding),
+            cornerRadiusPx = dimension(R.dimen.sketch_note_corner),
+            arrowSizePx = dimension(R.dimen.sketch_note_arrow_size),
+            leaderWidthPx = dimension(R.dimen.sketch_note_leader_width),
+            selectedWidthPx = selectedWidth,
+            hitPaddingPx = dimension(R.dimen.sketch_note_hit_padding),
+            leaderHitPx = dimension(R.dimen.sketch_note_leader_hit),
+            tipHitPx = dimension(R.dimen.sketch_note_tip_hit),
+        ),
     )
 }

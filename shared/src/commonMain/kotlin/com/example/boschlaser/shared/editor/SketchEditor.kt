@@ -1,7 +1,11 @@
 package com.example.boschlaser.shared.editor
 
+import com.example.boschlaser.shared.command.AddNoteCommand
 import com.example.boschlaser.shared.command.CommandManager
+import com.example.boschlaser.shared.command.DeleteNoteCommand
 import com.example.boschlaser.shared.command.SketchCommand
+import com.example.boschlaser.shared.command.UpdateNoteCommand
+import com.example.boschlaser.shared.model.Note
 import com.example.boschlaser.shared.model.SketchDocument
 import com.example.boschlaser.shared.geometry.Vec2
 import com.example.boschlaser.shared.geometry.RoomEdit
@@ -17,6 +21,7 @@ import com.example.boschlaser.shared.tool.SelectTool
 import com.example.boschlaser.shared.tool.SketchTool
 import com.example.boschlaser.shared.tool.ToolUpdate
 import com.example.boschlaser.shared.tool.MeasureTool
+import com.example.boschlaser.shared.tool.NoteTool
 import com.example.boschlaser.shared.tool.SplitTool
 import com.example.boschlaser.shared.tool.WallTool
 import kotlin.random.Random
@@ -70,6 +75,7 @@ class SketchEditor(initial: SketchDocument = SketchDocument(), historyLimit: Int
         ToolType.DOOR to OpeningTool(false), ToolType.WINDOW to OpeningTool(true),
         ToolType.MEASURE to MeasureTool(), ToolType.SPLIT to SplitTool(),
         ToolType.DIMENSION to com.example.boschlaser.shared.tool.DimensionTool(),
+        ToolType.NOTE to NoteTool(),
     )
     internal fun nextId() = idFactory()
 
@@ -124,6 +130,35 @@ class SketchEditor(initial: SketchDocument = SketchDocument(), historyLimit: Int
     fun deleteRoom(id: String): Boolean = execute { current ->
         if (id in current.rooms) current.copy(rooms = current.rooms - id) else null
     }
+
+    /** Adds a validated note atomically and selects it. Blank or overlong text is rejected. */
+    fun addNote(text: String, anchor: Vec2, leader: Vec2? = null): Boolean {
+        val trimmed = text.trim()
+        if (!Note.validText(trimmed) || !anchor.x.isFinite() || !anchor.y.isFinite()) return false
+        if (leader != null && (!leader.x.isFinite() || !leader.y.isFinite())) return false
+        val id = nextId()
+        if (id in document.notes) return false
+        val note = Note(id, trimmed, anchor, leader)
+        val changed = execute(AddNoteCommand(note))
+        if (changed) select(Selection.Note(id))
+        return changed
+    }
+
+    fun updateNote(id: String, text: String, leader: Vec2? = document.notes[id]?.leader): Boolean {
+        val existing = document.notes[id] ?: return false
+        val trimmed = text.trim()
+        if (!Note.validText(trimmed)) return false
+        if (leader != null && (!leader.x.isFinite() || !leader.y.isFinite())) return false
+        return execute(UpdateNoteCommand(existing.copy(text = trimmed, leader = leader)))
+    }
+
+    fun setNoteLeader(id: String, leader: Vec2?): Boolean {
+        val existing = document.notes[id] ?: return false
+        if (leader != null && (!leader.x.isFinite() || !leader.y.isFinite())) return false
+        return execute(UpdateNoteCommand(existing.copy(leader = leader)))
+    }
+
+    fun deleteNote(id: String): Boolean = execute(DeleteNoteCommand(id))
     fun setAngularDimension(enabled: Boolean) {
         cancelPointer()
         state = state.copy(angularDimension = enabled)
@@ -264,6 +299,7 @@ class SketchEditor(initial: SketchDocument = SketchDocument(), historyLimit: Int
             hadMeasurement
         }
         ToolType.DIMENSION -> if (state.dimensionFirst != null) { cancelPointer(); true } else undo()
+        ToolType.NOTE -> if (state.preview is SketchPreview.Note) { cancelPointer(); true } else undo()
         else -> undo()
     }
 

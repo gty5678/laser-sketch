@@ -273,3 +273,10 @@
 "room_properties" = "房間屬性";
 "room_open_label" = "房間未閉合";
 "room_duplicate_label" = "房間標籤重複";
+"note" = "批註";
+"note_hint" = "點擊新增文字批註；拖曳可同時新增引線箭頭";
+"note_properties" = "批註屬性";
+"note_text" = "批註文字";
+"note_invalid" = "請輸入 1～80 個字元，且不含控制字元";
+"note_add_leader" = "新增引線箭頭";
+"note_remove_leader" = "移除引線箭頭";

@@ -24,8 +24,9 @@ private fun framedViewport(document: SketchDocument, sizePx: Vec2, lighting: Pla
     return Viewport(scale, sizePx * .5 - center * scale)
 }
 
-/** Hidden dimensions and room labels must not affect thumbnail framing. */
-fun sketchThumbnailDocument(document: SketchDocument): SketchDocument = document.copy(dimensions = emptyMap(), rooms = emptyMap())
+/** Hidden dimensions, room labels and notes must not affect thumbnail framing. */
+fun sketchThumbnailDocument(document: SketchDocument): SketchDocument =
+    document.copy(dimensions = emptyMap(), rooms = emptyMap(), notes = emptyMap())
 
 /** Keep the same framing at every screen density, with a margin proportional to the card. */
 fun sketchThumbnailViewport(document: SketchDocument, sizePx: Vec2): Viewport {
@@ -44,4 +45,5 @@ fun sketchThumbnailSceneOptions(): SketchSceneOptions = SketchSceneOptions(
     showAutomaticDimensions = false,
     showStairDirectionLabels = false,
     showRoomLabels = false,
+    showNotes = false,
 )

@@ -273,3 +273,10 @@
 "room_properties" = "Room properties";
 "room_open_label" = "Room not enclosed";
 "room_duplicate_label" = "Duplicate room label";
+"note" = "Note";
+"note_hint" = "Tap to add a note; drag to add a note with a leader arrow";
+"note_properties" = "Note properties";
+"note_text" = "Note text";
+"note_invalid" = "Enter 1–80 characters without control characters";
+"note_add_leader" = "Add leader arrow";
+"note_remove_leader" = "Remove leader arrow";

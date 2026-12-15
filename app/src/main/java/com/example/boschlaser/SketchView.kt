@@ -66,7 +66,7 @@ import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 
-enum class SketchMode { SELECT, PAN, WALL, RECT_COLUMN, CIRCLE_COLUMN, DOOR, WINDOW, MEASURE, SPLIT, DIMENSION, BOARD, STAIR, DECORATION, ROOM }
+enum class SketchMode { SELECT, PAN, WALL, RECT_COLUMN, CIRCLE_COLUMN, DOOR, WINDOW, MEASURE, SPLIT, DIMENSION, BOARD, STAIR, DECORATION, ROOM, NOTE }
 
 enum class WallJoinResult { SUCCESS, SAME_WALL, WALL_NOT_FOUND, PARALLEL, OPENING_CONFLICT }
 
@@ -80,6 +80,7 @@ sealed class SketchSelection {
     data class Column(val column: SketchColumn) : SketchSelection()
     data class Opening(val opening: SketchOpening) : SketchSelection()
     data class Dimension(val id: String) : SketchSelection()
+    data class Note(val id: String) : SketchSelection()
 }
 
 class SketchView @JvmOverloads constructor(
@@ -161,6 +162,7 @@ class SketchView @JvmOverloads constructor(
     var onFaceDimensionRequested: ((com.example.boschlaser.shared.model.WallDimension) -> Unit)? = null
     var onWallEditUpdated: ((WallEditUpdate) -> Unit)? = null
     var onWallEditSessionChanged: ((WallEditSession?) -> Unit)? = null
+    var onNoteRequested: ((com.example.boschlaser.shared.tool.NoteDraft) -> Unit)? = null
 
     private val scaleDetector = ScaleGestureDetector(context, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
         override fun onScaleBegin(detector: ScaleGestureDetector): Boolean = multiTouchScale
@@ -199,7 +201,7 @@ class SketchView @JvmOverloads constructor(
         val hadAlternateSelection = editor.state.boxSelection != null || editor.state.selectedRoomId != null
         editor.setTool(ToolType.valueOf(value.name))
 
-        if (value != SketchMode.SELECT) clearSelection() else if (hadAlternateSelection) notifySelection()
+        if (value != SketchMode.SELECT) clearSelection() else if (hadAlternateSelection || editor.state.selection != null) notifySelection()
         requestRender()
     }
 
@@ -280,6 +282,35 @@ class SketchView @JvmOverloads constructor(
         }
     }
 
+    fun addNote(draft: com.example.boschlaser.shared.tool.NoteDraft, text: String): Boolean {
+        val changed = editor.addNote(text, draft.anchor, draft.leader)
+        if (changed) {
+            requestRender()
+            onStateChanged?.invoke()
+            notifySelection()
+        }
+        return changed
+    }
+
+    fun updateNote(id: String, text: String): Boolean {
+        val changed = editor.updateNote(id, text)
+        if (changed) {
+            requestRender()
+            onStateChanged?.invoke()
+            notifySelection()
+        }
+        return changed
+    }
+
+    fun setNoteLeader(id: String, leader: Vec2?): Boolean {
+        val changed = editor.setNoteLeader(id, leader)
+        if (changed) {
+            requestRender()
+            onStateChanged?.invoke()
+        }
+        return changed
+    }
+
     var onRoomRequested: ((com.example.boschlaser.shared.geometry.RoomEdit) -> Unit)? = null
     internal fun renderDocument() = editor.renderDocument
     internal fun editorState() = editor.state
@@ -335,7 +366,7 @@ class SketchView @JvmOverloads constructor(
     }
 
     fun undoPlacement(): Boolean {
-        if (mode != SketchMode.STAIR && mode != SketchMode.BOARD && mode != SketchMode.WALL && mode != SketchMode.MEASURE && mode != SketchMode.DIMENSION) return undo()
+        if (mode != SketchMode.STAIR && mode != SketchMode.BOARD && mode != SketchMode.WALL && mode != SketchMode.MEASURE && mode != SketchMode.DIMENSION && mode != SketchMode.NOTE) return undo()
         val previous = editor.document
         if (!editor.undoPlacement()) return false
 
@@ -749,7 +780,7 @@ class SketchView @JvmOverloads constructor(
         val world = Viewport(scale.toDouble(), Vec2(offsetX.toDouble(), offsetY.toDouble()))
             .screenToWorld(Vec2(event.x.toDouble(), event.y.toDouble()))
         when (mode) {
-            SketchMode.ROOM, SketchMode.DECORATION, SketchMode.STAIR, SketchMode.BOARD -> handlePlacement(event, world)
+            SketchMode.ROOM, SketchMode.NOTE, SketchMode.DECORATION, SketchMode.STAIR, SketchMode.BOARD -> handlePlacement(event, world)
             SketchMode.WALL -> handlePlacement(event, world)
             SketchMode.RECT_COLUMN, SketchMode.CIRCLE_COLUMN -> handlePlacement(event, world)
             SketchMode.DOOR, SketchMode.WINDOW, SketchMode.MEASURE, SketchMode.SPLIT, SketchMode.DIMENSION -> handlePlacement(event, world)
@@ -801,6 +832,7 @@ class SketchView @JvmOverloads constructor(
 
         if (update != null) { offsetX += update.panBy.x.toFloat(); offsetY += update.panBy.y.toFloat() }
         update?.editRoom?.let { onRoomRequested?.invoke(it) }
+        update?.editNote?.let { onNoteRequested?.invoke(it) }
         if (update?.failure == com.example.boschlaser.shared.tool.ToolFailure.ROOM_NOT_ENCLOSED) {
             android.widget.Toast.makeText(this.context, R.string.room_not_enclosed, android.widget.Toast.LENGTH_SHORT).show()
         }
@@ -831,6 +863,7 @@ class SketchView @JvmOverloads constructor(
                 is Selection.Column -> selectColumn(selection.id)
                 is Selection.Opening -> selectOpening(selection.id)
                 is Selection.Dimension -> selectEntity(selection)
+                is Selection.Note -> selectEntity(selection)
                 null -> clearSelection()
             }
             onStateChanged?.invoke()
@@ -865,9 +898,12 @@ class SketchView @JvmOverloads constructor(
             (14f / scale).toDouble(), max(18f / scale, 140f).toDouble(), (12f / scale).toDouble(),
             if (gridSnapEnabled) gridDisplayStepForScale(scale).toDouble() else null,
             rotationHandleColumnId = rotationHandleId, viewportScale = scale.toDouble(),
-            dragThreshold = if (editor.state.boxSelection != null || mode == SketchMode.STAIR || mode == SketchMode.DIMENSION || editor.state.selectionGesture?.target is SelectionGestureTarget.Dimension ||
+            dragThreshold = if (editor.state.boxSelection != null || mode == SketchMode.NOTE || mode == SketchMode.STAIR || mode == SketchMode.DIMENSION || editor.state.selectionGesture?.target is SelectionGestureTarget.Dimension ||
                 editor.state.selectionGesture?.target is SelectionGestureTarget.FaceDimension ||
-                editor.state.selectionGesture?.target is SelectionGestureTarget.Room || editor.state.selectionGesture?.tapRoomId != null)
+                editor.state.selectionGesture?.target is SelectionGestureTarget.Room || editor.state.selectionGesture?.tapRoomId != null ||
+                editor.state.selection is Selection.Note || editor.state.selectionGesture?.target is SelectionGestureTarget.Note ||
+                editor.state.selectionGesture?.target is SelectionGestureTarget.NoteLeader ||
+                editor.state.selectionGesture?.tapSelection is Selection.Note)
                 android.view.ViewConfiguration.get(this.context).scaledTouchSlop.toDouble() else 2.0,
             dimensionLabelId = if (event.actionMasked == MotionEvent.ACTION_DOWN ||
                 (editor.state.boxSelection != null && event.actionMasked == MotionEvent.ACTION_UP))
@@ -877,12 +913,21 @@ class SketchView @JvmOverloads constructor(
             roomLabelId = if (editor.document.rooms.isNotEmpty() && (
                 (event.actionMasked == MotionEvent.ACTION_DOWN && mode == SketchMode.SELECT && editor.state.boxSelection == null) ||
                     (event.actionMasked == MotionEvent.ACTION_UP && mode == SketchMode.ROOM)))
-                findRoomLabel(event.x, event.y) else null)
+                findRoomLabel(event.x, event.y) else null,
+            noteId = if (editor.document.notes.isNotEmpty() && event.actionMasked == MotionEvent.ACTION_DOWN &&
+                mode == SketchMode.SELECT && editor.state.boxSelection == null) findNote(event.x, event.y) else null)
 
     private fun findRoomLabel(x: Float, y: Float): String? {
         val density = Density(resources.displayMetrics.density, resources.configuration.fontScale)
         val viewport = Viewport(scale.toDouble(), Vec2(offsetX.toDouble(), offsetY.toDouble()))
         return com.example.boschlaser.ui.sketchRoomLabelHit(editor.roomQuantities(), viewport, Vec2(x.toDouble(), y.toDouble()),
+            wallTextMeasurer, sceneDrawingStyle(density), density)
+    }
+
+    private fun findNote(x: Float, y: Float): String? {
+        val density = Density(resources.displayMetrics.density, resources.configuration.fontScale)
+        val viewport = Viewport(scale.toDouble(), Vec2(offsetX.toDouble(), offsetY.toDouble()))
+        return com.example.boschlaser.ui.sketchNoteHit(editor.renderDocument, viewport, Vec2(x.toDouble(), y.toDouble()),
             wallTextMeasurer, sceneDrawingStyle(density), density)
     }
 
@@ -974,6 +1019,7 @@ class SketchView @JvmOverloads constructor(
             editor.state.selection is Selection.Stair -> SketchSelection.Stair(editor.state.selection!!.id)
             editor.state.selection is Selection.Board -> SketchSelection.Board(editor.state.selection!!.id)
             editor.state.selection is Selection.Dimension -> SketchSelection.Dimension(editor.state.selection!!.id)
+            editor.state.selection is Selection.Note -> SketchSelection.Note(editor.state.selection!!.id)
             selectedWallId != null -> selectedWall()?.let(SketchSelection::Wall)
             selectedColumnId != null -> columns.firstOrNull { it.id == selectedColumnId }?.let(SketchSelection::Column)
             selectedOpeningId != null -> openings.firstOrNull { it.id == selectedOpeningId }?.let(SketchSelection::Opening)

@@ -51,6 +51,7 @@ internal fun IosSketch(project: Project, platform: IosPlatform, services: IosApp
     var roomEdit by remember { mutableStateOf<com.example.boschlaser.shared.geometry.RoomEdit?>(null) }
     var roomSummary by remember { mutableStateOf(false) }
     var dimension by remember { mutableStateOf<WallDimension?>(null) }
+    var noteDraft by remember { mutableStateOf<NoteDraft?>(null) }
     var notice by remember { mutableStateOf<String?>(null) }
     val style = iosSketchStyle()
     val measurer = rememberTextMeasurer(cacheSize = 128)
@@ -66,6 +67,7 @@ internal fun IosSketch(project: Project, platform: IosPlatform, services: IosApp
     fun apply(result: ToolUpdate) {
         viewport = viewport.copy(offset = viewport.offset + result.panBy)
         result.editFaceDimension?.let { dimension = it }
+        result.editNote?.let { noteDraft = it }
         result.editRoom?.let { target ->
             val room = target.label
             if (room == null) roomEdit = target else {
@@ -110,6 +112,8 @@ internal fun IosSketch(project: Project, platform: IosPlatform, services: IosApp
     val selectedRoom = editor.selectedRoom()
     val roomLabels = RoomPropertyLabels(label("room_properties"), label("room_name"), label("unit"),
         label("room_invalid"), label("room_unresolved"), label("apply"), label("delete"))
+    val noteLabels = NotePropertyLabels(label("note_properties"), label("note_text"), label("apply"),
+        label("note_invalid"), label("note_add_leader"), label("note_remove_leader"))
     Box(Modifier.fillMaxSize().safeDrawingPadding()) {
         SketchScreen(showProperties = selectedRoom != null || ((properties || propertyPresent) && editor.state.tool == ToolType.SELECT &&
                 editor.state.selection != null && editor.state.selection !is Selection.Dimension),
@@ -150,7 +154,9 @@ internal fun IosSketch(project: Project, platform: IosPlatform, services: IosApp
                                 roomLabelId = if ((down && editor.state.tool == ToolType.SELECT && editor.state.boxSelection == null) ||
                                     (up && editor.state.tool == ToolType.ROOM))
                                     sketchRoomLabelHit(editor.roomQuantities(), viewport, screen, measurer, style, displayDensity) else null,
-                                dimensionPreviewLabelHit = (editor.state.preview as? SketchPreview.Dimension)?.dimension?.let { labelHit(it, screen) } == true)
+                                dimensionPreviewLabelHit = (editor.state.preview as? SketchPreview.Dimension)?.dimension?.let { labelHit(it, screen) } == true,
+                                noteId = if (editor.state.tool == ToolType.SELECT && editor.state.boxSelection == null)
+                                    sketchNoteHit(editor.renderDocument, viewport, screen, measurer, style, displayDensity) else null)
                         }
                         val wallEdit = editor.state.wallEditSession != null
                         var committed = false
@@ -193,7 +199,7 @@ internal fun IosSketch(project: Project, platform: IosPlatform, services: IosApp
             }, toolbar = {
                 SketchToolbar(editor.state.tool, listOf(ToolType.SELECT, ToolType.PAN, ToolType.WALL,
                     ToolType.RECT_COLUMN, ToolType.CIRCLE_COLUMN, ToolType.DOOR, ToolType.WINDOW,
-                    ToolType.BOARD, ToolType.STAIR, ToolType.DIMENSION, ToolType.ROOM)
+                    ToolType.BOARD, ToolType.STAIR, ToolType.DIMENSION, ToolType.NOTE, ToolType.ROOM)
                     .map { SketchToolItem(it, label(it.name.lowercase())) }, label("save_back"), label("settings"),
                     onBack = { editor.cancelPointer(); save(editor.document, true) }, onSettings = { settings = true }, onTool = ::tool,
                     backIcon = { DrawingIcon("back") }, settingsIcon = { DrawingIcon("settings") },
@@ -303,7 +309,7 @@ internal fun IosSketch(project: Project, platform: IosPlatform, services: IosApp
                     },
                     content = { IosSketchProperties(editor, ::accept, ::update) })
             }, guidance = {
-                Text(boxGuidance ?: notice ?: label(if (editor.state.wallEditSession != null) "wall_edit_hint" else if (editor.state.tool == ToolType.PAN) "pan_hint" else if (editor.state.tool == ToolType.STAIR) "stair_hint" else if (editor.state.tool == ToolType.ROOM) "room_hint" else if (editor.state.tool == ToolType.BOARD) "board_hint" else if (editor.state.tool == ToolType.DIMENSION) "dimension_hint" else "sketch_hint"),
+                Text(boxGuidance ?: notice ?: label(if (editor.state.wallEditSession != null) "wall_edit_hint" else if (editor.state.tool == ToolType.PAN) "pan_hint" else if (editor.state.tool == ToolType.STAIR) "stair_hint" else if (editor.state.tool == ToolType.ROOM) "room_hint" else if (editor.state.tool == ToolType.BOARD) "board_hint" else if (editor.state.tool == ToolType.DIMENSION) "dimension_hint" else if (editor.state.tool == ToolType.NOTE) "note_hint" else "sketch_hint"),
                     style = MaterialTheme.typography.bodySmall, maxLines = 1)
                 Text(label("sketch_counts").replace("%w", editor.document.walls.size.toString())
                     .replace("%o", editor.document.openings.size.toString()).replace("%c", editor.document.columns.size.toString()),
@@ -350,6 +356,16 @@ internal fun IosSketch(project: Project, platform: IosPlatform, services: IosApp
                             }; update(); true
                         } catch (_: IllegalArgumentException) { false }
                     }, { creation = null })
+                }
+                noteDraft?.let { draft ->
+                    NoteTextDialog(label("note"), noteLabels, label("cancel"), { text ->
+                        if (editor.addNote(text, draft.anchor, draft.leader)) {
+                            noteDraft = null
+                            tool(ToolType.SELECT)
+                            update()
+                            true
+                        } else false
+                    }, { noteDraft = null })
                 }
                 dimension?.let { mark ->
                     val value = WallDimensionGeometry.layout(editor.document, mark)?.valueMm ?: 0.0

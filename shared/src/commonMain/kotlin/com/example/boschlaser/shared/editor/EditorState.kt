@@ -5,7 +5,7 @@ import com.example.boschlaser.shared.geometry.Vec2
 import com.example.boschlaser.shared.model.Column as SketchColumn
 import com.example.boschlaser.shared.model.WallAlignment
 
-enum class ToolType { SELECT, PAN, WALL, RECT_COLUMN, CIRCLE_COLUMN, DOOR, WINDOW, MEASURE, SPLIT, DIMENSION, BOARD, STAIR, DECORATION, ROOM }
+enum class ToolType { SELECT, PAN, WALL, RECT_COLUMN, CIRCLE_COLUMN, DOOR, WINDOW, MEASURE, SPLIT, DIMENSION, BOARD, STAIR, DECORATION, ROOM, NOTE }
 sealed interface Selection {
     val id: String
     data class Wall(override val id: String) : Selection
@@ -15,6 +15,7 @@ sealed interface Selection {
     data class Decoration(override val id: String) : Selection
     data class Stair(override val id: String) : Selection
     data class Board(override val id: String) : Selection
+    data class Note(override val id: String) : Selection
 }
 sealed interface SketchPreview {
     data class Decoration(val decoration: com.example.boschlaser.shared.model.Decoration) : SketchPreview
@@ -24,6 +25,7 @@ sealed interface SketchPreview {
     data class Wall(val line: Segment2) : SketchPreview
     data class Column(val column: SketchColumn) : SketchPreview
     data class Dimension(val dimension: com.example.boschlaser.shared.model.WallDimension) : SketchPreview
+    data class Note(val anchor: Vec2, val leader: Vec2? = null) : SketchPreview
 }
 sealed interface SelectionGestureTarget {
     data object Pan : SelectionGestureTarget
@@ -41,6 +43,8 @@ sealed interface SelectionGestureTarget {
     data class Stair(val id: String) : SelectionGestureTarget
     data class Room(val id: String) : SelectionGestureTarget
     data class Board(val id: String) : SelectionGestureTarget
+    data class Note(val id: String) : SelectionGestureTarget
+    data class NoteLeader(val id: String) : SelectionGestureTarget
     data class FaceDimension(val dimension: com.example.boschlaser.shared.model.WallDimension) : SelectionGestureTarget
 }
 

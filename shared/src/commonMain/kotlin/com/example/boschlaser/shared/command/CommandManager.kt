@@ -1,6 +1,7 @@
 package com.example.boschlaser.shared.command
 
 import com.example.boschlaser.shared.model.Decoration
+import com.example.boschlaser.shared.model.Note
 import com.example.boschlaser.shared.model.Stair
 import com.example.boschlaser.shared.model.RoomLabel
 import com.example.boschlaser.shared.model.Board
@@ -14,7 +15,7 @@ import com.example.boschlaser.shared.model.WallDimension
 class CommandManager(initial: SketchDocument = SketchDocument(), private val historyLimit: Int = 100) {
     init { require(historyLimit > 0) }
     var document: SketchDocument = initial.copy(
-        rooms = initial.rooms.toMap(), walls = initial.walls.toMap(), openings = initial.openings.toMap(), columns = initial.columns.toMap(), dimensions = initial.dimensions.toMap(), boards = initial.boards.toMap(), stairs = initial.stairs.toMap(), decorations = initial.decorations.toMap(),
+        rooms = initial.rooms.toMap(), notes = initial.notes.toMap(), walls = initial.walls.toMap(), openings = initial.openings.toMap(), columns = initial.columns.toMap(), dimensions = initial.dimensions.toMap(), boards = initial.boards.toMap(), stairs = initial.stairs.toMap(), decorations = initial.decorations.toMap(),
     )
         private set
     private val undoStack = ArrayDeque<DocumentDelta>()
@@ -45,7 +46,7 @@ class CommandManager(initial: SketchDocument = SketchDocument(), private val his
         return true
     }
     fun replace(document: SketchDocument) {
-        this.document = document.copy(rooms = document.rooms.toMap(), walls = document.walls.toMap(),
+        this.document = document.copy(rooms = document.rooms.toMap(), notes = document.notes.toMap(), walls = document.walls.toMap(),
             openings = document.openings.toMap(), columns = document.columns.toMap(), dimensions = document.dimensions.toMap(), boards = document.boards.toMap(), stairs = document.stairs.toMap(), decorations = document.decorations.toMap())
         undoStack.clear()
         redoStack.clear()
@@ -56,6 +57,8 @@ private data class EntityChange<T>(val before: T?, val after: T?)
 private data class DocumentDelta(
     val rooms: Map<String, EntityChange<RoomLabel>>,
     val roomOrder: Pair<List<String>, List<String>>?,
+    val notes: Map<String, EntityChange<Note>>,
+    val noteOrder: Pair<List<String>, List<String>>?,
     val decorations: Map<String, EntityChange<Decoration>>,
     val decorationOrder: Pair<List<String>, List<String>>?,
     val stairs: Map<String, EntityChange<Stair>>,
@@ -73,6 +76,7 @@ private data class DocumentDelta(
 ) {
     fun apply(document: SketchDocument, forward: Boolean) = document.copy(
         rooms = applyChanges(document.rooms, rooms, roomOrder, forward),
+        notes = applyChanges(document.notes, notes, noteOrder, forward),
         decorations = applyChanges(document.decorations, decorations, decorationOrder, forward),
         stairs = applyChanges(document.stairs, stairs, stairOrder, forward),
         boards = applyChanges(document.boards, boards, boardOrder, forward),
@@ -84,6 +88,7 @@ private data class DocumentDelta(
     companion object {
         fun between(before: SketchDocument, after: SketchDocument) = DocumentDelta(
             changes(before.rooms, after.rooms), order(before.rooms, after.rooms),
+            changes(before.notes, after.notes), order(before.notes, after.notes),
             changes(before.decorations, after.decorations), order(before.decorations, after.decorations),
             changes(before.stairs, after.stairs), order(before.stairs, after.stairs),
             changes(before.boards, after.boards), order(before.boards, after.boards),

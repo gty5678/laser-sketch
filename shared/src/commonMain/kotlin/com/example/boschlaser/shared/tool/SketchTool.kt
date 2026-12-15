@@ -20,6 +20,7 @@ data class PointerContext(
     val faceDimensionLabelId: String? = null,
     val dimensionPreviewLabelHit: Boolean = false,
     val roomLabelId: String? = null,
+    val noteId: String? = null,
 ) {
     init {
         require(listOf(endpointTolerance, wallTolerance, columnTolerance, openingTolerance,
@@ -30,10 +31,14 @@ data class PointerContext(
 }
 enum class ToolFailure { INVALID_SPLIT, INVALID_DIMENSION, INVALID_BOARD, ROOM_NOT_ENCLOSED }
 
+/** Hosts collect the note text; the editor owns validation and the single atomic commit. */
+data class NoteDraft(val anchor: Vec2, val leader: Vec2? = null)
+
 data class ToolUpdate(val documentChanged: Boolean = false, val panBy: Vec2 = Vec2(0.0, 0.0),
     val failure: ToolFailure? = null,
     val editFaceDimension: com.example.boschlaser.shared.model.WallDimension? = null,
-    val editRoom: com.example.boschlaser.shared.geometry.RoomEdit? = null)
+    val editRoom: com.example.boschlaser.shared.geometry.RoomEdit? = null,
+    val editNote: NoteDraft? = null)
 
 interface SketchTool {
     fun pointerDown(editor: SketchEditor, point: Vec2, context: PointerContext): ToolUpdate

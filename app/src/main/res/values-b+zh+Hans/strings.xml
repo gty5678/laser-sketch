@@ -442,4 +442,11 @@
     <string name="room_unit">单位</string>
     <string name="room_open_label">房间未闭合</string>
     <string name="room_duplicate_label">房间标签重复</string>
+    <string name="sketch_tool_note">文字批注</string>
+    <string name="sketch_note_properties">批注属性</string>
+    <string name="sketch_note_text">批注文字</string>
+    <string name="sketch_note_invalid">请输入 1～80 个字符，且不含控制字符</string>
+    <string name="sketch_note_add_leader">添加引线箭头</string>
+    <string name="sketch_note_remove_leader">移除引线箭头</string>
+    <string name="sketch_note_hint">点击添加文字批注；拖动可同时添加引线箭头</string>
 </resources>

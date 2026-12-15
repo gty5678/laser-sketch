@@ -50,6 +50,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import com.example.boschlaser.ui.NumberProperty
+import com.example.boschlaser.ui.NotePropertiesPanel
+import com.example.boschlaser.ui.NotePropertyLabels
+import com.example.boschlaser.ui.NoteTextDialog
 import com.example.boschlaser.ui.ColumnSizeProperty
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
@@ -96,6 +99,7 @@ class SketchActivity : AppCompatActivity() {
     private var projectId: String? = null
     private var settingsVisible by mutableStateOf(false)
     private var roomEdit by mutableStateOf<com.example.boschlaser.shared.geometry.RoomEdit?>(null)
+    private var noteDraft by mutableStateOf<com.example.boschlaser.shared.tool.NoteDraft?>(null)
     private var selectedRoom by mutableStateOf<RoomEdit?>(null)
     private var roomSummary by mutableStateOf(false)
     private var editingFaceDimension by mutableStateOf<com.example.boschlaser.shared.model.WallDimension?>(null)
@@ -215,6 +219,7 @@ class SketchActivity : AppCompatActivity() {
                 }
             }
             onFaceDimensionRequested = { editingFaceDimension = it }
+            onNoteRequested = { noteDraft = it }
         }
         @Composable fun Settings() {
             if (settingsVisible) {
@@ -250,6 +255,7 @@ class SketchActivity : AppCompatActivity() {
                     SketchToolItem(ToolType.BOARD, getString(R.string.sketch_tool_board)),
                     SketchToolItem(ToolType.STAIR, getString(R.string.sketch_tool_stair)),
                     SketchToolItem(ToolType.DIMENSION, getString(R.string.sketch_tool_dimension)),
+                    SketchToolItem(ToolType.NOTE, getString(R.string.sketch_tool_note)),
                     SketchToolItem(ToolType.ROOM, getString(R.string.room_tool))),
                     getString(R.string.sketch_back), getString(R.string.sketch_settings),
                     onBack = { finish() }, onSettings = ::showDrawingSettings,
@@ -273,6 +279,7 @@ class SketchActivity : AppCompatActivity() {
                         ToolType.MEASURE -> R.drawable.ic_measure
                         ToolType.SPLIT -> R.drawable.ic_split
                         ToolType.DIMENSION -> R.drawable.ic_dimension
+                        ToolType.NOTE -> R.drawable.ic_note
                     }), contentDescription = null) })
             }
         }
@@ -476,6 +483,7 @@ class SketchActivity : AppCompatActivity() {
                                 currentMode == SketchMode.PAN -> R.string.sketch_pan_hint
                                 currentMode == SketchMode.STAIR -> R.string.stair_hint
                                 currentMode == SketchMode.ROOM -> R.string.room_hint
+                                currentMode == SketchMode.NOTE -> R.string.sketch_note_hint
                                 currentMode == SketchMode.BOARD -> R.string.board_hint
                                 currentMode == SketchMode.WALL -> R.string.sketch_wall_chain_hint
                                 else -> R.string.sketch_selection_gestures_hint
@@ -492,7 +500,7 @@ class SketchActivity : AppCompatActivity() {
                             }
                         }
                     },
-                    dialogs = { Settings(); FaceDistanceDialog(); RoomDialogs() })
+                    dialogs = { Settings(); FaceDistanceDialog(); RoomDialogs(); NoteCreateDialog() })
             }
         }, FrameLayout.LayoutParams(-1, -1))
         setContentView(root)
@@ -522,6 +530,7 @@ class SketchActivity : AppCompatActivity() {
         if (extendWallActive) stopWallExtendMode()
         creationProperty = null
         drawingThicknessVisible = false
+        if (mode != SketchMode.NOTE) noteDraft = null
         currentMode = mode
         sketchView.setMode(mode)
         drawingControlLine = sketchView.wallControlLine()
@@ -673,6 +682,7 @@ class SketchActivity : AppCompatActivity() {
             is SketchSelection.Stair -> getString(R.string.sketch_tool_stair)
             is SketchSelection.Board -> getString(R.string.sketch_tool_board)
             is SketchSelection.Dimension -> getString(R.string.sketch_dimension_properties)
+            is SketchSelection.Note -> getString(R.string.sketch_note_properties)
             is SketchSelection.Wall -> getString(R.string.sketch_wall_properties)
             is SketchSelection.Column -> getString(if (selection.column.type == SketchColumnType.CIRCLE)
                 R.string.sketch_circle_properties else R.string.sketch_rectangle_properties)
@@ -698,6 +708,7 @@ class SketchActivity : AppCompatActivity() {
                     is SketchSelection.Stair -> StairControls(selection.id)
                     is SketchSelection.Board -> BoardControls(selection.id)
                     is SketchSelection.Dimension -> Unit
+                    is SketchSelection.Note -> NoteProperties(selection.id)
                     is SketchSelection.Wall -> WallProperties(selection.wall.id)
                     is SketchSelection.Column -> ColumnProperties(selection.column.id)
                     is SketchSelection.Opening -> if (selection.opening.type != SketchOpeningType.DOOR) {
@@ -735,6 +746,41 @@ class SketchActivity : AppCompatActivity() {
                 getString(R.string.room_quantities), getString(R.string.room_total), getString(R.string.room_empty),
                 getString(R.string.room_unresolved), getString(R.string.sketch_action_confirm),
                 { roomSummary = false; roomEdit = it }, { roomSummary = false })
+        }
+    }
+
+    private fun notePropertyLabels() = NotePropertyLabels(
+        getString(R.string.sketch_note_properties), getString(R.string.sketch_note_text),
+        getString(R.string.sketch_property_apply), getString(R.string.sketch_note_invalid),
+        getString(R.string.sketch_note_add_leader), getString(R.string.sketch_note_remove_leader),
+    )
+
+    @Composable
+    private fun NoteProperties(id: String) {
+        var revision by remember { mutableStateOf(0) }
+        val note = sketchView.renderDocument().notes[id] ?: return
+        key(revision) {
+            NotePropertiesPanel(note, notePropertyLabels(),
+                onSave = { text -> sketchView.updateNote(id, text).also { if (it) revision++ } },
+                onSetLeader = { leader -> sketchView.setNoteLeader(id, leader); revision++ },
+                showTitle = false)
+        }
+    }
+
+    @Composable
+    private fun NoteCreateDialog() {
+        val draft = noteDraft ?: return
+        MaterialTheme(colorScheme = lightColorScheme(primary = colorResource(R.color.sketch_tool_active))) {
+            NoteTextDialog(getString(R.string.sketch_tool_note), notePropertyLabels(), getString(R.string.sketch_settings_cancel),
+                onConfirm = { text ->
+                    val ok = sketchView.addNote(draft, text)
+                    if (ok) {
+                        noteDraft = null
+                        setMode(SketchMode.SELECT)
+                    }
+                    ok
+                },
+                onDismiss = { noteDraft = null })
         }
     }
 

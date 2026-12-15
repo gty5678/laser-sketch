@@ -83,15 +83,23 @@ fun sketchDxf(document: SketchDocument, cutHeight: Double = StairGeometry.CUT_HE
         pair(0,"TEXT"); pair(8,"STAIRS"); point(10,arrow.first()); pair(40,60.0); pair(1,stair.direction.name)
     }
     document.boards.values.forEach { polygon(it.vertices, "BOARDS") }
+    document.notes.values.forEach { note ->
+        pair(0, "TEXT"); pair(8, "NOTES"); point(10, note.anchor); pair(40, 100.0); pair(1, dxfText(note.text))
+        note.leader?.let { tip ->
+            val length = Geometry.distance(note.anchor, tip)
+            if (length > 1e-6) {
+                line(note.anchor, tip, "NOTES")
+                val unit = Geometry.normalize(tip - note.anchor)
+                val normal = Vec2(-unit.y, unit.x) * 50.0
+                line(tip, tip - unit * 140.0 + normal, "NOTES")
+                line(tip, tip - unit * 140.0 - normal, "NOTES")
+            }
+        }
+    }
     if (document.rooms.isNotEmpty()) {
         RoomPlan.from(document.walls.values).quantities(document.rooms.values).forEach { quantity ->
             val region = quantity.region ?: return@forEach
-            val name = buildString {
-                quantity.label.name.forEach { char ->
-                    if (char in ' '..'~' && char != '\\') append(char)
-                    else append("\\U+").append(char.code.toString(16).uppercase().padStart(4, '0'))
-                }
-            }
+            val name = dxfText(quantity.label.name)
             pair(0, "TEXT"); pair(8, "ROOMS"); point(10, quantity.label.anchor)
             pair(40, 60.0)
             val unit = quantity.label.unit
@@ -121,4 +129,11 @@ fun sketchDxf(document: SketchDocument, cutHeight: Double = StairGeometry.CUT_HE
         }
     }
     pair(0, "ENDSEC"); pair(0, "EOF")
+}
+
+private fun dxfText(value: String): String = buildString {
+    value.forEach { char ->
+        if (char in ' '..'~' && char != '\\') append(char)
+        else append("\\U+").append(char.code.toString(16).uppercase().padStart(4, '0'))
+    }
 }

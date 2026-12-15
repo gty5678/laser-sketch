@@ -9,6 +9,7 @@ object SelectionManager {
         is Selection.Column -> selection.takeIf { it.id in document.columns }
         is Selection.Opening -> selection.takeIf { it.id in document.openings }
         is Selection.Dimension -> selection.takeIf { it.id in document.dimensions }
+        is Selection.Note -> selection.takeIf { it.id in document.notes }
         is Selection.Decoration -> selection.takeIf { it.id in document.decorations }
         is Selection.Stair -> selection.takeIf { it.id in document.stairs }
         is Selection.Board -> selection.takeIf { it.id in document.boards }
@@ -20,6 +21,7 @@ object SelectionManager {
         is Selection.Column -> DeleteColumnCommand(selection.id)
         is Selection.Opening -> DeleteOpeningCommand(selection.id)
         is Selection.Dimension -> DeleteWallDimensionCommand(selection.id)
+        is Selection.Note -> DeleteNoteCommand(selection.id)
         is Selection.Decoration -> DeleteDecorationCommand(selection.id)
         is Selection.Stair -> DeleteStairCommand(selection.id)
         is Selection.Board -> DeleteBoardCommand(selection.id)

@@ -21,6 +21,10 @@ fun sketchContentBounds(document: SketchDocument): Rect2 {
         include(center.end)
     }
     for (room in document.rooms.values) include(room.anchor)
+    for (note in document.notes.values) {
+        include(note.anchor)
+        note.leader?.let(::include)
+    }
     for (item in document.decorations.values) item.corners.forEach(::include)
     for (stair in document.stairs.values) stair.corners.forEach(::include)
     for (board in document.boards.values) board.vertices.forEach(::include)

@@ -273,3 +273,10 @@
 "room_properties" = "공간 속성";
 "room_open_label" = "공간이 닫혀 있지 않음";
 "room_duplicate_label" = "공간 라벨 중복";
+"note" = "메모";
+"note_hint" = "탭하여 메모 추가, 드래그하여 지시선 화살표가 있는 메모 추가";
+"note_properties" = "메모 속성";
+"note_text" = "메모 텍스트";
+"note_invalid" = "제어 문자를 제외한 1~80자를 입력하세요";
+"note_add_leader" = "지시선 화살표 추가";
+"note_remove_leader" = "지시선 화살표 제거";

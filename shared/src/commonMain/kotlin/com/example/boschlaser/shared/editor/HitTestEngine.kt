@@ -2,6 +2,7 @@ package com.example.boschlaser.shared.editor
 
 import com.example.boschlaser.shared.geometry.ColumnGeometry
 import com.example.boschlaser.shared.geometry.Geometry
+import com.example.boschlaser.shared.geometry.NoteGeometry
 import com.example.boschlaser.shared.geometry.OpeningGeometry
 import com.example.boschlaser.shared.geometry.Vec2
 import com.example.boschlaser.shared.geometry.WallGeometry
@@ -21,6 +22,7 @@ sealed interface HitResult {
     data class WallEndpoint(val wallId: String, val endpoint: com.example.boschlaser.shared.topology.WallEndpoint) : HitResult
     data class Opening(val openingId: String) : HitResult
     data class Column(val columnId: String) : HitResult
+    data class Note(val noteId: String) : HitResult
 }
 
 data class HitTestContext(
@@ -62,6 +64,7 @@ class HitTestEngine {
         document.decorations.values.toList().asReversed().forEach { if (it.contains(point)) add(HitResult.Decoration(it.id)) }
         document.stairs.values.toList().asReversed().forEach { if (it.contains(point)) add(HitResult.Stair(it.id)) }
         document.boards.values.toList().asReversed().forEach { if (it.contains(point)) add(HitResult.Board(it.id)) }
+        document.notes.values.toList().asReversed().forEach { if (NoteGeometry.hitsLeader(it, point, context.wallTolerance)) add(HitResult.Note(it.id)) }
     }
 
     fun hitsWall(wall: Wall, point: Vec2, tolerance: Double): Boolean {
@@ -101,5 +104,6 @@ class HitTestEngine {
         document.decorations.values.toList().asReversed().forEach { if (it.contains(point)) add(HitResult.Decoration(it.id)) }
         document.stairs.values.toList().asReversed().forEach { if (it.contains(point)) add(HitResult.Stair(it.id)) }
         document.boards.values.toList().asReversed().forEach { if (it.contains(point)) add(HitResult.Board(it.id)) }
+        document.notes.values.toList().asReversed().forEach { if (NoteGeometry.hitsLeader(it, point, tolerance)) add(HitResult.Note(it.id)) }
     }
 }

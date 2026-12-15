@@ -111,6 +111,13 @@ internal fun IosSketchProperties(editor: SketchEditor, accept: (SketchCommand) -
             is Selection.Opening -> document.openings[selection.id]?.let { opening ->
                 if (opening.type != OpeningType.DOOR) IosOpeningProperties(opening, accept)
             }
+            is Selection.Note -> document.notes[selection.id]?.let { note ->
+                NotePropertiesPanel(note,
+                    NotePropertyLabels(label("note_properties"), label("note_text"), label("apply"),
+                        label("note_invalid"), label("note_add_leader"), label("note_remove_leader")),
+                    onSave = { text -> editor.updateNote(note.id, text).also { if (it) update() } },
+                    onSetLeader = { leader -> editor.setNoteLeader(note.id, leader); update() })
+            }
             else -> Unit
         }
     }

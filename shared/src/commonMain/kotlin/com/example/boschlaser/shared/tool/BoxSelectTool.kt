@@ -69,6 +69,7 @@ internal class BoxSelectTool : SketchTool {
             is HitResult.Decoration -> Selection.Decoration(hit.decorationId)
             is HitResult.Stair -> Selection.Stair(hit.stairId)
             is HitResult.Board -> Selection.Board(hit.boardId)
+            is HitResult.Note -> null
             null -> null
         }
     }
