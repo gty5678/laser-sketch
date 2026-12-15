@@ -6,9 +6,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -29,17 +26,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.example.boschlaser.shared.geometry.RoomEdit
-import com.example.boschlaser.shared.geometry.RoomQuantity
-import com.example.boschlaser.shared.geometry.RoomRegion
-import com.example.boschlaser.shared.geometry.formatRoomNumber
 import com.example.boschlaser.shared.model.RoomLabel
 import com.example.boschlaser.shared.model.RoomUnit
-
-private fun RoomRegion.displayArea(unit: RoomUnit): String =
-    "${formatRoomNumber(unit.area(areaSquareMeters))} ${unit.areaSymbol}"
-
-private fun RoomRegion.displayQuantities(unit: RoomUnit): String =
-    "${displayArea(unit)}  ·  ${formatRoomNumber(unit.length(perimeterMeters))} ${unit.symbol}"
 
 data class RoomPropertyLabels(
     val title: String,
@@ -56,12 +44,14 @@ fun RoomPropertiesPanel(
     target: RoomEdit,
     labels: RoomPropertyLabels,
     onSave: (String, RoomUnit) -> Boolean,
-    onDelete: (String) -> Unit,
 ) {
+    val draft = rememberRoomPropertyDraft(target)
     Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium, shadowElevation = 4.dp) {
-        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(labels.title, style = MaterialTheme.typography.titleMedium)
-            RoomPropertyEditor(target, labels, onSave, onDelete)
+        CompactPropertyPanel {
+            Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(propertyPanelTightSpacing)) {
+                Text(labels.title, style = MaterialTheme.typography.titleMedium)
+                RoomPropertyFields(target, draft, labels, liveSave = onSave)
+            }
         }
     }
 }
@@ -79,105 +69,113 @@ fun RoomPropertiesDialog(
         onDismissRequest = onDismiss,
         title = { Text(labels.title) },
         text = {
-            RoomPropertyEditor(target, labels, { name, unit -> onSave(name, unit).also { if (it) onDismiss() } },
-                { onDelete(it); onDismiss() })
+            val draft = rememberRoomPropertyDraft(target)
+            val focus = LocalFocusManager.current
+            Column(verticalArrangement = Arrangement.spacedBy(propertyPanelTightSpacing)) {
+                RoomPropertyFields(target, draft, labels)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    draft.saved?.let { TextButton(onClick = { focus.clearFocus(); onDelete(it.id); onDismiss() }) { Text(labels.delete) } }
+                    TextButton(
+                        enabled = draft.canApply,
+                        onClick = {
+                            if (draft.submit { name, unit -> onSave(name, unit).also { if (it) onDismiss() } }) focus.clearFocus()
+                        },
+                    ) { Text(labels.apply) }
+                }
+            }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text(cancel) } },
     )
 }
 
+private class RoomPropertyDraft(saved: RoomLabel?, initialUnit: RoomUnit) {
+    var saved by mutableStateOf(saved)
+        private set
+    var initialUnit by mutableStateOf(initialUnit)
+        private set
+    var name by mutableStateOf(saved?.name.orEmpty())
+    var unit by mutableStateOf(initialUnit)
+    var failed by mutableStateOf(false)
+    var unitsOpen by mutableStateOf(false)
+    val canApply: Boolean
+        get() = name.isNotBlank() && name.length <= RoomLabel.MAX_NAME_LENGTH &&
+            (name.trim() != saved?.name || unit != initialUnit)
+
+    fun submit(onSave: (String, RoomUnit) -> Boolean): Boolean {
+        val applied = onSave(name, unit)
+        failed = !applied
+        return applied
+    }
+
+    fun saveIfChanged(onSave: (String, RoomUnit) -> Boolean): Boolean {
+        val trimmed = name.trim()
+        if (trimmed == saved?.name && unit == initialUnit) {
+            failed = false
+            return true
+        }
+        if (trimmed.isEmpty() || trimmed.length > RoomLabel.MAX_NAME_LENGTH || trimmed.any { it.isISOControl() }) {
+            failed = true
+            return false
+        }
+        val applied = onSave(trimmed, unit)
+        if (applied) {
+            saved = saved?.copy(name = trimmed, unit = unit)
+            initialUnit = unit
+        }
+        failed = !applied
+        return applied
+    }
+}
+
 @Composable
-private fun RoomPropertyEditor(
-    target: RoomEdit,
-    labels: RoomPropertyLabels,
-    onSave: (String, RoomUnit) -> Boolean,
-    onDelete: (String) -> Unit,
-) {
+private fun rememberRoomPropertyDraft(target: RoomEdit): RoomPropertyDraft {
     val saved = target.label
     val initialUnit = saved?.unit ?: RoomUnit.METERS
-    var name by remember(saved?.id, saved?.name) { mutableStateOf(saved?.name.orEmpty()) }
-    var unit by remember(saved?.id, initialUnit) { mutableStateOf(initialUnit) }
-    var failed by remember(saved?.id) { mutableStateOf(false) }
-    var unitsOpen by remember(saved?.id) { mutableStateOf(false) }
+    return remember(saved?.id, saved?.name, initialUnit) { RoomPropertyDraft(saved, initialUnit) }
+}
+
+@Composable
+private fun RoomPropertyFields(
+    target: RoomEdit,
+    draft: RoomPropertyDraft,
+    labels: RoomPropertyLabels,
+    liveSave: ((String, RoomUnit) -> Boolean)? = null,
+) {
     val focus = LocalFocusManager.current
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(target.region?.displayArea(unit) ?: labels.unresolved, style = MaterialTheme.typography.bodyMedium)
+    Column(verticalArrangement = Arrangement.spacedBy(propertyPanelTightSpacing)) {
+        if (target.region == null) Text(labels.unresolved, style = MaterialTheme.typography.bodyMedium)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(
-                value = name,
-                onValueChange = { name = it; failed = false },
+                value = draft.name,
+                onValueChange = { value ->
+                    draft.name = value
+                    draft.failed = false
+                    if (liveSave != null) draft.saveIfChanged(liveSave)
+                },
                 modifier = Modifier.weight(1f),
                 label = { Text(labels.name) },
                 singleLine = true,
-                isError = failed,
-                supportingText = if (failed) ({ Text(labels.invalid) }) else null,
+                isError = draft.failed,
+                supportingText = if (draft.failed) ({ Text(labels.invalid) }) else null,
             )
             Box {
-                TextButton(onClick = { focus.clearFocus(); unitsOpen = true },
+                TextButton(onClick = { focus.clearFocus(); draft.unitsOpen = true },
                     modifier = Modifier.semantics { contentDescription = labels.unit }) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(labels.unit, style = MaterialTheme.typography.labelSmall)
-                        Text(unit.areaSymbol)
+                        Text(draft.unit.areaSymbol)
                     }
                 }
-                DropdownMenu(expanded = unitsOpen, onDismissRequest = { unitsOpen = false }) {
+                DropdownMenu(expanded = draft.unitsOpen, onDismissRequest = { draft.unitsOpen = false }) {
                     RoomUnit.entries.forEach { option ->
                         DropdownMenuItem(text = { Text(option.areaSymbol) }, onClick = {
-                            unit = option
-                            unitsOpen = false
+                            draft.unit = option
+                            draft.unitsOpen = false
+                            if (liveSave != null) draft.saveIfChanged(liveSave)
                         })
                     }
                 }
             }
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            saved?.let { TextButton(onClick = { focus.clearFocus(); onDelete(it.id) }) { Text(labels.delete) } }
-            TextButton(
-                enabled = name.isNotBlank() && name.length <= RoomLabel.MAX_NAME_LENGTH &&
-                    (name.trim() != saved?.name || unit != initialUnit),
-                onClick = { failed = !onSave(name, unit); if (!failed) focus.clearFocus() },
-            ) { Text(labels.apply) }
-        }
     }
-}
-
-@Composable
-fun RoomQuantityDialog(
-    rooms: List<RoomQuantity>,
-    title: String,
-    total: String,
-    empty: String,
-    unresolved: String,
-    close: String,
-    onEdit: (RoomEdit) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (rooms.isEmpty()) {
-                    Text(empty)
-                } else {
-                    Text("$total ${formatRoomNumber(rooms.sumOf { it.region?.areaSquareMeters ?: 0.0 })} m²  ·  " +
-                        "${formatRoomNumber(rooms.sumOf { it.region?.perimeterMeters ?: 0.0 })} m")
-                    LazyColumn(Modifier.heightIn(max = 320.dp)) {
-                        items(rooms, key = { it.label.id }) { room ->
-                            TextButton(
-                                modifier = Modifier.fillMaxWidth(),
-                                onClick = { onEdit(RoomEdit(room.label.anchor, room.label, room.region)) },
-                            ) {
-                                Column(Modifier.fillMaxWidth()) {
-                                    Text(room.label.name)
-                                    Text(room.region?.displayQuantities(room.label.unit) ?: unresolved)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text(close) } },
-    )
 }

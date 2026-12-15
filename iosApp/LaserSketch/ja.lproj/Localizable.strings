@@ -264,9 +264,6 @@
 "room_default_name" = "部屋%1$d";
 "room_name" = "部屋名";
 "room_hint" = "壁で囲まれた部屋をタップしてラベルを追加・編集";
-"room_quantities" = "部屋の数量";
-"room_total" = "合計";
-"room_empty" = "部屋にラベルを付けると、ここに数量が表示されます。";
 "room_unresolved" = "部屋の境界が変わったか、同じ部屋に別のラベルがあります。";
 "room_not_enclosed" = "壁で囲まれた部屋の内側をタップしてください。";
 "room_invalid" = "有効な部屋名を入力してください。";

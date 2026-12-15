@@ -24,7 +24,7 @@ fun AnnotationLabelProperties(text: TextFieldValue?, angle: TextFieldValue?, tex
     degree: String, dismissFocusSignal: Int, onText: (TextFieldValue) -> Unit, onAngle: (TextFieldValue) -> Unit) {
     val focus = LocalFocusManager.current
     LaunchedEffect(dismissFocusSignal) { focus.clearFocus(force = true) }
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(propertyPanelRowSpacing)) {
         if (text != null) {
             OutlinedTextField(value = text, onValueChange = onText, singleLine = true, shape = MaterialTheme.shapes.medium,
                 modifier = Modifier.fillMaxWidth().semantics { contentDescription = textHint },

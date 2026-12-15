@@ -50,9 +50,8 @@ final class LaserSketchUITests: XCTestCase {
             }
             XCTAssertTrue(room.isHittable)
             room.tap()
-            let quantities = button("Room quantities")
-            if !quantities.waitForExistence(timeout: 2) { room.tap() }
-            XCTAssertTrue(quantities.waitForExistence(timeout: 5))
+            XCTAssertTrue(app.staticTexts["Tap inside an enclosed room to add or edit its label"].waitForExistence(timeout: 5))
+            XCTAssertFalse(button("Room quantities").exists)
         }
         button("Wall").tap()
         let corners: [(CGFloat, CGFloat)] = [(0.24, 0.40), (0.74, 0.40), (0.74, 0.63), (0.24, 0.63), (0.24, 0.40)]
@@ -63,20 +62,13 @@ final class LaserSketchUITests: XCTestCase {
         selectRoomTool()
         point(0.5, 0.52).tap()
         XCTAssertFalse(app.textViews.firstMatch.exists)
-        button("Room quantities").tap()
-        XCTAssertTrue(app.staticTexts["Room 1"].firstMatch.waitForExistence(timeout: 5))
-        let calculated = app.staticTexts.matching(
-            NSPredicate(format: "label CONTAINS %@ AND NOT (label BEGINSWITH %@)", "m²", "Total")
-        ).firstMatch
-        XCTAssertTrue(calculated.waitForExistence(timeout: 5))
-        button("OK").tap()
         let before = app.screenshot().image.cgImage!
         point(0.5, 0.52).tap()
         XCTAssertTrue(app.staticTexts["Room properties"].firstMatch.waitForExistence(timeout: 5))
-        let area = app.staticTexts.matching(
+        XCTAssertFalse(button("Apply").exists)
+        XCTAssertFalse(app.staticTexts.matching(
             NSPredicate(format: "label MATCHES %@", "[0-9]+[.][0-9]{2} m²")
-        ).firstMatch
-        XCTAssertTrue(area.waitForExistence(timeout: 5))
+        ).firstMatch.exists)
         XCTAssertTrue(app.staticTexts["m²"].firstMatch.exists)
         let selected = app.screenshot()
         let after = selected.image.cgImage!
@@ -102,30 +94,21 @@ final class LaserSketchUITests: XCTestCase {
         rename.typeText(" Study")
         button("Unit").tap()
         app.staticTexts["cm²"].firstMatch.tap()
-        let converted = app.staticTexts.matching(
+        XCTAssertTrue(app.staticTexts["m²"].firstMatch.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["cm²"].firstMatch.exists)
+        XCTAssertFalse(app.staticTexts.matching(
             NSPredicate(format: "label MATCHES %@", "[0-9]+[.][0-9]{2} cm²")
-        ).firstMatch
-        XCTAssertTrue(converted.waitForExistence(timeout: 5))
-        let convertedArea = converted.label
-        let quantities = app.staticTexts.matching(
-            NSPredicate(format: "label BEGINSWITH %@ AND label ENDSWITH %@", convertedArea + "  ·  ", " cm")
-        ).firstMatch
-        button("Apply").tap()
+        ).firstMatch.exists)
         XCTAssertTrue(app.staticTexts["Room properties"].firstMatch.exists)
-        selectRoomTool()
-        button("Room quantities").tap()
-        XCTAssertTrue(app.staticTexts["Room 1 Study"].firstMatch.waitForExistence(timeout: 5))
-        XCTAssertTrue(quantities.exists)
-        button("OK").tap()
         button("Save and close").tap()
         XCTAssertTrue(button("Floor sketch").waitForExistence(timeout: 10))
         button("Floor sketch").tap()
-        selectRoomTool()
-        button("Room quantities").tap()
-        XCTAssertTrue(app.staticTexts["Room 1 Study"].firstMatch.waitForExistence(timeout: 5))
-        XCTAssertTrue(quantities.exists)
-        button("OK").tap()
-        button("Finish").tap()
+        point(0.5, 0.52).tap()
+        XCTAssertTrue(app.staticTexts["Room properties"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["cm²"].firstMatch.waitForExistence(timeout: 5))
+        let savedName = app.textViews.firstMatch
+        XCTAssertTrue(savedName.waitForExistence(timeout: 5))
+        XCTAssertTrue(savedName.label == "Room 1 Study" || (savedName.value as? String) == "Room 1 Study")
         point(0.5, 0.40).tap()
         XCTAssertTrue(button("Delete").waitForExistence(timeout: 5))
         button("Delete").tap()
@@ -139,7 +122,8 @@ final class LaserSketchUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Room boundary changed or overlaps another label."].waitForExistence(timeout: 5))
         button("Undo").tap()
         point(0.5, 0.52).tap()
-        XCTAssertTrue(app.staticTexts[convertedArea].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Room properties"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["cm²"].firstMatch.waitForExistence(timeout: 5))
     }
 
     func testToolbarOmitsDecorationPlacement() {

@@ -184,6 +184,7 @@ class SketchEditor(initial: SketchDocument = SketchDocument(), historyLimit: Int
 
     fun deleteSelection(): Boolean {
         val box = state.boxSelection
+        if (box == null && state.selection == null) return state.selectedRoomId?.let(::deleteRoom) ?: false
         val command = if (box != null) SelectionManager.deleteAll(box.selected)
             else state.selection?.let(SelectionManager::delete) ?: return false
         return execute(command)

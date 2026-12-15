@@ -15,7 +15,10 @@ import androidx.compose.ui.unit.dp
 fun AnnotationEditingPanel(content: @Composable ColumnScope.() -> Unit) {
     Surface(Modifier.fillMaxWidth().testTag("annotation-editing-panel"),
         shape = MaterialTheme.shapes.large, tonalElevation = 3.dp) {
-        Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState()).padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
+        CompactPropertyPanel {
+            Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(propertyPanelRowSpacing), content = content)
+        }
     }
 }

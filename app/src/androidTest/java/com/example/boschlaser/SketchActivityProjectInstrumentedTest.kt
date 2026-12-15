@@ -29,6 +29,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.isDialog
@@ -420,6 +421,58 @@ class SketchActivityProjectInstrumentedTest {
             }
             compose.onNodeWithContentDescription(context.getString(R.string.sketch_action_delete)).performClick()
             scenario.onActivity { assertTrue(view(it).snapshotDocument().columns.isEmpty()) }
+            compose.onNodeWithContentDescription(context.getString(R.string.sketch_action_delete)).assertDoesNotExist()
+            compose.onNodeWithContentDescription(context.getString(R.string.sketch_action_undo)).performClick()
+            scenario.onActivity { assertEquals(document, view(it).snapshotDocument()) }
+        } finally {
+            finishAndCloseScenario(scenario)
+            services.flush().awaitResult()
+            services.delete(project.manifest.projectId).awaitResult()
+        }
+    }
+
+    @Test fun sharedDeleteActionDeletesSelectedRoomAndUndoRestoresIt() {
+        val services = ProjectServices.get(context)
+        val corners = listOf(Vec2(0.0, 0.0), Vec2(4000.0, 0.0), Vec2(4000.0, 3000.0), Vec2(0.0, 3000.0))
+        val walls = corners.indices.associate { index ->
+            val id = "room-wall-$index"
+            id to Wall(id, corners[index], corners[(index + 1) % corners.size], 200.0)
+        }
+        val label = RoomLabel("room-label", "Study", Vec2(2000.0, 1500.0))
+        val document = SketchDocument(walls = walls, rooms = mapOf(label.id to label))
+        val project = services.createSketch("Room action fixture").awaitResult()
+        services.saveSketch(project.manifest.projectId, document).awaitResult()
+        val scenario = ActivityScenario.launch<SketchActivity>(Intent(context, SketchActivity::class.java)
+            .putExtra(SketchActivity.EXTRA_PROJECT_ID, project.manifest.projectId))
+        try {
+            awaitDocument(scenario, document)
+            compose.onNodeWithContentDescription(context.getString(R.string.sketch_action_delete)).assertDoesNotExist()
+            scenario.onActivity { view(it).selectRoom(label.id) }
+            compose.onNodeWithText(context.getString(R.string.room_properties)).assertExists()
+            compose.onNodeWithText("10.64 m²").assertDoesNotExist()
+            compose.onNodeWithText(context.getString(R.string.sketch_property_apply)).assertDoesNotExist()
+            compose.onNode(hasSetTextAction()).performTextReplacement("Study")
+            scenario.onActivity { assertEquals("Study", view(it).snapshotDocument().rooms.getValue(label.id).name) }
+            compose.onNodeWithContentDescription(context.getString(R.string.room_unit)).performClick()
+            compose.onNodeWithText("cm²").performClick()
+            scenario.onActivity {
+                val updated = view(it).snapshotDocument().rooms.getValue(label.id)
+                assertEquals("Study", updated.name)
+                assertEquals(RoomUnit.CENTIMETERS, updated.unit)
+            }
+            compose.onNodeWithText(context.getString(R.string.sketch_action_delete)).assertDoesNotExist()
+            val delete = compose.onNodeWithContentDescription(context.getString(R.string.sketch_action_delete))
+            delete.assertExists()
+            val undoBounds = compose.onNodeWithContentDescription(context.getString(R.string.sketch_action_undo))
+                .fetchSemanticsNode().boundsInRoot
+            val deleteBounds = delete.fetchSemanticsNode().boundsInRoot
+            assertTrue(deleteBounds.left >= undoBounds.right)
+            delete.performClick()
+            scenario.onActivity {
+                assertTrue(view(it).snapshotDocument().rooms.isEmpty())
+                assertNull(view(it).selectedRoom())
+            }
+            compose.onNodeWithText(context.getString(R.string.room_properties)).assertDoesNotExist()
             compose.onNodeWithContentDescription(context.getString(R.string.sketch_action_delete)).assertDoesNotExist()
             compose.onNodeWithContentDescription(context.getString(R.string.sketch_action_undo)).performClick()
             scenario.onActivity { assertEquals(document, view(it).snapshotDocument()) }

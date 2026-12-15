@@ -251,6 +251,23 @@ class RoomToolTest {
         assertNull(editor.selectedRoom())
     }
 
+    @Test fun deleteSelectionRemovesSelectedRoomAndIsUndoable() {
+        val label = RoomLabel("room", "Bedroom", click)
+        val walls = rectangle()
+        val editor = SketchEditor(SketchDocument(walls = walls.associateBy(Wall::id),
+            rooms = mapOf(label.id to label)))
+        assertFalse(editor.deleteSelection())
+        editor.selectRoom(label.id)
+        assertTrue(editor.deleteSelection())
+        assertTrue(editor.document.rooms.isEmpty())
+        assertEquals(walls, editor.document.walls.values.toList())
+        assertNull(editor.selectedRoom())
+        assertTrue(editor.undo())
+        assertEquals(label, editor.document.rooms[label.id])
+        assertTrue(editor.redo())
+        assertTrue(editor.document.rooms.isEmpty())
+    }
+
     @Test fun openRoomStaysEditableAndRecoversWhenWallReturns() {
         val document = SketchDocument(walls = rectangle().associateBy(Wall::id))
         val label = RoomLabel("room", "Bedroom", click)

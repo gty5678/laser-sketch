@@ -264,9 +264,6 @@
 "room_default_name" = "Room %1$d";
 "room_name" = "Room name";
 "room_hint" = "Tap inside an enclosed room to add or edit its label";
-"room_quantities" = "Room quantities";
-"room_total" = "Total";
-"room_empty" = "Label an enclosed room to see its quantities here.";
 "room_unresolved" = "Room boundary changed or overlaps another label.";
 "room_not_enclosed" = "Tap an open floor area enclosed by walls.";
 "room_invalid" = "Enter a valid name for this room.";

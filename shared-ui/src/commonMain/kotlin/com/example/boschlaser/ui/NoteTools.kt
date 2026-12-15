@@ -49,30 +49,32 @@ fun NotePropertiesPanel(
     val valid = Note.validText(trimmed)
     val changed = trimmed != note.text
     Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium, shadowElevation = 4.dp) {
-        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            if (showTitle) Text(labels.title, style = MaterialTheme.typography.titleMedium)
-            OutlinedTextField(
-                value = text,
-                onValueChange = { text = it; failed = false },
-                modifier = Modifier.fillMaxWidth(),
-                label = { Text(labels.text) },
-                singleLine = true,
-                isError = failed,
-                supportingText = if (failed) ({ Text(labels.invalid) }) else null,
-            )
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                if (note.leader == null) {
-                    TextButton(onClick = { focus.clearFocus(); onSetLeader(NoteGeometry.defaultLeader(note)) }) {
-                        Text(labels.addLeader)
+        CompactPropertyPanel {
+            Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(propertyPanelTightSpacing)) {
+                if (showTitle) Text(labels.title, style = MaterialTheme.typography.titleMedium)
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { text = it; failed = false },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text(labels.text) },
+                    singleLine = true,
+                    isError = failed,
+                    supportingText = if (failed) ({ Text(labels.invalid) }) else null,
+                )
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    if (note.leader == null) {
+                        TextButton(onClick = { focus.clearFocus(); onSetLeader(NoteGeometry.defaultLeader(note)) }) {
+                            Text(labels.addLeader)
+                        }
+                    } else {
+                        TextButton(onClick = { focus.clearFocus(); onSetLeader(null) }) { Text(labels.removeLeader) }
                     }
-                } else {
-                    TextButton(onClick = { focus.clearFocus(); onSetLeader(null) }) { Text(labels.removeLeader) }
+                    androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
+                    TextButton(
+                        enabled = valid && changed,
+                        onClick = { failed = !onSave(trimmed); if (!failed) focus.clearFocus() },
+                    ) { Text(labels.apply) }
                 }
-                androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
-                TextButton(
-                    enabled = valid && changed,
-                    onClick = { failed = !onSave(trimmed); if (!failed) focus.clearFocus() },
-                ) { Text(labels.apply) }
             }
         }
     }

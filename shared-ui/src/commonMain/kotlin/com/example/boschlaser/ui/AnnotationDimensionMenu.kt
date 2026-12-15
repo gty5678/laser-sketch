@@ -25,6 +25,6 @@ fun AnnotationDimensionMenu(title: String, value: String, closeLabel: String, re
     }
     if (expanded) AlertDialog(onDismissRequest = { expanded = false }, title = { Text(title) },
         text = { Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(8.dp), content = content) },
+            verticalArrangement = Arrangement.spacedBy(propertyPanelRowSpacing), content = content) },
         confirmButton = { TextButton(onClick = { expanded = false }) { Text(closeLabel) } })
 }

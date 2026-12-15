@@ -432,9 +432,6 @@
     <string name="room_default_name">房间%1$d</string>
     <string name="room_name">房间名称</string>
     <string name="room_hint">点击封闭房间内部，添加或编辑房间标签</string>
-    <string name="room_quantities">房间工程量</string>
-    <string name="room_total">合计</string>
-    <string name="room_empty">给封闭房间添加标签后，可在这里查看工程量。</string>
     <string name="room_unresolved">房间边界已变化，或同一房间内已有其他标签。</string>
     <string name="room_not_enclosed">请点击墙体围合的房间内部。</string>
     <string name="room_invalid">请输入有效的房间名称。</string>

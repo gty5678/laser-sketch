@@ -264,9 +264,6 @@
 "room_default_name" = "房間%1$d";
 "room_name" = "房間名稱";
 "room_hint" = "點擊封閉房間內部，新增或編輯房間標籤";
-"room_quantities" = "房間工程量";
-"room_total" = "合計";
-"room_empty" = "為封閉房間新增標籤後，即可在此查看工程量。";
 "room_unresolved" = "房間邊界已變更，或同一房間內已有其他標籤。";
 "room_not_enclosed" = "請點擊由牆體圍合的房間內部。";
 "room_invalid" = "請輸入有效的房間名稱。";

@@ -153,13 +153,15 @@ fun SketchPropertySheet(
                 }
             }
         }, color = style.background, shape = MaterialTheme.shapes.large, shadowElevation = style.elevation) {
-        Column(Modifier.padding(start = style.horizontalPadding, end = style.horizontalPadding,
-            top = style.topPadding, bottom = style.bottomPadding), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(title, modifier = Modifier.weight(1f), style = TextStyle(color = style.titleColor, fontSize = style.titleSize, fontWeight = FontWeight.SemiBold))
-                headerAccessory()
+        CompactPropertyPanel {
+            Column(Modifier.padding(start = style.horizontalPadding, end = style.horizontalPadding,
+                top = style.topPadding, bottom = style.bottomPadding), verticalArrangement = Arrangement.spacedBy(propertyPanelRowSpacing)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(title, modifier = Modifier.weight(1f), style = TextStyle(color = style.titleColor, fontSize = style.titleSize, fontWeight = FontWeight.SemiBold))
+                    headerAccessory()
+                }
+                content()
             }
-            content()
         }
     }
 }

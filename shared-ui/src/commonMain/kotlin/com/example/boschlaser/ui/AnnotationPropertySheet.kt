@@ -106,44 +106,46 @@ fun AnnotationPropertySheet(
         .onSizeChanged { height = it.height.toFloat() }
         .graphicsLayer { translationY = offset; this.alpha = alpha },
         color = style.background, shape = RoundedCornerShape(style.cornerRadius), shadowElevation = style.elevation) {
-        Column(Modifier.padding(horizontal = style.horizontalPadding, vertical = style.verticalPadding),
-            verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box(Modifier.fillMaxWidth().height(style.handleAreaHeight).testTag("annotation-property-handle")
-                .semantics { contentDescription = handleLabel }
-                .onGloballyPositioned { handleCoordinates = it }
-                .pointerInput(visible, resetKey, threshold) {
-                    if (!visible) return@pointerInput
-                    awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = false)
-                        settleJob?.cancel()
-                        val startY = handleCoordinates?.takeIf { it.isAttached }?.localToRoot(down.position)?.y
-                            ?: (down.position.y + offset)
-                        down.consume()
-                        try {
-                            while (true) {
-                                val event = awaitPointerEvent()
-                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                if (!change.pressed) break
-                                val currentY = handleCoordinates?.takeIf { it.isAttached }?.localToRoot(change.position)?.y
-                                    ?: (change.position.y + offset)
-                                offset = (currentY - startY).coerceAtLeast(0f)
-                                alpha = propertySheetDragAlpha(offset, height)
-                                change.consume()
-                            }
-                        } finally {
-                            // Input cancellation also cancels the pointer coroutine. Only a host
-                            // visibility/selection reset should suppress the original CANCEL rule.
-                            if (latestVisible && latestResetKey == resetKey) {
-                                if (offset >= threshold) latestDismiss()
-                                else settleJob = scope.launch { settle(0f, 1f, 140) }
+        CompactPropertyPanel {
+            Column(Modifier.padding(horizontal = style.horizontalPadding, vertical = style.verticalPadding),
+                verticalArrangement = Arrangement.spacedBy(propertyPanelRowSpacing)) {
+                Box(Modifier.fillMaxWidth().height(style.handleAreaHeight).testTag("annotation-property-handle")
+                    .semantics { contentDescription = handleLabel }
+                    .onGloballyPositioned { handleCoordinates = it }
+                    .pointerInput(visible, resetKey, threshold) {
+                        if (!visible) return@pointerInput
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            settleJob?.cancel()
+                            val startY = handleCoordinates?.takeIf { it.isAttached }?.localToRoot(down.position)?.y
+                                ?: (down.position.y + offset)
+                            down.consume()
+                            try {
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                    if (!change.pressed) break
+                                    val currentY = handleCoordinates?.takeIf { it.isAttached }?.localToRoot(change.position)?.y
+                                        ?: (change.position.y + offset)
+                                    offset = (currentY - startY).coerceAtLeast(0f)
+                                    alpha = propertySheetDragAlpha(offset, height)
+                                    change.consume()
+                                }
+                            } finally {
+                                // Input cancellation also cancels the pointer coroutine. Only a host
+                                // visibility/selection reset should suppress the original CANCEL rule.
+                                if (latestVisible && latestResetKey == resetKey) {
+                                    if (offset >= threshold) latestDismiss()
+                                    else settleJob = scope.launch { settle(0f, 1f, 140) }
+                                }
                             }
                         }
-                    }
-                }, contentAlignment = Alignment.Center) {
-                Box(Modifier.size(style.handleWidth, style.handleHeight)
-                    .background(style.handleColor, RoundedCornerShape(style.handleCornerRadius)))
+                    }, contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(style.handleWidth, style.handleHeight)
+                        .background(style.handleColor, RoundedCornerShape(style.handleCornerRadius)))
+                }
+                content()
             }
-            content()
         }
     }
 }

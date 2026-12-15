@@ -49,7 +49,6 @@ internal fun IosSketch(project: Project, platform: IosPlatform, services: IosApp
     var propertyPresent by remember { mutableStateOf(false) }
     var creation by remember { mutableStateOf<String?>(null) }
     var roomEdit by remember { mutableStateOf<com.example.boschlaser.shared.geometry.RoomEdit?>(null) }
-    var roomSummary by remember { mutableStateOf(false) }
     var dimension by remember { mutableStateOf<WallDimension?>(null) }
     var noteDraft by remember { mutableStateOf<NoteDraft?>(null) }
     var notice by remember { mutableStateOf<String?>(null) }
@@ -215,7 +214,6 @@ internal fun IosSketch(project: Project, platform: IosPlatform, services: IosApp
                     ToolType.STAIR -> StairTools(editor.placement.stair, ::label) {
                         editor.placement = editor.placement.copy(stair = it); update()
                     }
-                    ToolType.ROOM -> TextButton(onClick = { roomSummary = true }) { Text(label("room_quantities")) }
                     ToolType.BOARD -> BoardTools(editor.placement.boardShape, editor.placement.boardFill,
                         listOf(label("board_rectangle"), label("board_polygon"), label("board_circle")), listOf(label("board_white"), label("board_grid"), label("board_wood")),
                         { editor.cancelPointer(); editor.placement = editor.placement.copy(boardShape = it); update() },
@@ -238,7 +236,7 @@ internal fun IosSketch(project: Project, platform: IosPlatform, services: IosApp
                             { editor.placement = editor.placement.copy(doorStyle = value); update() }, label = { Text(text) }) } }
                     }
                     ToolType.WINDOW -> CreationPropertyTools(listOf(label("width"))) { creation = "window" }
-                    ToolType.DIMENSION, ToolType.PAN -> Unit
+                    ToolType.DIMENSION, ToolType.PAN, ToolType.ROOM -> Unit
                     else -> SketchEditTools(editor.state.wallEditSession?.operation == WallEditOperation.TRIM,
                         editor.state.wallEditSession?.operation == WallEditOperation.EXTEND, label("trim"), label("extend"),
                         { editor.startWallEdit(WallEditOperation.TRIM); update() }, { editor.startWallEdit(WallEditOperation.EXTEND); update() },
@@ -259,7 +257,8 @@ internal fun IosSketch(project: Project, platform: IosPlatform, services: IosApp
                             onClick = { editor.undoPlacement(); update() }, modifier = Modifier.semantics { contentDescription = label("undo") }) { DrawingIcon("undo") }
                         IconButton(enabled = editor.canRedo, onClick = { editor.redo(); update() },
                             modifier = Modifier.semantics { contentDescription = label("redo") }) { DrawingIcon("undo", Modifier.graphicsLayer { scaleX = -1f }) }
-                        if (editor.state.selection != null || box?.selected?.isNotEmpty() == true) IconButton(onClick = ::delete,
+                        if (editor.state.selection != null || box?.selected?.isNotEmpty() == true ||
+                            (selectedRoom != null && editor.state.tool == ToolType.SELECT)) IconButton(onClick = ::delete,
                             modifier = Modifier.semantics { contentDescription = label("delete") }) { DrawingIcon("delete") }
                         if (editor.state.tool != ToolType.SELECT || editor.state.wallEditSession != null) IconButton(onClick = {
                             val result = editor.finishBoardPlacement()
@@ -291,8 +290,7 @@ internal fun IosSketch(project: Project, platform: IosPlatform, services: IosApp
             }, properties = {
                 if (selectedRoom != null) {
                     RoomPropertiesPanel(selectedRoom, roomLabels,
-                        { name, unit -> editor.saveRoom(selectedRoom, name, unit).also { if (it) update() } },
-                        { if (editor.deleteRoom(it)) update() })
+                        { name, unit -> editor.saveRoom(selectedRoom, name, unit).also { if (it) update() } })
                 } else SketchPropertySheet(properties, editor.state.selection.hashCode(), true, if (editor.state.selection is Selection.Wall) label("wall_properties") else label("properties"),
                     SketchPropertySheetStyle(colors.surface, colors.onSurface, 16.sp, 12.dp, 12.dp, 12.dp, 8.dp, 56.dp),
                     LocalViewConfiguration.current.touchSlop, { properties = false; focus.clearFocus() }, { propertyPresent = it },
@@ -321,11 +319,6 @@ internal fun IosSketch(project: Project, platform: IosPlatform, services: IosApp
                     RoomPropertiesDialog(target, roomLabels, label("cancel"),
                         { name, unit -> editor.saveRoom(target, name, unit).also { if (it) update() } },
                         { if (editor.deleteRoom(it)) update() }, { roomEdit = null })
-                }
-                if (roomSummary) {
-                    RoomQuantityDialog(editor.roomQuantities(), label("room_quantities"), label("room_total"),
-                        label("room_empty"), label("room_unresolved"), label("ok"),
-                        { roomSummary = false; roomEdit = it }, { roomSummary = false })
                 }
                 if (settings) DrawingSettingsDialog(decimal(grid), decimal(zoom), automatic,
                     DrawingSettingsLabels(label("settings"), label("grid_step"), label("grid_range"), label("magnifier"), label("zoom_range"),

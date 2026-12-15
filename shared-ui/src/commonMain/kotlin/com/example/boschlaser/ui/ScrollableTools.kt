@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
@@ -24,5 +25,5 @@ internal fun ScrollableTools(modifier: Modifier, content: @Composable RowScope.(
             val end = start + size.width * size.width / total
             drawLine(color, Offset(start, size.height), Offset(end, size.height), 2.dp.toPx())
         }
-    }.horizontalScroll(scroll), content = content)
+    }.horizontalScroll(scroll), verticalAlignment = Alignment.CenterVertically, content = content)
 }

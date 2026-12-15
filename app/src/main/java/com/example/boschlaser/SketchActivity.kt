@@ -101,7 +101,6 @@ class SketchActivity : AppCompatActivity() {
     private var roomEdit by mutableStateOf<com.example.boschlaser.shared.geometry.RoomEdit?>(null)
     private var noteDraft by mutableStateOf<com.example.boschlaser.shared.tool.NoteDraft?>(null)
     private var selectedRoom by mutableStateOf<RoomEdit?>(null)
-    private var roomSummary by mutableStateOf(false)
     private var editingFaceDimension by mutableStateOf<com.example.boschlaser.shared.model.WallDimension?>(null)
     private var settingsGrid = ""
     private var settingsMagnifier = ""
@@ -286,12 +285,8 @@ class SketchActivity : AppCompatActivity() {
 
         @Composable fun EditToolbar() {
             MaterialTheme(colorScheme = lightColorScheme(primary = colorResource(R.color.sketch_tool_active))) {
-                if (currentMode == SketchMode.SELECT && selectedRoom != null) {
+                if (currentMode == SketchMode.ROOM || (currentMode == SketchMode.SELECT && selectedRoom != null)) {
                     Unit
-                } else if (currentMode == SketchMode.ROOM) {
-                    androidx.compose.material3.TextButton(onClick = { roomSummary = true }) {
-                        Text(getString(R.string.room_quantities))
-                    }
                 } else if (currentMode == SketchMode.DIMENSION) {
                     androidx.compose.foundation.layout.Row {
                         val colors = androidx.compose.material3.IconButtonDefaults.iconToggleButtonColors(
@@ -404,7 +399,8 @@ class SketchActivity : AppCompatActivity() {
                 onError = colorResource(R.color.white),
             )) {
                 EditorActions(
-                    showDelete = (hasSelection || boxSelectionCount > 0) && currentMode == SketchMode.SELECT,
+                    showDelete = currentMode == SketchMode.SELECT &&
+                        (hasSelection || boxSelectionCount > 0 || selectedRoom != null),
                     showConfirm = currentMode != SketchMode.SELECT,
                     undoLabel = getString(R.string.sketch_action_undo),
                     deleteLabel = getString(R.string.sketch_action_delete),
@@ -496,7 +492,7 @@ class SketchActivity : AppCompatActivity() {
                         if (room == null) Properties() else {
                             MaterialTheme(colorScheme = lightColorScheme(primary = colorResource(R.color.sketch_tool_active))) {
                                 RoomPropertiesPanel(room, roomPropertyLabels(),
-                                    { name, unit -> sketchView.saveRoom(room, name, unit) }, sketchView::deleteRoom)
+                                    { name, unit -> sketchView.saveRoom(room, name, unit) })
                             }
                         }
                     },
@@ -740,12 +736,6 @@ class SketchActivity : AppCompatActivity() {
         roomEdit?.let { target ->
             RoomPropertiesDialog(target, roomPropertyLabels(), getString(R.string.sketch_settings_cancel),
                 { name, unit -> sketchView.saveRoom(target, name, unit) }, sketchView::deleteRoom, { roomEdit = null })
-        }
-        if (roomSummary) {
-            com.example.boschlaser.ui.RoomQuantityDialog(sketchView.roomQuantities(),
-                getString(R.string.room_quantities), getString(R.string.room_total), getString(R.string.room_empty),
-                getString(R.string.room_unresolved), getString(R.string.sketch_action_confirm),
-                { roomSummary = false; roomEdit = it }, { roomSummary = false })
         }
     }
 
