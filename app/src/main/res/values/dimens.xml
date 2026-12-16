@@ -47,9 +47,9 @@
     <dimen name="sketch_actions_height">56dp</dimen>
     <dimen name="sketch_selection_actions_end">14dp</dimen>
     <dimen name="sketch_selection_actions_width">56dp</dimen>
-    <dimen name="sketch_bottom_margin">14dp</dimen>
+    <dimen name="sketch_bottom_margin">6dp</dimen>
     <dimen name="sketch_properties_horizontal_margin">12dp</dimen>
-    <dimen name="sketch_properties_gap">12dp</dimen>
+    <dimen name="sketch_properties_gap">8dp</dimen>
     <dimen name="sketch_magnifier_top_offset">110dp</dimen>
     <dimen name="sketch_properties_title_size">17sp</dimen>
     <dimen name="sketch_properties_horizontal_padding">16dp</dimen>

@@ -118,7 +118,7 @@ internal fun IosSketch(project: Project, platform: IosPlatform, services: IosApp
                 editor.state.selection != null && editor.state.selection !is Selection.Dimension),
             topInset = 0.dp, bottomInset = 0.dp,
             style = SketchScreenStyle(colors.surface, 2.dp, if (editor.state.tool == ToolType.DIMENSION) 0.dp else 48.dp,
-                148.dp, 12.dp, 48.dp, 12.dp, 56.dp, 12.dp, 12.dp, 8.dp),
+                148.dp, 12.dp, 48.dp, 12.dp, 56.dp, 6.dp, 12.dp, 6.dp),
             canvas = {
                 SketchCanvas(snapshot = {
                     revision // Observe editor invalidation in the draw phase, including strongly skipped compositions.
