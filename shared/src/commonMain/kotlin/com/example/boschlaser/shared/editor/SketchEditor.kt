@@ -5,6 +5,7 @@ import com.example.boschlaser.shared.command.CommandManager
 import com.example.boschlaser.shared.command.DeleteNoteCommand
 import com.example.boschlaser.shared.command.SketchCommand
 import com.example.boschlaser.shared.command.UpdateNoteCommand
+import com.example.boschlaser.shared.model.AnnotationStyle
 import com.example.boschlaser.shared.model.Note
 import com.example.boschlaser.shared.model.SketchDocument
 import com.example.boschlaser.shared.geometry.Vec2
@@ -177,6 +178,14 @@ class SketchEditor(initial: SketchDocument = SketchDocument(), historyLimit: Int
         val existing = document.notes[id] ?: return false
         if (leader != null && (!leader.x.isFinite() || !leader.y.isFinite())) return false
         return execute(UpdateNoteCommand(existing.copy(leader = leader)))
+    }
+
+    /** Object-level paper height override in millimetres; null returns to the document style default. */
+    fun updateNoteHeight(id: String, heightMm: Double?): Boolean {
+        val existing = document.notes[id] ?: return false
+        if (heightMm != null && !AnnotationStyle.validPaperSize(heightMm)) return false
+        if (existing.heightMm == heightMm) return true
+        return execute(UpdateNoteCommand(existing.copy(heightMm = heightMm)))
     }
 
     fun deleteNote(id: String): Boolean = execute(DeleteNoteCommand(id))

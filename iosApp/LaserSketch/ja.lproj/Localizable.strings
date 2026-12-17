@@ -281,3 +281,14 @@
 "note_invalid" = "制御文字を含まない 1～80 文字で入力してください";
 "note_add_leader" = "引き出し矢印を追加";
 "note_remove_leader" = "引き出し矢印を削除";
+"scale_bar_scale" = "図面縮尺";
+"settings_drawing_scale" = "図面縮尺";
+"settings_annotation_heights" = "注記の高さ（紙面 mm）";
+"settings_dimension_text_height" = "寸法文字の高さ (mm)";
+"settings_note_text_height" = "注記文字の高さ (mm)";
+"settings_room_name_height" = "部屋名の高さ (mm)";
+"settings_room_area_height" = "部屋面積の高さ (mm)";
+"settings_paper_height_invalid" = "0 より大きい高さを入力してください";
+"note_height" = "文字の高さ（紙面 mm）";
+"note_height_hint" = "デフォルトを使用";
+"note_height_invalid" = "0 より大きい高さを入力してください";

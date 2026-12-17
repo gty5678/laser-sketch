@@ -44,8 +44,13 @@ object ProjectSerializer {
             val metadata = ProjectManifest(manifest.string("projectId"), manifest.string("name"), manifest.long("updatedAt"))
             val assets = unique(manifest.array("assets").map { asset(it.obj()) }) { it.id }
             val sketch = parseMetadata(files.getValue("sketch.json")).obj()
-            sketch.keys("formatVersion", "walls", "openings", "columns", "bindings", "dimensions", "boards", "floors", "stairs", "decorations", "rooms", "notes")
+            sketch.keys("formatVersion", "drawingScale", "annotationStyle", "walls", "openings", "columns", "bindings", "dimensions", "boards", "floors", "stairs", "decorations", "rooms", "notes")
             if (sketch.int("formatVersion") != 1) fail(ProjectFormatFailure.UNSUPPORTED_VERSION)
+            val drawingScale = sketch.optionalDouble("drawingScale")?.also {
+                if (!AnnotationStyle.validDrawingScale(it)) fail(ProjectFormatFailure.INVALID_DATA)
+            } ?: AnnotationStyle.DEFAULT_DRAWING_SCALE
+            val styleElement = sketch["annotationStyle"]
+            val annotationStyle = if (styleElement == null || styleElement == JsonNull) AnnotationStyle() else annotationStyle(styleElement.obj())
             val notes = sketch["notes"]?.array()?.map { note(it.obj()) }.orEmpty()
             val rooms = sketch["rooms"]?.array()?.map { item ->
                 val data = item.obj()
@@ -53,7 +58,7 @@ object ProjectSerializer {
                 val unit = data.optionalString("unit")?.let { RoomUnit.valueOf(it) } ?: RoomUnit.METERS
                 RoomLabel(data.string("id"), data.string("name"), data.vector("anchor"), unit)
             }.orEmpty()
-            val document = SketchDocument(rooms = unique(rooms) { it.id }, notes = unique(notes) { it.id }, decorations = unique(sketch["decorations"]?.array()?.map { decoration(it.obj()) }.orEmpty()) { it.id }, stairs = unique(sketch["stairs"]?.array()?.map { stair(it.obj()) }.orEmpty()) { it.id }, boards = unique(sketch["boards"]?.array()?.map { board(it.obj()) }.orEmpty()) { it.id }, floors = unique(sketch["floors"]?.array()?.map { floor(it.obj()) }.orEmpty()) { it.id }, walls = unique(sketch.array("walls").map { wall(it.obj()) }) { it.id },
+            val document = SketchDocument(formatVersion = 1, drawingScale = drawingScale, annotationStyle = annotationStyle, rooms = unique(rooms) { it.id }, notes = unique(notes) { it.id }, decorations = unique(sketch["decorations"]?.array()?.map { decoration(it.obj()) }.orEmpty()) { it.id }, stairs = unique(sketch["stairs"]?.array()?.map { stair(it.obj()) }.orEmpty()) { it.id }, boards = unique(sketch["boards"]?.array()?.map { board(it.obj()) }.orEmpty()) { it.id }, floors = unique(sketch["floors"]?.array()?.map { floor(it.obj()) }.orEmpty()) { it.id }, walls = unique(sketch.array("walls").map { wall(it.obj()) }) { it.id },
                 openings = unique(sketch.array("openings").map { opening(it.obj()) }) { it.id },
                 columns = unique(sketch.array("columns").map { column(it.obj()) }) { it.id },
                 dimensions = unique(sketch["dimensions"]?.array()?.map { dimension(it.obj()) }.orEmpty()) { it.id })
@@ -79,6 +84,8 @@ object ProjectSerializer {
     }
     private fun sketch(project: Project) = buildJsonObject {
         put("formatVersion", project.sketch.formatVersion)
+        if (project.sketch.drawingScale != AnnotationStyle.DEFAULT_DRAWING_SCALE) put("drawingScale", project.sketch.drawingScale)
+        if (project.sketch.annotationStyle != AnnotationStyle()) put("annotationStyle", annotationStyle(project.sketch.annotationStyle))
         if (project.sketch.rooms.isNotEmpty()) put("rooms", JsonArray(project.sketch.rooms.values.map { room ->
             buildJsonObject {
                 put("id", room.id)
@@ -90,6 +97,7 @@ object ProjectSerializer {
         if (project.sketch.notes.isNotEmpty()) put("notes", JsonArray(project.sketch.notes.values.map { note -> buildJsonObject {
             put("id", note.id); put("text", note.text); put("anchor", point(note.anchor.x, note.anchor.y))
             note.leader?.let { put("leader", point(it.x, it.y)) }
+            note.heightMm?.let { put("heightMm", it) }
         } }))
         if (project.sketch.decorations.isNotEmpty()) put("decorations", JsonArray(project.sketch.decorations.values.map { item -> buildJsonObject {
             put("id", item.id); put("kind", item.kind.name); put("center", point(item.center.x,item.center.y))
@@ -143,10 +151,62 @@ object ProjectSerializer {
             put("measurementId", binding.measurementId); put("targetEntityId", binding.targetEntityId); put("property", binding.property.name)
         } }))
     }
+    private fun annotationStyle(style: AnnotationStyle) = buildJsonObject {
+        put("dimensionTextHeightMm", style.dimensionTextHeightMm)
+        put("noteTextHeightMm", style.noteTextHeightMm)
+        put("roomNameHeightMm", style.roomNameHeightMm)
+        put("roomAreaHeightMm", style.roomAreaHeightMm)
+        put("dimensionTerminatorSizeMm", style.dimensionTerminatorSizeMm)
+        put("dimensionTextGapMm", style.dimensionTextGapMm)
+        put("dimensionWitnessOverrunMm", style.dimensionWitnessOverrunMm)
+        put("dimensionLineWidthMm", style.dimensionLineWidthMm)
+        put("dimensionTickWidthMm", style.dimensionTickWidthMm)
+        put("dimensionExtensionGapMm", style.dimensionExtensionGapMm)
+        put("notePaddingMm", style.notePaddingMm)
+        put("noteCornerRadiusMm", style.noteCornerRadiusMm)
+        put("noteBorderWidthMm", style.noteBorderWidthMm)
+        put("noteLeaderWidthMm", style.noteLeaderWidthMm)
+        put("noteArrowSizeMm", style.noteArrowSizeMm)
+        put("roomLineGapMm", style.roomLineGapMm)
+    }
+    private fun annotationStyle(data: JsonObject): AnnotationStyle {
+        data.keys("dimensionTextHeightMm", "noteTextHeightMm", "roomNameHeightMm", "roomAreaHeightMm",
+            "dimensionTerminatorSizeMm", "dimensionTextGapMm", "dimensionWitnessOverrunMm",
+            "dimensionLineWidthMm", "dimensionTickWidthMm", "dimensionExtensionGapMm",
+            "notePaddingMm", "noteCornerRadiusMm", "noteBorderWidthMm", "noteLeaderWidthMm",
+            "noteArrowSizeMm", "roomLineGapMm")
+        val defaults = AnnotationStyle()
+        fun value(key: String, fallback: Double): Double {
+            val parsed = data.optionalDouble(key) ?: return fallback
+            if (!AnnotationStyle.validPaperSize(parsed)) fail(ProjectFormatFailure.INVALID_DATA)
+            return parsed
+        }
+        return AnnotationStyle(
+            dimensionTextHeightMm = value("dimensionTextHeightMm", defaults.dimensionTextHeightMm),
+            noteTextHeightMm = value("noteTextHeightMm", defaults.noteTextHeightMm),
+            roomNameHeightMm = value("roomNameHeightMm", defaults.roomNameHeightMm),
+            roomAreaHeightMm = value("roomAreaHeightMm", defaults.roomAreaHeightMm),
+            dimensionTerminatorSizeMm = value("dimensionTerminatorSizeMm", defaults.dimensionTerminatorSizeMm),
+            dimensionTextGapMm = value("dimensionTextGapMm", defaults.dimensionTextGapMm),
+            dimensionWitnessOverrunMm = value("dimensionWitnessOverrunMm", defaults.dimensionWitnessOverrunMm),
+            dimensionLineWidthMm = value("dimensionLineWidthMm", defaults.dimensionLineWidthMm),
+            dimensionTickWidthMm = value("dimensionTickWidthMm", defaults.dimensionTickWidthMm),
+            dimensionExtensionGapMm = value("dimensionExtensionGapMm", defaults.dimensionExtensionGapMm),
+            notePaddingMm = value("notePaddingMm", defaults.notePaddingMm),
+            noteCornerRadiusMm = value("noteCornerRadiusMm", defaults.noteCornerRadiusMm),
+            noteBorderWidthMm = value("noteBorderWidthMm", defaults.noteBorderWidthMm),
+            noteLeaderWidthMm = value("noteLeaderWidthMm", defaults.noteLeaderWidthMm),
+            noteArrowSizeMm = value("noteArrowSizeMm", defaults.noteArrowSizeMm),
+            roomLineGapMm = value("roomLineGapMm", defaults.roomLineGapMm),
+        )
+    }
     private fun note(data: JsonObject): Note {
-        data.keys("id", "text", "anchor", "leader")
+        data.keys("id", "text", "anchor", "leader", "heightMm")
         val leader = if (data["leader"] == null || data["leader"] == JsonNull) null else data.vector("leader")
-        return Note(data.string("id"), data.string("text"), data.vector("anchor"), leader)
+        val heightMm = data.optionalDouble("heightMm")?.also {
+            if (!AnnotationStyle.validPaperSize(it)) fail(ProjectFormatFailure.INVALID_DATA)
+        }
+        return Note(data.string("id"), data.string("text"), data.vector("anchor"), leader, heightMm)
     }
     private fun dimension(data: JsonObject): WallDimension {
         data.keys("id", "first", "second", "position", "angular")

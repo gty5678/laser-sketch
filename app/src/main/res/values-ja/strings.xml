@@ -450,4 +450,15 @@
     <string name="sketch_note_add_leader">引き出し矢印を追加</string>
     <string name="sketch_note_remove_leader">引き出し矢印を削除</string>
     <string name="sketch_note_hint">タップで注記を追加、ドラッグで引き出し矢印付きの注記を追加</string>
+    <string name="sketch_scale_bar_scale">図面縮尺</string>
+    <string name="sketch_settings_drawing_scale">図面縮尺</string>
+    <string name="sketch_settings_annotation_heights">注記の高さ（紙面 mm）</string>
+    <string name="sketch_settings_dimension_text_height">寸法文字の高さ (mm)</string>
+    <string name="sketch_settings_note_text_height">注記文字の高さ (mm)</string>
+    <string name="sketch_settings_room_name_height">部屋名の高さ (mm)</string>
+    <string name="sketch_settings_room_area_height">部屋面積の高さ (mm)</string>
+    <string name="sketch_settings_paper_height_invalid">0 より大きい高さを入力してください</string>
+    <string name="sketch_note_height">文字の高さ（紙面 mm）</string>
+    <string name="sketch_note_height_hint">デフォルトを使用</string>
+    <string name="sketch_note_height_invalid">0 より大きい高さを入力してください</string>
 </resources>

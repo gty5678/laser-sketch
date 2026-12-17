@@ -281,3 +281,14 @@
 "note_invalid" = "제어 문자를 제외한 1~80자를 입력하세요";
 "note_add_leader" = "지시선 화살표 추가";
 "note_remove_leader" = "지시선 화살표 제거";
+"scale_bar_scale" = "도면 축척";
+"settings_drawing_scale" = "도면 축척";
+"settings_annotation_heights" = "주석 높이(도면 mm)";
+"settings_dimension_text_height" = "치수 문자 높이 (mm)";
+"settings_note_text_height" = "메모 문자 높이 (mm)";
+"settings_room_name_height" = "방 이름 높이 (mm)";
+"settings_room_area_height" = "방 면적 높이 (mm)";
+"settings_paper_height_invalid" = "0보다 큰 높이를 입력하세요";
+"note_height" = "문자 높이(도면 mm)";
+"note_height_hint" = "기본값 사용";
+"note_height_invalid" = "0보다 큰 높이를 입력하세요";

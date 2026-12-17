@@ -60,11 +60,11 @@ internal fun iosSketchStyle(): SketchSceneStyle {
             invalidDimensionLabel = label("invalid_dimension"), stairUpLabel = label("stair_up"), stairDownLabel = label("stair_down"),
             fixedReferenceLabel = label("fixed_reference"), movingReferenceLabel = label("moving_reference"),
             openRoomLabel = label("room_open_label"), duplicateRoomLabel = label("room_duplicate_label"),
+            drawingScaleLabel = label("scale_bar_scale"),
             note = NoteDrawingStyle(
-                text = TextStyle(color = colors.onSurface, fontSize = 13.sp),
+                text = TextStyle(color = colors.onSurface),
                 background = colors.surface, border = colors.outline, leader = colors.onSurface, selected = colors.primary,
-                paddingPx = 6f * density, cornerRadiusPx = 4f * density, arrowSizePx = 12f * density,
-                leaderWidthPx = 1.5f * density, selectedWidthPx = 2.5f * density,
+                selectedWidthPx = 2.5f * density,
                 hitPaddingPx = 6f * density, leaderHitPx = 14f * density, tipHitPx = 18f * density,
             ))
     }
@@ -107,7 +107,8 @@ internal fun sketchPng(document: SketchDocument, style: SketchSceneStyle, measur
     CanvasDrawScope().draw(Density(1f), LayoutDirection.Ltr, Canvas(bitmap), Size(2000f, 2000f)) {
         val sizePx = Vec2(2000.0, 2000.0)
         drawSketchScene(document, EditorState(), PlacementSettings(), sketchExportViewport(document, sizePx, lighting), sizePx, style,
-            SketchSceneOptions(100.0, showGrid = false, showSelection = false, rotationHandleOffsetPx = 0.0, lighting = lighting), measurer, ::millimeters)
+            SketchSceneOptions(100.0, showGrid = false, showSelection = false, rotationHandleOffsetPx = 0.0, lighting = lighting,
+                cullSmallText = false, showScaleBar = false), measurer, ::millimeters)
     }
     return png(bitmap)
 }

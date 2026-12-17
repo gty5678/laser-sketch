@@ -83,38 +83,59 @@ fun sketchDxf(document: SketchDocument, cutHeight: Double = StairGeometry.CUT_HE
         pair(0,"TEXT"); pair(8,"STAIRS"); point(10,arrow.first()); pair(40,60.0); pair(1,stair.direction.name)
     }
     document.boards.values.forEach { polygon(it.vertices, "BOARDS") }
+    val paper = document.annotationStyle
+    val dimensionHeight = document.paperToModelMm(paper.dimensionTextHeightMm)
+    val noteArrow = document.paperToModelMm(paper.noteArrowSizeMm)
+    val dimensionOverrun = document.paperToModelMm(paper.dimensionWitnessOverrunMm)
+    val dimensionGap = document.paperToModelMm(paper.dimensionExtensionGapMm)
+    val dimensionTick = document.paperToModelMm(paper.dimensionTerminatorSizeMm)
     document.notes.values.forEach { note ->
-        pair(0, "TEXT"); pair(8, "NOTES"); point(10, note.anchor); pair(40, 100.0); pair(1, dxfText(note.text))
+        val height = document.paperToModelMm(document.notePaperHeightMm(note))
+        pair(0, "TEXT"); pair(8, "NOTES"); point(10, note.anchor); pair(40, height); pair(1, dxfText(note.text))
         note.leader?.let { tip ->
             val length = Geometry.distance(note.anchor, tip)
             if (length > 1e-6) {
                 line(note.anchor, tip, "NOTES")
                 val unit = Geometry.normalize(tip - note.anchor)
-                val normal = Vec2(-unit.y, unit.x) * 50.0
-                line(tip, tip - unit * 140.0 + normal, "NOTES")
-                line(tip, tip - unit * 140.0 - normal, "NOTES")
+                val normal = Vec2(-unit.y, unit.x) * (noteArrow * 0.5)
+                line(tip, tip - unit * (noteArrow * 1.4) + normal, "NOTES")
+                line(tip, tip - unit * (noteArrow * 1.4) - normal, "NOTES")
             }
         }
     }
     if (document.rooms.isNotEmpty()) {
+        // DXF TEXT has a single height per entity; use the larger paper height for the combined room label.
+        val roomHeight = document.paperToModelMm(maxOf(paper.roomNameHeightMm, paper.roomAreaHeightMm))
         RoomPlan.from(document.walls.values).quantities(document.rooms.values).forEach { quantity ->
             val region = quantity.region ?: return@forEach
             val name = dxfText(quantity.label.name)
-            pair(0, "TEXT"); pair(8, "ROOMS"); point(10, quantity.label.anchor)
-            pair(40, 60.0)
             val unit = quantity.label.unit
             val area = formatRoomNumber(unit.area(region.areaSquareMeters))
             val perimeter = formatRoomNumber(unit.length(region.perimeterMeters))
+            pair(0, "TEXT"); pair(8, "ROOMS"); point(10, quantity.label.anchor)
+            pair(40, roomHeight)
             pair(1, "$name - $area ${unit.symbol}\\U+00B2 / $perimeter ${unit.symbol}")
         }
     }
     document.dimensions.values.forEach { dimension ->
         WallDimensionGeometry.layout(document, dimension)?.let { layout ->
-            line(layout.firstWitness, layout.line.start, "DIMENSIONS")
-            line(layout.secondWitness, layout.line.end, "DIMENSIONS")
+            fun witness(world: Vec2, target: Vec2) {
+                val length = Geometry.distance(world, target)
+                if (length <= dimensionGap) return
+                val unit = Geometry.normalize(target - world)
+                line(world + unit * dimensionGap, target + unit * dimensionOverrun, "DIMENSIONS")
+            }
+            witness(layout.firstWitness, layout.line.start)
+            witness(layout.secondWitness, layout.line.end)
             val center = layout.arcCenter
-            if (center == null) line(layout.line.start, layout.line.end, "DIMENSIONS")
-            else {
+            if (center == null) {
+                line(layout.line.start, layout.line.end, "DIMENSIONS")
+                val direction = Geometry.normalize(layout.line.end - layout.line.start)
+                val normal = Vec2(-direction.y, direction.x)
+                val tick = (direction - normal) * (dimensionTick / (2.0 * sqrt(2.0)))
+                line(layout.line.start - tick, layout.line.start + tick, "DIMENSIONS")
+                line(layout.line.end - tick, layout.line.end + tick, "DIMENSIONS")
+            } else {
                 val radius = Geometry.distance(center, layout.line.start)
                 val start = atan2(layout.line.start.y - center.y, layout.line.start.x - center.x)
                 var previous = layout.line.start
@@ -125,7 +146,7 @@ fun sketchDxf(document: SketchDocument, cutHeight: Double = StairGeometry.CUT_HE
                 }
             }
             pair(0, "TEXT"); pair(8, "DIMENSIONS"); point(10, (layout.line.start + layout.line.end) * .5)
-            pair(40, 60.0); pair(1, ((layout.valueMm * 10).roundToInt() / 10.0).toString())
+            pair(40, dimensionHeight); pair(1, ((layout.valueMm * 10).roundToInt() / 10.0).toString())
         }
     }
     pair(0, "ENDSEC"); pair(0, "EOF")

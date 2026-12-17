@@ -46,4 +46,6 @@ fun sketchThumbnailSceneOptions(): SketchSceneOptions = SketchSceneOptions(
     showStairDirectionLabels = false,
     showRoomLabels = false,
     showNotes = false,
+    cullSmallText = false,
+    showScaleBar = false,
 )

@@ -450,4 +450,15 @@
     <string name="sketch_note_add_leader">添加引线箭头</string>
     <string name="sketch_note_remove_leader">移除引线箭头</string>
     <string name="sketch_note_hint">点击添加文字批注；拖动可同时添加引线箭头</string>
+    <string name="sketch_scale_bar_scale">图纸比例</string>
+    <string name="sketch_settings_drawing_scale">图纸比例</string>
+    <string name="sketch_settings_annotation_heights">标注高度（纸面 mm）</string>
+    <string name="sketch_settings_dimension_text_height">尺寸文字高度 (mm)</string>
+    <string name="sketch_settings_note_text_height">普通文字高度 (mm)</string>
+    <string name="sketch_settings_room_name_height">房间名称高度 (mm)</string>
+    <string name="sketch_settings_room_area_height">房间面积高度 (mm)</string>
+    <string name="sketch_settings_paper_height_invalid">请输入大于 0 的高度</string>
+    <string name="sketch_note_height">文字高度（纸面 mm）</string>
+    <string name="sketch_note_height_hint">使用默认值</string>
+    <string name="sketch_note_height_invalid">请输入大于 0 的高度</string>
 </resources>

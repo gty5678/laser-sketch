@@ -3,6 +3,10 @@ package com.example.boschlaser.shared.model
 /** Semantic data only; render paths, selection, camera and previews are deliberately derived. */
 data class SketchDocument(
     val formatVersion: Int = 1,
+    /** Plan drawing scale denominator N in 1:N; independent of viewport zoom. */
+    val drawingScale: Double = AnnotationStyle.DEFAULT_DRAWING_SCALE,
+    /** Paper-space annotation sizes shared by dimensions, notes and room labels. */
+    val annotationStyle: AnnotationStyle = AnnotationStyle(),
     val walls: Map<String, Wall> = emptyMap(),
     val openings: Map<String, Opening> = emptyMap(),
     val columns: Map<String, Column> = emptyMap(),
@@ -20,6 +24,7 @@ data class SketchDocument(
 
     init {
         require(formatVersion == 1)
+        require(AnnotationStyle.validDrawingScale(drawingScale))
         require(rooms.all { (id, room) -> id == room.id })
         require(notes.all { (id, note) -> id == note.id })
         require(decorations.all { (id, item) -> id == item.id })

@@ -312,6 +312,26 @@ class SketchView @JvmOverloads constructor(
         return changed
     }
 
+    fun updateNoteHeight(id: String, heightMm: Double?): Boolean {
+        val changed = editor.updateNoteHeight(id, heightMm)
+        if (changed) {
+            requestRender()
+            onStateChanged?.invoke()
+        }
+        return changed
+    }
+
+    fun drawingScale(): Double = editor.document.drawingScale
+    fun annotationStyle(): com.example.boschlaser.shared.model.AnnotationStyle = editor.document.annotationStyle
+    fun updateDrawingSettings(drawingScale: Double, annotationStyle: com.example.boschlaser.shared.model.AnnotationStyle): Boolean {
+        val changed = editor.execute(com.example.boschlaser.shared.command.UpdateDrawingSettingsCommand(drawingScale, annotationStyle))
+        if (changed) {
+            requestRender()
+            onStateChanged?.invoke()
+        }
+        return changed
+    }
+
     var onRoomRequested: ((com.example.boschlaser.shared.geometry.RoomEdit) -> Unit)? = null
     internal fun renderDocument() = editor.renderDocument
     internal fun editorState() = editor.state
@@ -620,7 +640,7 @@ class SketchView @JvmOverloads constructor(
         val canvas = Canvas(bitmap)
         if (!transparent) canvas.drawColor(Color.WHITE)
         val viewport = sketchExportViewport(editor.renderDocument, Vec2(widthPx.toDouble(), heightPx.toDouble()), planLighting)
-        drawScene(canvas, viewport, false, false)
+        drawScene(canvas, viewport, false, false, cullSmallText = false)
         return bitmap
     }
 
@@ -662,13 +682,14 @@ class SketchView @JvmOverloads constructor(
             modifier = Modifier.fillMaxSize().testTag("sketch-canvas").pointerInteropFilter { onTouchEvent(it) })
     }
 
-    private fun drawScene(canvas: Canvas, viewport: Viewport, grid: Boolean, selection: Boolean) {
+    private fun drawScene(canvas: Canvas, viewport: Viewport, grid: Boolean, selection: Boolean, cullSmallText: Boolean = true) {
         val density = Density(resources.displayMetrics.density, resources.configuration.fontScale)
         val state = editor.state
         val style = sceneDrawingStyle(density)
         val options = SketchSceneOptions(gridDisplayStepMm.toDouble(), grid, selection, true,
             dragging && !rotatingColumn, (COLUMN_ROTATION_HANDLE_OFFSET_DP * density.density).toDouble(),
-            showAutomaticDimensions = automaticDimensionsVisible, lighting = planLighting)
+            showAutomaticDimensions = automaticDimensionsVisible, lighting = planLighting, cullSmallText = cullSmallText,
+            showScaleBar = grid)
         sharedDrawing.draw(canvas, density) {
             drawSketchScene(editor.renderDocument, state, placementSettings(),
                 viewport, Vec2(width.toDouble(), height.toDouble()),
@@ -756,7 +777,8 @@ class SketchView @JvmOverloads constructor(
         androidSketchDrawingStyle(context, density, COLUMN_ROTATION_HANDLE_RADIUS_DP * density.density).copy(
             stairUpLabel = context.getString(R.string.stair_up), stairDownLabel = context.getString(R.string.stair_down),
             fixedReferenceLabel = context.getString(R.string.sketch_fixed_reference),
-            movingReferenceLabel = context.getString(R.string.sketch_moving_reference))
+            movingReferenceLabel = context.getString(R.string.sketch_moving_reference),
+            drawingScaleLabel = context.getString(R.string.sketch_scale_bar_scale))
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (!isEnabled) return false
@@ -941,15 +963,17 @@ class SketchView @JvmOverloads constructor(
     private fun findRoomLabel(x: Float, y: Float): String? {
         val density = Density(resources.displayMetrics.density, resources.configuration.fontScale)
         val viewport = Viewport(scale.toDouble(), Vec2(offsetX.toDouble(), offsetY.toDouble()))
-        return com.example.boschlaser.ui.sketchRoomLabelHit(editor.roomQuantities(), viewport, Vec2(x.toDouble(), y.toDouble()),
-            wallTextMeasurer, sceneDrawingStyle(density), density)
+        return com.example.boschlaser.ui.sketchRoomLabelHit(editor.roomQuantities(), editor.renderDocument, viewport,
+            Vec2(x.toDouble(), y.toDouble()), wallTextMeasurer, sceneDrawingStyle(density), density,
+            selectedId = editor.state.selectedRoomId)
     }
 
     private fun findNote(x: Float, y: Float): String? {
         val density = Density(resources.displayMetrics.density, resources.configuration.fontScale)
         val viewport = Viewport(scale.toDouble(), Vec2(offsetX.toDouble(), offsetY.toDouble()))
         return com.example.boschlaser.ui.sketchNoteHit(editor.renderDocument, viewport, Vec2(x.toDouble(), y.toDouble()),
-            wallTextMeasurer, sceneDrawingStyle(density), density)
+            wallTextMeasurer, sceneDrawingStyle(density), density,
+            selectedId = (editor.state.selection as? Selection.Note)?.id)
     }
 
     private fun hitsDimensionPreviewLabel(x: Float, y: Float): Boolean {
@@ -959,7 +983,7 @@ class SketchView @JvmOverloads constructor(
         val style = sceneDrawingStyle(density)
         val bounds = com.example.boschlaser.ui.sketchDimensionLabelBounds(editor.document, dimension,
             Viewport(scale.toDouble(), Vec2(offsetX.toDouble(), offsetY.toDouble())), wallTextMeasurer,
-            style.label, density, textGapPx = style.dimension.textGapPx) {
+            style.label, density, editable = true) {
             formatSketchMillimeters(it)
         } ?: return false
         return x.toDouble() in bounds.min.x..bounds.max.x && y.toDouble() in bounds.min.y..bounds.max.y
@@ -977,7 +1001,7 @@ class SketchView @JvmOverloads constructor(
         return dimensions.firstOrNull { dimension ->
             val editable = temporary || com.example.boschlaser.shared.geometry.WallDimensionGeometry.forMovingSelection(dimension, editor.state.selection) != null
             val bounds = com.example.boschlaser.ui.sketchDimensionLabelBounds(editor.document, dimension, viewport,
-                wallTextMeasurer, style.label, density, editable = editable, textGapPx = style.dimension.textGapPx) { formatSketchMillimeters(it) }
+                wallTextMeasurer, style.label, density, editable = editable) { formatSketchMillimeters(it) }
             bounds != null && x.toDouble() in bounds.min.x..bounds.max.x && y.toDouble() in bounds.min.y..bounds.max.y
         }?.id
     }

@@ -234,13 +234,19 @@ class SketchActivity : AppCompatActivity() {
                             getString(R.string.sketch_settings_cancel), getString(R.string.sketch_settings_automatic_dimensions),
                             getString(R.string.sketch_settings_grid_invalid, 10, 2000),
                             getString(R.string.sketch_settings_magnifier_invalid, 1, 8),
-                            getString(R.string.plan_shadow), getString(R.string.light_direction), getString(R.string.light_altitude), getString(R.string.cut_height), getString(R.string.element_height_invalid)),
+                            getString(R.string.plan_shadow), getString(R.string.light_direction), getString(R.string.light_altitude), getString(R.string.cut_height), getString(R.string.element_height_invalid),
+                            getString(R.string.sketch_settings_drawing_scale), getString(R.string.sketch_settings_annotation_heights),
+                            getString(R.string.sketch_settings_dimension_text_height), getString(R.string.sketch_settings_note_text_height),
+                            getString(R.string.sketch_settings_room_name_height), getString(R.string.sketch_settings_room_area_height),
+                            getString(R.string.sketch_settings_paper_height_invalid)),
                         onApply = ::applyDrawingSettings, onDismiss = { settingsVisible = false },
                         initialLighting = sketchView.planLighting, onLighting = { lighting ->
                             sketchView.planLighting = lighting
                             getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit().putBoolean("planShadow", lighting.enabled)
                                 .putFloat("lightDirection", lighting.azimuth.toFloat()).putFloat("lightAltitude", lighting.altitude.toFloat()).putFloat("cutHeight", lighting.cutHeight.toFloat()).apply()
-                        })
+                        },
+                        initialDrawingScale = sketchView.drawingScale(), initialAnnotationStyle = sketchView.annotationStyle(),
+                        onAnnotationSettings = { scale, style -> sketchView.updateDrawingSettings(scale, style) })
                 }
             }
         }
@@ -788,6 +794,8 @@ class SketchActivity : AppCompatActivity() {
         getString(R.string.sketch_note_properties), getString(R.string.sketch_note_text),
         getString(R.string.sketch_property_apply), getString(R.string.sketch_note_invalid),
         getString(R.string.sketch_note_add_leader), getString(R.string.sketch_note_remove_leader),
+        getString(R.string.sketch_note_height), getString(R.string.sketch_note_height_hint),
+        getString(R.string.sketch_note_height_invalid),
     )
 
     @Composable
@@ -798,7 +806,8 @@ class SketchActivity : AppCompatActivity() {
             NotePropertiesPanel(note, notePropertyLabels(),
                 onSave = { text -> sketchView.updateNote(id, text).also { if (it) revision++ } },
                 onSetLeader = { leader -> sketchView.setNoteLeader(id, leader); revision++ },
-                showTitle = false)
+                showTitle = false,
+                onSaveHeight = { height -> sketchView.updateNoteHeight(id, height).also { if (it) revision++ } })
         }
     }
 

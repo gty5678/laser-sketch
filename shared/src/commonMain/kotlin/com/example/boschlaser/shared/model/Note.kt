@@ -8,12 +8,15 @@ data class Note(
     val text: String,
     val anchor: Vec2,
     val leader: Vec2? = null,
+    /** Optional paper-space text height in millimetres; null uses AnnotationStyle.noteTextHeightMm. */
+    val heightMm: Double? = null,
 ) {
     init {
         require(id.isNotBlank())
         require(validText(text))
         require(anchor.x.isFinite() && anchor.y.isFinite())
         require(leader == null || leader.x.isFinite() && leader.y.isFinite())
+        require(heightMm == null || AnnotationStyle.validPaperSize(heightMm))
     }
 
     companion object {

@@ -1,5 +1,6 @@
 package com.example.boschlaser.shared.command
 
+import com.example.boschlaser.shared.model.AnnotationStyle
 import com.example.boschlaser.shared.model.Decoration
 import com.example.boschlaser.shared.model.Floor
 import com.example.boschlaser.shared.model.Note
@@ -56,7 +57,9 @@ class CommandManager(initial: SketchDocument = SketchDocument(), private val his
 }
 
 private data class EntityChange<T>(val before: T?, val after: T?)
+private data class DrawingSettingsChange(val drawingScale: Double, val annotationStyle: AnnotationStyle)
 private data class DocumentDelta(
+    val drawingSettings: Pair<DrawingSettingsChange, DrawingSettingsChange>?,
     val rooms: Map<String, EntityChange<RoomLabel>>,
     val roomOrder: Pair<List<String>, List<String>>?,
     val notes: Map<String, EntityChange<Note>>,
@@ -78,8 +81,12 @@ private data class DocumentDelta(
     val columnOrder: Pair<List<String>, List<String>>?,
     val dimensionOrder: Pair<List<String>, List<String>>?,
 ) {
-    fun apply(document: SketchDocument, forward: Boolean) = document.copy(
-        rooms = applyChanges(document.rooms, rooms, roomOrder, forward),
+    fun apply(document: SketchDocument, forward: Boolean): SketchDocument {
+        val settings = drawingSettings?.let { if (forward) it.second else it.first }
+        return document.copy(
+            drawingScale = settings?.drawingScale ?: document.drawingScale,
+            annotationStyle = settings?.annotationStyle ?: document.annotationStyle,
+            rooms = applyChanges(document.rooms, rooms, roomOrder, forward),
         notes = applyChanges(document.notes, notes, noteOrder, forward),
         decorations = applyChanges(document.decorations, decorations, decorationOrder, forward),
         stairs = applyChanges(document.stairs, stairs, stairOrder, forward),
@@ -89,9 +96,13 @@ private data class DocumentDelta(
         openings = applyChanges(document.openings, openings, openingOrder, forward),
         columns = applyChanges(document.columns, columns, columnOrder, forward),
         dimensions = applyChanges(document.dimensions, dimensions, dimensionOrder, forward),
-    )
+        )
+    }
     companion object {
         fun between(before: SketchDocument, after: SketchDocument) = DocumentDelta(
+            if (before.drawingScale == after.drawingScale && before.annotationStyle == after.annotationStyle) null
+            else DrawingSettingsChange(before.drawingScale, before.annotationStyle) to
+                DrawingSettingsChange(after.drawingScale, after.annotationStyle),
             changes(before.rooms, after.rooms), order(before.rooms, after.rooms),
             changes(before.notes, after.notes), order(before.notes, after.notes),
             changes(before.decorations, after.decorations), order(before.decorations, after.decorations),

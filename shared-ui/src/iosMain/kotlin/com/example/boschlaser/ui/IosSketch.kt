@@ -113,7 +113,8 @@ internal fun IosSketch(project: Project, platform: IosPlatform, services: IosApp
     val roomLabels = RoomPropertyLabels(label("room_properties"), label("room_name"), label("unit"),
         label("room_invalid"), label("room_unresolved"), label("apply"), label("delete"))
     val noteLabels = NotePropertyLabels(label("note_properties"), label("note_text"), label("apply"),
-        label("note_invalid"), label("note_add_leader"), label("note_remove_leader"))
+        label("note_invalid"), label("note_add_leader"), label("note_remove_leader"),
+        label("note_height"), label("note_height_hint"), label("note_height_invalid"))
     Box(Modifier.fillMaxSize().safeDrawingPadding()) {
         SketchScreen(showProperties = selectedRoom != null || ((properties || propertyPresent) && editor.state.tool == ToolType.SELECT &&
                 editor.state.selection != null && editor.state.selection !is Selection.Dimension),
@@ -153,10 +154,12 @@ internal fun IosSketch(project: Project, platform: IosPlatform, services: IosApp
                                     .firstOrNull { labelHit(it, screen) }?.id else null,
                                 roomLabelId = if ((down && editor.state.tool == ToolType.SELECT && editor.state.boxSelection == null) ||
                                     (up && editor.state.tool == ToolType.ROOM))
-                                    sketchRoomLabelHit(editor.roomQuantities(), viewport, screen, measurer, style, displayDensity) else null,
+                                    sketchRoomLabelHit(editor.roomQuantities(), editor.renderDocument, viewport, screen, measurer, style, displayDensity,
+                                        selectedId = editor.state.selectedRoomId) else null,
                                 dimensionPreviewLabelHit = (editor.state.preview as? SketchPreview.Dimension)?.dimension?.let { labelHit(it, screen) } == true,
                                 noteId = if (editor.state.tool == ToolType.SELECT && editor.state.boxSelection == null)
-                                    sketchNoteHit(editor.renderDocument, viewport, screen, measurer, style, displayDensity) else null)
+                                    sketchNoteHit(editor.renderDocument, viewport, screen, measurer, style, displayDensity,
+                                        selectedId = (editor.state.selection as? Selection.Note)?.id) else null)
                         }
                         val wallEdit = editor.state.wallEditSession != null
                         var committed = false
@@ -344,13 +347,18 @@ internal fun IosSketch(project: Project, platform: IosPlatform, services: IosApp
                 }
                 if (settings) DrawingSettingsDialog(decimal(grid), decimal(zoom), automatic,
                     DrawingSettingsLabels(label("settings"), label("grid_step"), label("grid_range"), label("magnifier"), label("zoom_range"),
-                        label("apply"), label("cancel"), label("automatic_dimensions"), label("invalid_value"), label("invalid_value"), label("plan_shadow"), label("light_direction"), label("light_altitude"), label("cut_height"), label("invalid_value")),
+                        label("apply"), label("cancel"), label("automatic_dimensions"), label("invalid_value"), label("invalid_value"), label("plan_shadow"), label("light_direction"), label("light_altitude"), label("cut_height"), label("invalid_value"),
+                        label("settings_drawing_scale"), label("settings_annotation_heights"),
+                        label("settings_dimension_text_height"), label("settings_note_text_height"),
+                        label("settings_room_name_height"), label("settings_room_area_height"),
+                        label("settings_paper_height_invalid")),
                     { g, z, a ->
                         grid = g.toDouble(); zoom = z.toDouble(); automatic = a
                         defaults.setDouble(grid, "gridStep"); defaults.setDouble(zoom, "magnifierZoom"); defaults.setBool(a, "autoDimensions"); settings = false
                     }, { settings = false }, initialLighting = lighting, onLighting = {
                         lighting = it; defaults.setBool(it.enabled, "planShadow"); defaults.setDouble(it.azimuth, "lightDirection"); defaults.setDouble(it.altitude, "lightAltitude"); defaults.setDouble(it.cutHeight, "cutHeight")
-                    })
+                    }, initialDrawingScale = editor.document.drawingScale, initialAnnotationStyle = editor.document.annotationStyle,
+                    onAnnotationSettings = { scale, style -> accept(UpdateDrawingSettingsCommand(scale, style)) })
                 creation?.let { kind ->
                     val initial = when (kind) {
                         "wall" -> listOf("wall_thickness" to editor.placement.wallThickness)

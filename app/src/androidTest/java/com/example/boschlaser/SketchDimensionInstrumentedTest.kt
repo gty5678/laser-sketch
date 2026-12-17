@@ -132,7 +132,7 @@ class SketchDimensionInstrumentedTest {
                 val scale = (canvas.worldToScreen(Vec2(1000.0, 0.0)).x - origin.x) / 1000.0
                 val bounds = com.example.boschlaser.ui.sketchDimensionLabelBounds(initial, preview!!.dimension,
                     com.example.boschlaser.shared.editor.Viewport(scale, origin), measurer, style.label, density,
-                    textGapPx = style.dimension.textGapPx) { formatSketchMillimeters(it) }!!
+                    editable = true) { formatSketchMillimeters(it) }!!
                 start = Offset(((bounds.min.x + bounds.max.x) * .5).toFloat(), ((bounds.min.y + bounds.max.y) * .5).toFloat())
             }
             val target = start + (screen(Vec2(0.0, -700.0)) - screen(Vec2(0.0, 800.0)))

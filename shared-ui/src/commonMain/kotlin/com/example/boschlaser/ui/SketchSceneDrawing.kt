@@ -48,6 +48,7 @@ data class SketchSceneStyle(
     val openRoomLabel: String = "",
     val duplicateRoomLabel: String = "",
     val note: NoteDrawingStyle = NoteDrawingStyle(),
+    val drawingScaleLabel: String = "",
 )
 
 data class SketchSceneOptions(
@@ -62,6 +63,8 @@ data class SketchSceneOptions(
     val showRoomLabels: Boolean = true,
     val lighting: com.example.boschlaser.shared.geometry.PlanLighting = com.example.boschlaser.shared.geometry.PlanLighting(),
     val showNotes: Boolean = true,
+    val cullSmallText: Boolean = true,
+    val showScaleBar: Boolean = true,
 )
 
 /** One rendering order for the screen, magnifier and export. All products are disposable. */
@@ -133,18 +136,19 @@ internal fun DrawScope.drawSketchScene(document: SketchDocument, state: EditorSt
         val rooms = roomPlan?.quantities(document.rooms.values) ?: RoomPlan.from(document.walls.values).quantities(document.rooms.values)
         rooms.forEach { quantity ->
             if (!options.showSelection && quantity.region == null) return@forEach
-            drawSketchRoom(quantity, viewport, options.showSelection && state.selectedRoomId == quantity.label.id,
-                measurer, style)
+            drawSketchRoom(quantity, document, viewport, options.showSelection && state.selectedRoomId == quantity.label.id,
+                measurer, style, options.cullSmallText)
         }
     }
     document.dimensions.values.forEach {
         val editable = state.tool == ToolType.SELECT && state.wallEditSession == null &&
             WallDimensionGeometry.forMovingSelection(it, selection) != null
         drawSketchDimension(document, it, viewport, style, highlighted(Selection.Dimension(it.id)), measurer,
-            style.formatDimensionValue ?: formatWallLength, editable)
+            style.formatDimensionValue ?: formatWallLength, editable, options.cullSmallText)
     }
     if (options.showNotes) document.notes.values.forEach { note ->
-        drawSketchNote(note, viewport, options.showSelection && selection == Selection.Note(note.id), measurer, style)
+        drawSketchNote(note, document, viewport, options.showSelection && selection == Selection.Note(note.id), measurer, style,
+            options.cullSmallText)
     }
     if (state.tool == ToolType.SELECT) {
         (selection as? Selection.Decoration)?.let { document.decorations[it.id] }?.let {
@@ -170,6 +174,7 @@ internal fun DrawScope.drawSketchScene(document: SketchDocument, state: EditorSt
         drawRect(color, topLeft, size, style = Stroke(1.5.dp.toPx(),
             pathEffect = if (window.crossing) PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx())) else null))
     }
+    if (options.showScaleBar) drawSketchScaleBar(document, viewport, style, measurer, formatWallLength)
     if (!options.showGrid) return
     state.wallEditRemovedParts.forEach { removed ->
         val start = viewport.worldToScreen(removed.start)
@@ -193,7 +198,7 @@ internal fun DrawScope.drawSketchScene(document: SketchDocument, state: EditorSt
     }
     if (options.showAutomaticDimensions && selection is Selection.Wall && state.tool == ToolType.SELECT) {
         WallDimensionGeometry.forSelectedWall(document, selection.id).forEach {
-            drawSketchDimension(document, it, viewport, style, true, measurer, style.formatDimensionValue ?: formatWallLength, editable = true)
+            drawSketchDimension(document, it, viewport, style, true, measurer, style.formatDimensionValue ?: formatWallLength, editable = true, cullSmallText = options.cullSmallText)
         }
     }
     val dimensionReferences = (selection as? Selection.Dimension)?.let { document.dimensions[it.id] }
@@ -223,7 +228,7 @@ internal fun DrawScope.drawSketchScene(document: SketchDocument, state: EditorSt
         }
         is SketchPreview.Board -> drawSketchBoard(preview.vertices, placement.boardFill, viewport, style.selectedControls.line, true, placement.boardShape)
         is SketchPreview.Dimension -> drawSketchDimension(document, preview.dimension, viewport, style, true, measurer,
-            style.formatDimensionValue ?: formatWallLength)
+            style.formatDimensionValue ?: formatWallLength, cullSmallText = options.cullSmallText)
         is SketchPreview.Measurement -> {
             val start = viewport.worldToScreen(preview.line.start)
             val end = viewport.worldToScreen(preview.line.end)
@@ -249,7 +254,7 @@ internal fun DrawScope.drawSketchScene(document: SketchDocument, state: EditorSt
                 options.rotationHandleOffsetPx, style.column)
             drawSketchControlPoint(preview.column.center, viewport, style.controls.point)
         }
-        is SketchPreview.Note -> drawSketchNotePreview(preview, viewport, style)
+        is SketchPreview.Note -> drawSketchNotePreview(preview, document, viewport, style)
         null -> Unit
     }
     if (state.tool == ToolType.DIMENSION || (state.tool == ToolType.MEASURE && state.preview == null)) {

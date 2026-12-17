@@ -31,6 +31,9 @@ data class NotePropertyLabels(
     val invalid: String,
     val addLeader: String,
     val removeLeader: String,
+    val height: String = "",
+    val heightHint: String = "",
+    val heightInvalid: String = "",
 )
 
 /** Selected note editor: text stays single-line and the leader arrow is toggled or dragged on canvas. */
@@ -41,13 +44,19 @@ fun NotePropertiesPanel(
     onSave: (String) -> Boolean,
     onSetLeader: (Vec2?) -> Unit,
     showTitle: Boolean = true,
+    onSaveHeight: ((Double?) -> Unit)? = null,
 ) {
     var text by remember(note.id, note.text) { mutableStateOf(note.text) }
     var failed by remember(note.id, note.text) { mutableStateOf(false) }
+    var heightText by remember(note.id, note.heightMm) { mutableStateOf(note.heightMm?.toString() ?: "") }
     val focus = LocalFocusManager.current
     val trimmed = text.trim()
     val valid = Note.validText(trimmed)
     val changed = trimmed != note.text
+    val parsedHeight = heightText.trim().takeIf { it.isNotEmpty() }?.toDoubleOrNull()
+    val heightValid = heightText.isBlank() || (parsedHeight != null && parsedHeight.isFinite() && parsedHeight > 0.0)
+    val heightChanged = onSaveHeight != null && heightValid && parsedHeight != note.heightMm
+    val heightError = onSaveHeight != null && !heightValid
     Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium, shadowElevation = 4.dp) {
         CompactPropertyPanel {
             Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(propertyPanelTightSpacing)) {
@@ -61,6 +70,18 @@ fun NotePropertiesPanel(
                     isError = failed,
                     supportingText = if (failed) ({ Text(labels.invalid) }) else null,
                 )
+                if (onSaveHeight != null) {
+                    OutlinedTextField(
+                        value = heightText,
+                        onValueChange = { heightText = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text(labels.height) },
+                        placeholder = { Text(labels.heightHint) },
+                        singleLine = true,
+                        isError = heightError,
+                        supportingText = if (heightError) ({ Text(labels.heightInvalid) }) else null,
+                    )
+                }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     if (note.leader == null) {
                         TextButton(onClick = { focus.clearFocus(); onSetLeader(NoteGeometry.defaultLeader(note)) }) {
@@ -71,8 +92,12 @@ fun NotePropertiesPanel(
                     }
                     androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
                     TextButton(
-                        enabled = valid && changed,
-                        onClick = { failed = !onSave(trimmed); if (!failed) focus.clearFocus() },
+                        enabled = valid && (changed || heightChanged),
+                        onClick = {
+                            if (changed) failed = !onSave(trimmed)
+                            if (!failed && heightChanged) onSaveHeight?.invoke(parsedHeight)
+                            if (!failed) focus.clearFocus()
+                        },
                     ) { Text(labels.apply) }
                 }
             }

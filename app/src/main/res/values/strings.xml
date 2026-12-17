@@ -450,4 +450,15 @@
     <string name="sketch_note_add_leader">Add leader arrow</string>
     <string name="sketch_note_remove_leader">Remove leader arrow</string>
     <string name="sketch_note_hint">Tap to add a note; drag to add a note with a leader arrow</string>
+    <string name="sketch_scale_bar_scale">Drawing scale</string>
+    <string name="sketch_settings_drawing_scale">Drawing scale</string>
+    <string name="sketch_settings_annotation_heights">Annotation heights (paper mm)</string>
+    <string name="sketch_settings_dimension_text_height">Dimension text height (mm)</string>
+    <string name="sketch_settings_note_text_height">Note text height (mm)</string>
+    <string name="sketch_settings_room_name_height">Room name height (mm)</string>
+    <string name="sketch_settings_room_area_height">Room area height (mm)</string>
+    <string name="sketch_settings_paper_height_invalid">Enter a height greater than 0</string>
+    <string name="sketch_note_height">Text height (paper mm)</string>
+    <string name="sketch_note_height_hint">Use default</string>
+    <string name="sketch_note_height_invalid">Enter a height greater than 0</string>
 </resources>

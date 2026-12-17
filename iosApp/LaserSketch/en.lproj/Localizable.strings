@@ -281,3 +281,14 @@
 "note_invalid" = "Enter 1–80 characters without control characters";
 "note_add_leader" = "Add leader arrow";
 "note_remove_leader" = "Remove leader arrow";
+"scale_bar_scale" = "Drawing scale";
+"settings_drawing_scale" = "Drawing scale";
+"settings_annotation_heights" = "Annotation heights (paper mm)";
+"settings_dimension_text_height" = "Dimension text height (mm)";
+"settings_note_text_height" = "Note text height (mm)";
+"settings_room_name_height" = "Room name height (mm)";
+"settings_room_area_height" = "Room area height (mm)";
+"settings_paper_height_invalid" = "Enter a height greater than 0";
+"note_height" = "Text height (paper mm)";
+"note_height_hint" = "Use default";
+"note_height_invalid" = "Enter a height greater than 0";

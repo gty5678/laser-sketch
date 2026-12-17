@@ -119,9 +119,11 @@ internal fun IosSketchProperties(editor: SketchEditor, accept: (SketchCommand) -
             is Selection.Note -> document.notes[selection.id]?.let { note ->
                 NotePropertiesPanel(note,
                     NotePropertyLabels(label("note_properties"), label("note_text"), label("apply"),
-                        label("note_invalid"), label("note_add_leader"), label("note_remove_leader")),
+                        label("note_invalid"), label("note_add_leader"), label("note_remove_leader"),
+                        label("note_height"), label("note_height_hint"), label("note_height_invalid")),
                     onSave = { text -> editor.updateNote(note.id, text).also { if (it) update() } },
-                    onSetLeader = { leader -> editor.setNoteLeader(note.id, leader); update() })
+                    onSetLeader = { leader -> editor.setNoteLeader(note.id, leader); update() },
+                    onSaveHeight = { height -> editor.updateNoteHeight(note.id, height).also { if (it) update() } })
             }
             else -> Unit
         }

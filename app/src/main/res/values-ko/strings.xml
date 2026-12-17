@@ -450,4 +450,15 @@
     <string name="sketch_note_add_leader">지시선 화살표 추가</string>
     <string name="sketch_note_remove_leader">지시선 화살표 제거</string>
     <string name="sketch_note_hint">탭하여 메모 추가, 드래그하여 지시선 화살표가 있는 메모 추가</string>
+    <string name="sketch_scale_bar_scale">도면 축척</string>
+    <string name="sketch_settings_drawing_scale">도면 축척</string>
+    <string name="sketch_settings_annotation_heights">주석 높이(도면 mm)</string>
+    <string name="sketch_settings_dimension_text_height">치수 문자 높이 (mm)</string>
+    <string name="sketch_settings_note_text_height">메모 문자 높이 (mm)</string>
+    <string name="sketch_settings_room_name_height">방 이름 높이 (mm)</string>
+    <string name="sketch_settings_room_area_height">방 면적 높이 (mm)</string>
+    <string name="sketch_settings_paper_height_invalid">0보다 큰 높이를 입력하세요</string>
+    <string name="sketch_note_height">문자 높이(도면 mm)</string>
+    <string name="sketch_note_height_hint">기본값 사용</string>
+    <string name="sketch_note_height_invalid">0보다 큰 높이를 입력하세요</string>
 </resources>

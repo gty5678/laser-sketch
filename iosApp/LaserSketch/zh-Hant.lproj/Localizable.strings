@@ -281,3 +281,14 @@
 "note_invalid" = "請輸入 1～80 個字元，且不含控制字元";
 "note_add_leader" = "新增引線箭頭";
 "note_remove_leader" = "移除引線箭頭";
+"scale_bar_scale" = "圖紙比例";
+"settings_drawing_scale" = "圖紙比例";
+"settings_annotation_heights" = "標註高度（紙面 mm）";
+"settings_dimension_text_height" = "尺寸文字高度 (mm)";
+"settings_note_text_height" = "一般文字高度 (mm)";
+"settings_room_name_height" = "房間名稱高度 (mm)";
+"settings_room_area_height" = "房間面積高度 (mm)";
+"settings_paper_height_invalid" = "請輸入大於 0 的高度";
+"note_height" = "文字高度（紙面 mm）";
+"note_height_hint" = "使用預設值";
+"note_height_invalid" = "請輸入大於 0 的高度";
