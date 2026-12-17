@@ -402,7 +402,12 @@ class AnnotationActivity : AppCompatActivity() {
                                     getString(R.string.photo_correction_lens), getString(R.string.photo_correction_reset),
                                     getString(R.string.photo_correction_original), getString(R.string.photo_correction_apply),
                                     getString(R.string.photo_correction_error), getString(R.string.photo_correction_horizontal),
-                                    getString(R.string.photo_correction_vertical), getString(R.string.photo_correction_rotation)),
+                                    getString(R.string.photo_correction_vertical), getString(R.string.photo_correction_rotation),
+                                    getString(R.string.photo_correction_quad), getString(R.string.photo_correction_manual),
+                                    getString(R.string.photo_correction_edit), getString(R.string.photo_correction_preview),
+                                    getString(R.string.photo_correction_width), getString(R.string.photo_correction_height),
+                                    getString(R.string.photo_correction_drag), getString(R.string.photo_correction_invalid),
+                                    getString(R.string.photo_correction_dimensions)),
                                 render = { settings, maximum -> withContext(Dispatchers.Default) {
                                     val result = correctBitmap(previewSource, settings, maximum)
                                     result.asImageBitmap()

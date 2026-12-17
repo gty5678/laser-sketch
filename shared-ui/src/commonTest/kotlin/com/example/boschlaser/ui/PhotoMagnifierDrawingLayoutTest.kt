@@ -7,6 +7,18 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 
 class PhotoMagnifierDrawingLayoutTest {
+    @Test fun cornerLensAvoidsEachHandleAndCentersTheActualCorner() {
+        val size = Vec2(400.0, 300.0)
+        for (x in listOf(0.0, 400.0)) for (y in listOf(0.0, 300.0)) {
+            val point = Vec2(x, y)
+            val lens = cornerMagnifierLayout(size, 1.0, point)!!
+            assertEquals(if (x == 0.0) 324.0 else 76.0, lens.center.x, 1e-9)
+            assertEquals(if (y == 0.0) 224.0 else 76.0, lens.center.y, 1e-9)
+            assertEquals(lens.center, lens.magnify(point))
+        }
+        assertNull(cornerMagnifierLayout(Vec2(200.0, 24.0), 1.0, Vec2(0.0, 0.0)))
+    }
+
     @Test fun lensFitsTheCanvasAndKeepsTheOriginalDensityScaledMargin() {
         val large = photoMagnifierLayout(Vec2(600.0, 500.0), 2.0, Vec2(50.0, 150.0))!!
         assertEquals(128.0, large.radius, 1e-9)

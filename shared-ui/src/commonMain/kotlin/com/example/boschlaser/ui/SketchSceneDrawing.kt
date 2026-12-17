@@ -65,7 +65,15 @@ data class SketchSceneOptions(
     val showNotes: Boolean = true,
     val cullSmallText: Boolean = true,
     val showScaleBar: Boolean = true,
-)
+    val scaleBarBounds: ScaleBarBounds? = null,
+    val showDimensions: Boolean = true,
+    val showStairArrows: Boolean = true,
+) {
+    fun withAnnotationVisibility(visible: Boolean): SketchSceneOptions = if (visible) this else copy(
+        showDimensions = false, showAutomaticDimensions = false, showRoomLabels = false,
+        showNotes = false, showStairDirectionLabels = false, showStairArrows = false,
+    )
+}
 
 /** One rendering order for the screen, magnifier and export. All products are disposable. */
 fun DrawScope.drawSketchScene(document: SketchDocument, state: EditorState, placement: PlacementSettings,
@@ -102,7 +110,7 @@ internal fun DrawScope.drawSketchScene(document: SketchDocument, state: EditorSt
     }
     document.stairs.values.forEach { stair -> drawSketchStair(stair, viewport,
         if (highlighted(Selection.Stair(stair.id))) style.selectedControls.line else style.wall.outline,
-        if (highlighted(Selection.Stair(stair.id))) style.selectedControls.widthPx else style.wall.outlineWidthPx, measurer, style.label, if (!options.showStairDirectionLabels) "" else if (stair.direction == com.example.boschlaser.shared.model.StairDirection.UP) style.stairUpLabel else style.stairDownLabel, options.lighting.cutHeight) }
+        if (highlighted(Selection.Stair(stair.id))) style.selectedControls.widthPx else style.wall.outlineWidthPx, measurer, style.label, if (!options.showStairDirectionLabels) "" else if (stair.direction == com.example.boschlaser.shared.model.StairDirection.UP) style.stairUpLabel else style.stairDownLabel, options.lighting.cutHeight, options.showStairArrows) }
     drawSketchWallNetwork(document, viewport, style.wall, geometryCache)
     if (box != null) document.walls.values.forEach { wall ->
         if (highlighted(Selection.Wall(wall.id))) {
@@ -140,7 +148,7 @@ internal fun DrawScope.drawSketchScene(document: SketchDocument, state: EditorSt
                 measurer, style, options.cullSmallText)
         }
     }
-    document.dimensions.values.forEach {
+    if (options.showDimensions) document.dimensions.values.forEach {
         val editable = state.tool == ToolType.SELECT && state.wallEditSession == null &&
             WallDimensionGeometry.forMovingSelection(it, selection) != null
         drawSketchDimension(document, it, viewport, style, highlighted(Selection.Dimension(it.id)), measurer,
@@ -174,7 +182,7 @@ internal fun DrawScope.drawSketchScene(document: SketchDocument, state: EditorSt
         drawRect(color, topLeft, size, style = Stroke(1.5.dp.toPx(),
             pathEffect = if (window.crossing) PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx())) else null))
     }
-    if (options.showScaleBar) drawSketchScaleBar(document, viewport, style, measurer, formatWallLength)
+    if (options.showScaleBar) drawSketchScaleBar(document, viewport, style, measurer, formatWallLength, options.scaleBarBounds)
     if (!options.showGrid) return
     state.wallEditRemovedParts.forEach { removed ->
         val start = viewport.worldToScreen(removed.start)
@@ -201,7 +209,7 @@ internal fun DrawScope.drawSketchScene(document: SketchDocument, state: EditorSt
             drawSketchDimension(document, it, viewport, style, true, measurer, style.formatDimensionValue ?: formatWallLength, editable = true, cullSmallText = options.cullSmallText)
         }
     }
-    val dimensionReferences = (selection as? Selection.Dimension)?.let { document.dimensions[it.id] }
+    val dimensionReferences = (selection as? Selection.Dimension)?.takeIf { options.showDimensions }?.let { document.dimensions[it.id] }
         ?.let { listOf(it.first, it.second) }
         ?: (state.preview as? SketchPreview.Dimension)?.dimension?.let { listOf(it.first, it.second) }
         ?: listOfNotNull(state.dimensionFirst)

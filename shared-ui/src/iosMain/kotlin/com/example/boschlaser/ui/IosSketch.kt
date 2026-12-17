@@ -26,14 +26,16 @@ import platform.UIKit.*
 @Composable
 internal fun IosSketch(project: Project, platform: IosPlatform, services: IosAppServices,
     save: (SketchDocument, Boolean) -> Unit) {
+    val defaults = services.preferences
     val editor = remember {
-        SketchEditor(project.sketch, roomDefaultName = { label("room_default_name").replace("%1\$d", it.toString()) })
+        SketchEditor(project.sketch, roomDefaultName = { label("room_default_name").replace("%1\$d", it.toString()) }).apply {
+            annotationsVisible = defaults.objectForKey("showAnnotations") == null || defaults.boolForKey("showAnnotations")
+        }
     }
     var revision by remember { mutableIntStateOf(0) }
     val displayDensity = LocalDensity.current
     val density = displayDensity.density.toDouble()
     val focus = LocalFocusManager.current
-    val defaults = services.preferences
     var viewport by remember { mutableStateOf(Viewport(.2 * density, Vec2(30.0, 180.0) * density)) }
     var grid by remember { mutableDoubleStateOf(defaults.doubleForKey("gridStep").takeIf { it in 10.0..2000.0 } ?: 100.0) }
     var zoom by remember { mutableDoubleStateOf(defaults.doubleForKey("magnifierZoom").takeIf { it in 1.0..8.0 } ?: 2.6) }
@@ -121,11 +123,12 @@ internal fun IosSketch(project: Project, platform: IosPlatform, services: IosApp
             topInset = 0.dp, bottomInset = 0.dp,
             style = SketchScreenStyle(colors.surface, 2.dp, if (editor.state.tool == ToolType.DIMENSION) 0.dp else 48.dp,
                 148.dp, 12.dp, 48.dp, 12.dp, 56.dp, 6.dp, 12.dp, 6.dp),
-            canvas = {
+            canvas = { bounds ->
                 SketchCanvas(snapshot = {
                     revision // Observe editor invalidation in the draw phase, including strongly skipped compositions.
                     SketchCanvasSnapshot(editor.renderDocument, editor.state, editor.placement, viewport, style,
-                        SketchSceneOptions(grid, rotationHandleOffsetPx = 30.0 * density, showAutomaticDimensions = automatic, lighting = lighting), colors.surface,
+                        SketchSceneOptions(grid, rotationHandleOffsetPx = 30.0 * density, showAutomaticDimensions = automatic, lighting = lighting,
+                            scaleBarBounds = bounds).withAnnotationVisibility(editor.annotationsVisible), colors.surface,
                         MagnifierDrawingStyle(colors.surface, colors.onSurface.copy(alpha = .2f), colors.outline),
                         editor.state.magnifierTarget?.let { SketchMagnifier(it, zoom, 196.0 * density) })
                 }, formatWallLength = ::millimeters, modifier = Modifier.fillMaxSize().pointerInput(editor, snap) {
@@ -149,15 +152,15 @@ internal fun IosSketch(project: Project, platform: IosPlatform, services: IosApp
                                 14 * density / viewport.scale, 16 * density / viewport.scale, 12 * density / viewport.scale,
                                 12 * density / viewport.scale, gridStep = if (snap) gridStepForScale(grid, viewport.scale.toFloat()) else null,
                                 rotationHandleColumnId = rotation, dragThreshold = viewConfiguration.touchSlop.toDouble(), viewportScale = viewport.scale,
-                                dimensionLabelId = editor.document.dimensions.values.lastOrNull { labelHit(it, screen) }?.id,
-                                faceDimensionLabelId = if (automatic && selectedWall != null) WallDimensionGeometry.forSelectedWall(editor.document, selectedWall)
+                                dimensionLabelId = if (!editor.annotationsVisible) null else editor.document.dimensions.values.lastOrNull { labelHit(it, screen) }?.id,
+                                faceDimensionLabelId = if (editor.annotationsVisible && automatic && selectedWall != null) WallDimensionGeometry.forSelectedWall(editor.document, selectedWall)
                                     .firstOrNull { labelHit(it, screen) }?.id else null,
-                                roomLabelId = if ((down && editor.state.tool == ToolType.SELECT && editor.state.boxSelection == null) ||
-                                    (up && editor.state.tool == ToolType.ROOM))
+                                roomLabelId = if (editor.annotationsVisible && ((down && editor.state.tool == ToolType.SELECT && editor.state.boxSelection == null) ||
+                                    (up && editor.state.tool == ToolType.ROOM)))
                                     sketchRoomLabelHit(editor.roomQuantities(), editor.renderDocument, viewport, screen, measurer, style, displayDensity,
                                         selectedId = editor.state.selectedRoomId) else null,
                                 dimensionPreviewLabelHit = (editor.state.preview as? SketchPreview.Dimension)?.dimension?.let { labelHit(it, screen) } == true,
-                                noteId = if (editor.state.tool == ToolType.SELECT && editor.state.boxSelection == null)
+                                noteId = if (editor.annotationsVisible && editor.state.tool == ToolType.SELECT && editor.state.boxSelection == null)
                                     sketchNoteHit(editor.renderDocument, viewport, screen, measurer, style, displayDensity,
                                         selectedId = (editor.state.selection as? Selection.Note)?.id) else null)
                         }
@@ -172,7 +175,7 @@ internal fun IosSketch(project: Project, platform: IosPlatform, services: IosApp
                                     val centroid = event.calculateCentroid(useCurrent = false)
                                     val anchor = Vec2(centroid.x.toDouble(), centroid.y.toDouble())
                                     val pan = event.calculatePan()
-                                    val scale = (viewport.scale * event.calculateZoom()).coerceIn(.01 * density, 2.0 * density)
+                                    val scale = SketchZoom.ios(viewport.scale * event.calculateZoom(), density)
                                     viewport = Viewport(scale, anchor + Vec2(pan.x.toDouble(), pan.y.toDouble()) - viewport.screenToWorld(anchor) * scale)
                                     update()
                                 } else if (!navigating) {
@@ -351,11 +354,14 @@ internal fun IosSketch(project: Project, platform: IosPlatform, services: IosApp
                         label("settings_drawing_scale"), label("settings_annotation_heights"),
                         label("settings_dimension_text_height"), label("settings_note_text_height"),
                         label("settings_room_name_height"), label("settings_room_area_height"),
-                        label("settings_paper_height_invalid")),
-                    { g, z, a ->
+                        label("settings_paper_height_invalid"), label("show_annotations")),
+                    { g, z, a, visible ->
+                        editor.annotationsVisible = visible
+                        defaults.setBool(visible, "showAnnotations")
+                        update()
                         grid = g.toDouble(); zoom = z.toDouble(); automatic = a
                         defaults.setDouble(grid, "gridStep"); defaults.setDouble(zoom, "magnifierZoom"); defaults.setBool(a, "autoDimensions"); settings = false
-                    }, { settings = false }, initialLighting = lighting, onLighting = {
+                    }, { settings = false }, initialShowAnnotations = editor.annotationsVisible, initialLighting = lighting, onLighting = {
                         lighting = it; defaults.setBool(it.enabled, "planShadow"); defaults.setDouble(it.azimuth, "lightDirection"); defaults.setDouble(it.altitude, "lightAltitude"); defaults.setDouble(it.cutHeight, "cutHeight")
                     }, initialDrawingScale = editor.document.drawingScale, initialAnnotationStyle = editor.document.annotationStyle,
                     onAnnotationSettings = { scale, style -> accept(UpdateDrawingSettingsCommand(scale, style)) })

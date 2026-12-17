@@ -13,7 +13,13 @@ import kotlin.math.round
 /** Scale thresholds retain the original Android Float screen-scale policy. */
 fun gridStepForScale(baseStepMm: Double, scale: Float): Double {
     require(baseStepMm.isFinite() && baseStepMm > 0.0 && scale.isFinite() && scale > 0f)
-    return baseStepMm * when { scale < .05f -> 10.0; scale < .12f -> 5.0; else -> 1.0 }
+    return baseStepMm * when {
+        scale < .004f -> 100.0
+        scale < .01f -> 50.0
+        scale < .05f -> 10.0
+        scale < .12f -> 5.0
+        else -> 1.0
+    }
 }
 
 data class GridDrawingLine(val start: Vec2, val end: Vec2, val major: Boolean)

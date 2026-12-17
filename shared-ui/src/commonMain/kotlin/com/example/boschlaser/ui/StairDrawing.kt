@@ -13,7 +13,8 @@ import com.example.boschlaser.shared.geometry.*
 import com.example.boschlaser.shared.model.*
 
 internal fun DrawScope.drawSketchStair(stair: Stair, viewport: Viewport, color: Color, widthPx: Float,
-    measurer: TextMeasurer, textStyle: TextStyle, directionLabel: String, cutHeight: Double = StairGeometry.CUT_HEIGHT) {
+    measurer: TextMeasurer, textStyle: TextStyle, directionLabel: String, cutHeight: Double = StairGeometry.CUT_HEIGHT,
+    showArrow: Boolean = true) {
     fun screen(p: Vec2): Offset = viewport.worldToScreen(p).let { Offset(it.x.toFloat(),it.y.toFloat()) }
     val footprint = StairGeometry.footprint(stair)
     if (footprint.size >= 3) {
@@ -30,6 +31,7 @@ internal fun DrawScope.drawSketchStair(stair: Stair, viewport: Viewport, color: 
         drawLine(color, screen(line.start), screen(line.end), widthPx,
             pathEffect = if (line.dashed) PathEffect.dashPathEffect(floatArrayOf(7f,5f)) else null)
     }
+    if (!showArrow) return
     val arrow = StairGeometry.arrow(stair)
     StairGeometry.arrowShaft(stair, cutHeight).forEach { drawLine(color, screen(it.start), screen(it.end), widthPx) }
     val tip = arrow.last()

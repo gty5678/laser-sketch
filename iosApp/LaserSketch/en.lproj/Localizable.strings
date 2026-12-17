@@ -69,6 +69,7 @@
 "grid_range" = "10–2000 mm";
 "magnifier" = "Magnifier zoom";
 "zoom_range" = "1–8×";
+"show_annotations" = "Show annotations";
 "automatic_dimensions" = "Automatic dimensions";
 "trim" = "Join";
 "extend" = "Extend";
@@ -184,6 +185,15 @@
 "photo_correction_horizontal" = "Horizontal perspective";
 "photo_correction_vertical" = "Vertical perspective";
 "photo_correction_rotation" = "Rotation";
+"photo_correction_quad" = "Four points";
+"photo_correction_manual" = "Sliders";
+"photo_correction_edit" = "Edit points";
+"photo_correction_preview" = "Preview";
+"photo_correction_width" = "Actual width";
+"photo_correction_height" = "Actual height";
+"photo_correction_drag" = "Drag the four corners onto a rectangle. Use the same unit for both dimensions or leave both blank to estimate.";
+"photo_correction_invalid" = "Adjust the corners to keep the entire photo in view.";
+"photo_correction_dimensions" = "Enter two positive dimensions or clear both.";
 "custom_color" = "Custom";
 "color_hex" = "Color code (6 hexadecimal digits)";
 "apply_color" = "Apply color";

@@ -18,21 +18,21 @@ class SelectTool : SketchTool {
         val previousRoom = editor.state.selectedRoomId
         val doc = editor.document
         val rotation = context.rotationHandleColumnId?.takeIf { doc.columns[it] is RectColumn }
-        val dimension = context.dimensionLabelId?.let { doc.dimensions[it] }
+        val dimension = if (!editor.annotationsVisible) null else context.dimensionLabelId?.let { doc.dimensions[it] }
             ?: WallDimensionGeometry.hit(doc, point, context.wallTolerance)
         val driveDimension = dimension?.takeIf { it.id == context.dimensionLabelId }
             ?.let { WallDimensionGeometry.forMovingSelection(it, editor.state.selection) }
-        val faceDimension = (editor.state.selection as? Selection.Wall)?.let { selected ->
+        val faceDimension = if (!editor.annotationsVisible) null else (editor.state.selection as? Selection.Wall)?.let { selected ->
             WallDimensionGeometry.forSelectedWall(doc, selected.id).firstOrNull {
                 it.id == context.faceDimensionLabelId
             }
         }
         val hit = editor.hitTestEngine.hitTest(doc, point, HitTestContext(context.endpointTolerance,
             context.openingTolerance, context.columnTolerance, context.wallTolerance,
-            (editor.state.selection as? Selection.Wall)?.id), editor.roomPlan()).firstOrNull()
+            (editor.state.selection as? Selection.Wall)?.id), editor.roomPlan()).firstOrNull { editor.annotationsVisible || it !is HitResult.Note }
         val selectedNote = (previousSelection as? Selection.Note)?.let { doc.notes[it.id] }
         val noteLeader = selectedNote?.leader?.takeIf { Geometry.distance(it, point) <= context.endpointTolerance }
-        val noteId = (context.noteId ?: (hit as? HitResult.Note)?.noteId)?.takeIf { it in doc.notes }
+        val noteId = (context.noteId ?: (hit as? HitResult.Note)?.noteId)?.takeIf { editor.annotationsVisible && it in doc.notes }
         val decoration = (previousSelection as? Selection.Decoration)?.let { doc.decorations[it.id] }
         val decorationRotation = decoration?.let {
             val handle = DecorationGeometry.rotationHandle(it, context.viewportScale)
@@ -49,7 +49,7 @@ class SelectTool : SketchTool {
         val edge = board?.edgeMidpoints?.indices?.minByOrNull { Geometry.distance(board.edgeMidpoints[it],point) }
             ?.takeIf { Geometry.distance(board.edgeMidpoints[it],point) <= context.endpointTolerance && board.insertedVertex(it) != null }
         val roomId = context.roomLabelId?.takeIf {
-            it in doc.rooms && rotation == null && context.dimensionLabelId == null && faceDimension == null &&
+            editor.annotationsVisible && it in doc.rooms && rotation == null && context.dimensionLabelId == null && faceDimension == null &&
                 !decorationRotation && stairEndpoint == null && boardControl == null && edge == null
         }
         if (roomId != null) {

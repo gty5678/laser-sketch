@@ -207,6 +207,7 @@
     <string name="sketch_wall_length_invalid">请输入有效长度</string>
     <string name="sketch_wall_thickness_invalid">墙厚请输入50～1000毫米</string>
     <string name="sketch_settings_title">绘图设置</string>
+    <string name="sketch_settings_show_annotations">显示标注</string>
     <string name="sketch_settings_automatic_dimensions">显示自动净距尺寸</string>
     <string name="sketch_settings_grid">背景网格间距（毫米）</string>
     <string name="sketch_settings_grid_hint">例如 100</string>
@@ -343,6 +344,15 @@
     <string name="photo_correction_vertical">垂直透视</string>
     <string name="sketch_recent_measurements">最近三次蓝牙测距（mm）</string>
     <string name="photo_correction_rotation">左右旋转</string>
+    <string name="photo_correction_quad">四点矫正</string>
+    <string name="photo_correction_manual">滑杆调节</string>
+    <string name="photo_correction_edit">调整四点</string>
+    <string name="photo_correction_preview">预览</string>
+    <string name="photo_correction_width">实际宽度</string>
+    <string name="photo_correction_height">实际高度</string>
+    <string name="photo_correction_drag">拖动四点对齐同一平面上的矩形四角。宽高使用相同单位，都留空时估算比例。</string>
+    <string name="photo_correction_invalid">请调整四角位置，确保能保留完整照片。</string>
+    <string name="photo_correction_dimensions">请填写两个正数，或同时清空宽高。</string>
     <string name="annotation_dimension_properties">尺寸</string>
     <string name="annotation_custom_color">自定义</string>
     <string name="annotation_color_hex">颜色代码（6 位十六进制）</string>

@@ -37,9 +37,12 @@ fun scaleBarModelLengthMm(pixelsPerModelMm: Double, targetPx: Double): Double {
 fun formatDrawingScale(drawingScale: Double): String =
     "1:" + if (drawingScale == floor(drawingScale)) drawingScale.toLong().toString() else drawingScale.toString()
 
+internal fun scaleBarTop(toolbarBottom: Float, controlsTop: Float, height: Float, margin: Float): Float? =
+    (controlsTop - margin - height).takeIf { it >= toolbarBottom }
+
 /** Fixed screen-space corner scale bar; paper-styled annotations use model lengths instead. */
 internal fun DrawScope.drawSketchScaleBar(document: SketchDocument, viewport: Viewport,
-    style: SketchSceneStyle, measurer: TextMeasurer, formatLength: (Double) -> String) {
+    style: SketchSceneStyle, measurer: TextMeasurer, formatLength: (Double) -> String, bounds: ScaleBarBounds?) {
     if (!viewport.scale.isFinite() || viewport.scale <= 0.0) return
     val margin = 12.dp.toPx()
     val padding = 8.dp.toPx()
@@ -60,7 +63,8 @@ internal fun DrawScope.drawSketchScaleBar(document: SketchDocument, viewport: Vi
     val boxWidth = contentWidth + padding * 2
     val boxHeight = contentHeight + padding * 2
     val left = margin
-    val top = (size.height - margin - boxHeight).coerceAtLeast(0f)
+    val top = scaleBarTop(bounds?.toolbarBottom?.intValue?.toFloat() ?: 0f,
+        bounds?.controlsTop?.intValue?.toFloat() ?: size.height, boxHeight, margin) ?: return
     val corner = CornerRadius(4.dp.toPx(), 4.dp.toPx())
     drawRoundRect(style.note.background.copy(alpha = 0.9f), Offset(left, top), Size(boxWidth, boxHeight), corner)
     drawRoundRect(style.note.border, Offset(left, top), Size(boxWidth, boxHeight), corner,

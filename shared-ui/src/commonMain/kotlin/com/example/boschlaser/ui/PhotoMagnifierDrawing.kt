@@ -36,6 +36,14 @@ fun photoMagnifierLayout(sizePx: Vec2, density: Double, focus: Vec2): PhotoMagni
     return PhotoMagnifierLayout(Vec2(sizePx.x - margin - radius, margin + radius), radius, focus)
 }
 
+internal fun cornerMagnifierLayout(sizePx: Vec2, density: Double, focus: Vec2): PhotoMagnifierLayout? {
+    val lens = photoMagnifierLayout(sizePx, density, focus) ?: return null
+    // Choose the farthest corner so the finger and the lens stay apart.
+    val x = if (focus.x > sizePx.x / 2) sizePx.x - lens.center.x else lens.center.x
+    val y = if (focus.y < sizePx.y / 2) sizePx.y - lens.center.y else lens.center.y
+    return lens.copy(center = Vec2(x, y))
+}
+
 /** Photo bytes stay in the platform callback; clipping and magnification belong to shared UI. */
 fun DrawScope.drawPhotoMagnifier(
     layout: PhotoMagnifierLayout,

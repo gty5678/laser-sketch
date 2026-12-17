@@ -6,6 +6,20 @@ import com.example.boschlaser.shared.model.*
 import kotlin.test.*
 
 class SketchExportLayoutTest {
+    @Test fun hidingAnnotationsPreservesScaleBarAndAutomaticDimensionPreference() {
+        val options = SketchSceneOptions(100.0, rotationHandleOffsetPx = 0.0)
+        val hidden = options.withAnnotationVisibility(false)
+        assertFalse(hidden.showDimensions)
+        assertFalse(hidden.showAutomaticDimensions)
+        assertFalse(hidden.showNotes)
+        assertFalse(hidden.showRoomLabels)
+        assertFalse(hidden.showStairDirectionLabels)
+        assertFalse(hidden.showStairArrows)
+        assertTrue(hidden.showScaleBar)
+        assertTrue(options.withAnnotationVisibility(true).showDimensions)
+        assertFalse(options.copy(showAutomaticDimensions = false).withAnnotationVisibility(true).showAutomaticDimensions)
+    }
+
     @Test fun distantRoomIsFramedForExportButDoesNotShrinkTheThumbnail() {
         val room = RoomLabel("room", "Room", Vec2(50000.0, 0.0))
         val document = SketchDocument(rooms = mapOf(room.id to room))

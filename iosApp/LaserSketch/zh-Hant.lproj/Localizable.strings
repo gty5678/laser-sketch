@@ -69,6 +69,7 @@
 "grid_range" = "10～2000 mm";
 "magnifier" = "放大鏡倍率";
 "zoom_range" = "1～8 倍";
+"show_annotations" = "顯示標註";
 "automatic_dimensions" = "顯示自動淨距";
 "trim" = "連線";
 "extend" = "延伸";
@@ -184,6 +185,15 @@
 "photo_correction_horizontal" = "水平透視";
 "photo_correction_vertical" = "垂直透視";
 "photo_correction_rotation" = "左右旋轉";
+"photo_correction_quad" = "四點矯正";
+"photo_correction_manual" = "滑桿調整";
+"photo_correction_edit" = "調整四點";
+"photo_correction_preview" = "預覽";
+"photo_correction_width" = "實際寬度";
+"photo_correction_height" = "實際高度";
+"photo_correction_drag" = "拖動四點對齊同一平面上的矩形四角。寬高使用相同單位，都留空時估算比例。";
+"photo_correction_invalid" = "請調整四角位置，確保能保留完整照片。";
+"photo_correction_dimensions" = "請填寫兩個正數，或同時清空寬高。";
 "custom_color" = "自定義";
 "color_hex" = "顏色程式碼（6 位十六進位制）";
 "apply_color" = "應用顏色";

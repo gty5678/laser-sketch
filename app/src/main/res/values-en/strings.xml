@@ -207,6 +207,7 @@
     <string name="sketch_wall_length_invalid">Enter a valid length</string>
     <string name="sketch_wall_thickness_invalid">Enter thickness from 50 to 1000 mm</string>
     <string name="sketch_settings_title">Drawing settings</string>
+    <string name="sketch_settings_show_annotations">Show annotations</string>
     <string name="sketch_settings_automatic_dimensions">Show automatic clear dimensions</string>
     <string name="sketch_settings_grid">Grid spacing (mm)</string>
     <string name="sketch_settings_grid_hint">For example, 100</string>
@@ -343,6 +344,15 @@
     <string name="photo_correction_vertical">Vertical perspective</string>
     <string name="sketch_recent_measurements">Last three laser measurements (mm)</string>
     <string name="photo_correction_rotation">Rotation</string>
+    <string name="photo_correction_quad">Four points</string>
+    <string name="photo_correction_manual">Sliders</string>
+    <string name="photo_correction_edit">Edit points</string>
+    <string name="photo_correction_preview">Preview</string>
+    <string name="photo_correction_width">Actual width</string>
+    <string name="photo_correction_height">Actual height</string>
+    <string name="photo_correction_drag">Drag the four corners onto a rectangle. Use the same unit for both dimensions or leave both blank to estimate.</string>
+    <string name="photo_correction_invalid">Adjust the corners to keep the entire photo in view.</string>
+    <string name="photo_correction_dimensions">Enter two positive dimensions or clear both.</string>
     <string name="annotation_dimension_properties">Dimension</string>
     <string name="annotation_custom_color">Custom</string>
     <string name="annotation_color_hex">Color code (6 hexadecimal digits)</string>

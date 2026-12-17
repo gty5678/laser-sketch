@@ -4,10 +4,12 @@ import com.example.boschlaser.shared.geometry.Vec2
 import kotlin.math.*
 
 /** Centered projective controls; no crop rectangle is selected. */
-data class PhotoCorrection(val horizontal: Double = 0.0, val vertical: Double = 0.0, val lens: Double = 0.0, val rotation: Double = 0.0) {
-    fun valid(): Boolean = listOf(horizontal, vertical, lens).all { it.isFinite() && it in -0.3..0.3 } && rotation.isFinite() && rotation in -45.0..45.0
+data class PhotoCorrection(val horizontal: Double = 0.0, val vertical: Double = 0.0, val lens: Double = 0.0, val rotation: Double = 0.0, val quad: FourPointCorrection? = null) {
+    fun valid(): Boolean = listOf(horizontal, vertical, lens).all { it.isFinite() && it in -0.3..0.3 } && rotation.isFinite() && rotation in -45.0..45.0 &&
+        (quad == null || (horizontal == 0.0 && vertical == 0.0 && lens == 0.0 && rotation == 0.0 && quad.valid()))
 
     fun forward(point: Vec2, aspect: Double = 1.0): Vec2 {
+        quad?.let { return QuadMapping(it, aspect).forward(point.x, point.y) }
         val x = point.x * 2 - 1; val y = point.y * 2 - 1
         val radial = 1 + lens * 0.4 * (x * x + y * y)
         val dx = x * radial; val dy = y * radial
@@ -21,6 +23,7 @@ data class PhotoCorrection(val horizontal: Double = 0.0, val vertical: Double = 
 /** A conservative enclosing rectangle includes curved lens edges, even with both perspective controls. */
 class PhotoCorrectionMapping(private val correction: PhotoCorrection, private val aspect: Double = 1.0) {
     init { require(correction.valid() && aspect.isFinite() && aspect > 0) }
+    private val quad = correction.quad?.let { QuadMapping(it, aspect) }
     private val cosine = cos(correction.rotation * PI / 180)
     private val sine = sin(correction.rotation * PI / 180)
     private val k = correction.lens * 0.4
@@ -37,6 +40,7 @@ class PhotoCorrectionMapping(private val correction: PhotoCorrection, private va
     }
     private val extent = max(1.0, 1 + correction.lens * 0.8)
     private val bounds = listOf(-extent to -extent, extent to -extent, extent to extent, -extent to extent).map { (x, y) ->
+        if (quad != null) return@map quad.forward((x + 1) / 2, (y + 1) / 2)
         val z = 1 + correction.horizontal * x + correction.vertical * y
         val px = x / z; val py = y / z
         Vec2(px * cosine - py * sine / aspect, px * sine * aspect + py * cosine)
@@ -54,6 +58,7 @@ class PhotoCorrectionMapping(private val correction: PhotoCorrection, private va
 
     internal fun sourceInto(u: Double, v: Double, output: DoubleArray) {
         val rotatedX = left + u * width; val rotatedY = top + v * height
+        if (quad != null) return quad.sourceInto(rotatedX, rotatedY, output)
         val x = rotatedX * cosine + rotatedY * sine / aspect
         val y = -rotatedX * sine * aspect + rotatedY * cosine
         val z = 1 - correction.horizontal * x - correction.vertical * y

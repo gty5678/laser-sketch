@@ -65,10 +65,17 @@ object WallNetworkGeometry {
         )
     }
 
-    fun jointPolygons(walls: Collection<Wall>, minimumHalfWidth: Double = 0.0): List<List<Vec2>> {
+    data class JointSector(val first: Wall, val second: Wall, val polygon: List<Vec2>)
+    data class Joint(val walls: List<Wall>, val sectors: List<JointSector>, val branch: Wall?)
+
+    fun jointPolygons(walls: Collection<Wall>, minimumHalfWidth: Double = 0.0): List<List<Vec2>> =
+        joints(walls, minimumHalfWidth).flatMap { joint -> joint.sectors.map { it.polygon } }
+
+    /** Preserve the two contributing rays even when a sector is nearer to a third wall. */
+    fun joints(walls: Collection<Wall>, minimumHalfWidth: Double = 0.0): List<Joint> {
         require(minimumHalfWidth.isFinite() && minimumHalfWidth >= 0.0)
         val all = walls.toList()
-        val polygons = mutableListOf<List<Vec2>>()
+        val joints = mutableListOf<Joint>()
         val endpoints = all.flatMap { wall ->
             if (Geometry.length(WallGeometry.referenceLine(wall)) < 1.0) emptyList()
             else {
@@ -79,7 +86,7 @@ object WallNetworkGeometry {
         }.sortedWith(compareBy<NodeEnd>({ it.reference.x }, { it.reference.y }, { it.wall.id }))
         val nodes = mutableListOf<MutableList<NodeEnd>>()
         endpoints.forEach { end ->
-            val node = nodes.firstOrNull { Geometry.distance(it.first().reference, end.reference) < 12.0 }
+            val node = nodes.firstOrNull { Geometry.distance(it.first().reference, end.reference) < DEFAULT_JOIN_TOLERANCE }
             if (node == null) nodes += mutableListOf(end) else node += end
         }
         nodes.forEach { node ->
@@ -92,6 +99,7 @@ object WallNetworkGeometry {
                     rays[index] to rays[(index + 1) % rays.size]
                 }
             }
+            val corners = mutableListOf<JointSector>()
             pairs.forEach { (first, second) ->
                 jointPolygon(first, second, minimumHalfWidth)?.let { polygon ->
                     // A two-wall hull includes both sides of the corner. At a multi-wall
@@ -99,8 +107,8 @@ object WallNetworkGeometry {
                     // different thickness or alignment. Do not fill across that sector.
                     val sectors = if (rays.size == 2) listOf(polygon) else {
                         val origin = node.first().reference
-                        val firstUnit = Geometry.normalize(first.other - first.joint)
-                        val secondUnit = Geometry.normalize(second.other - second.joint)
+                        val firstUnit = first.unit
+                        val secondUnit = second.unit
                         if (positiveAngle(second.angle - first.angle) <= PI) {
                             listOf(clipToHalfPlane(clipToHalfPlane(polygon, origin, firstUnit),
                                 origin, secondUnit * -1.0))
@@ -112,15 +120,25 @@ object WallNetworkGeometry {
                         }
                     }
                     sectors.forEach { sector ->
-                        Geometry.convexHull(sector).takeIf { it.size >= 3 }?.let(polygons::add)
+                        val hull = Geometry.convexHull(sector)
+                        if (hull.size >= 3) corners += JointSector(first.wall, second.wall, hull)
                     }
                 }
             }
+            val branch = if (rays.size == 3) rays.singleOrNull { candidate ->
+                val hosts = rays.filter { it !== candidate }
+                isThroughRun(hosts[0].unit, hosts[1].unit, candidate.unit)
+            } else null
+            joints += Joint(rays.map { it.wall }, corners, branch?.wall)
         }
-        return polygons
+        return joints
     }
 
+    private fun isThroughRun(first: Vec2, second: Vec2, branch: Vec2): Boolean =
+        first.dot(second) <= -1.0 + 1e-6 && abs(first.cross(branch)) >= .001
+
     private data class NodeEnd(val wall: Wall, val reference: Vec2, val joint: Vec2, val other: Vec2) {
+        val unit: Vec2 get() = Geometry.normalize(other - joint)
         val angle: Double get() = atan2(other.y - joint.y, other.x - joint.x)
     }
 
@@ -145,8 +163,8 @@ object WallNetworkGeometry {
     }
 
     private fun jointPolygon(first: NodeEnd, second: NodeEnd, minimumHalfWidth: Double): List<Vec2>? {
-        val firstUnit = Geometry.normalize(first.other - first.joint)
-        val secondUnit = Geometry.normalize(second.other - second.joint)
+        val firstUnit = first.unit
+        val secondUnit = second.unit
         val rawDot = firstUnit.dot(secondUnit).coerceIn(-1.0, 1.0)
         val dot = if (abs(rawDot) < .00001) 0.0 else rawDot
         if (WallGeometry.endpointAngle(dot) < PI / 180.0) return null
@@ -259,9 +277,8 @@ object WallNetworkGeometry {
             NodeEnd(other, end, end, away)
         }
         if (hosts.size != 2) return null
-        val directions = hosts.map { Geometry.normalize(it.other - it.joint) }
-        if (directions[0].dot(directions[1]) > -1.0 + 1e-6) return null
-        if (abs(directions[0].cross(outward)) < .001) return null
+        val directions = hosts.map { it.unit }
+        if (!isThroughRun(directions[0], directions[1], outward)) return null
         fun extension(corner: Vec2): Double? {
             val intervals = hosts.mapIndexedNotNull { index, host ->
                 val direction = directions[index]

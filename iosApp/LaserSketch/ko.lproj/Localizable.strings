@@ -69,6 +69,7 @@
 "grid_range" = "10~2000 mm";
 "magnifier" = "돋보기 배율";
 "zoom_range" = "1~8배";
+"show_annotations" = "주석 표시";
 "automatic_dimensions" = "자동 안목 치수";
 "trim" = "연결";
 "extend" = "연장";
@@ -184,6 +185,15 @@
 "photo_correction_horizontal" = "수평 원근";
 "photo_correction_vertical" = "수직 원근";
 "photo_correction_rotation" = "회전";
+"photo_correction_quad" = "4점 보정";
+"photo_correction_manual" = "슬라이더";
+"photo_correction_edit" = "점 편집";
+"photo_correction_preview" = "미리보기";
+"photo_correction_width" = "실제 너비";
+"photo_correction_height" = "실제 높이";
+"photo_correction_drag" = "같은 평면의 직사각형 모서리에 점을 끌어 놓으세요. 너비와 높이는 같은 단위로 입력하거나 둘 다 비워 비율을 추정하세요.";
+"photo_correction_invalid" = "사진 전체가 보이도록 모서리를 조정하세요.";
+"photo_correction_dimensions" = "두 값 모두 양수로 입력하거나 모두 비우세요.";
 "custom_color" = "사용자 지정";
 "color_hex" = "색상 코드 (16진수 6자리)";
 "apply_color" = "색상 적용";

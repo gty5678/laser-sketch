@@ -7,6 +7,7 @@ import com.example.boschlaser.shared.editor.PlacementSettings
 import com.example.boschlaser.platform.androidSketchDrawingStyle
 import com.example.boschlaser.platform.AndroidCanvasDrawing
 import com.example.boschlaser.ui.columnDrawingLayout
+import com.example.boschlaser.ui.SketchZoom
 import com.example.boschlaser.ui.gridStepForScale
 import com.example.boschlaser.ui.SketchCanvas
 import com.example.boschlaser.ui.SketchCanvasSnapshot
@@ -100,6 +101,7 @@ class SketchView @JvmOverloads constructor(
         private const val COLUMN_ROTATION_HANDLE_RADIUS_DP = 10f
     }
 
+    internal var scaleBarBounds by androidx.compose.runtime.mutableStateOf<com.example.boschlaser.ui.ScaleBarBounds?>(null)
     private val renderGeneration = mutableIntStateOf(0)
     private val editor = SketchEditor(roomDefaultName = { resources.getString(R.string.room_default_name, it) })
     private val projection = SketchCoreProjection()
@@ -171,7 +173,7 @@ class SketchView @JvmOverloads constructor(
         override fun onScale(detector: ScaleGestureDetector): Boolean {
             if (!multiTouchScale) return false
             val old = scale
-            scale = (scale * detector.scaleFactor).coerceIn(.025f, 1.2f)
+            scale = SketchZoom.android(scale * detector.scaleFactor)
             val ratio = scale / old
             offsetX = detector.focusX - (detector.focusX - offsetX) * ratio
             offsetY = detector.focusY - (detector.focusY - offsetY) * ratio
@@ -228,6 +230,15 @@ class SketchView @JvmOverloads constructor(
     }
 
     fun gridDisplayStepMm(): Float = gridDisplayStepMm
+
+    var annotationsVisible: Boolean
+        get() = editor.annotationsVisible
+        set(value) {
+            if (value == editor.annotationsVisible) return
+            editor.annotationsVisible = value
+            notifySelection()
+            requestRender()
+        }
 
     fun showAutomaticDimensions(): Boolean = automaticDimensionsVisible
 
@@ -672,7 +683,8 @@ class SketchView @JvmOverloads constructor(
                 Viewport(scale.toDouble(), Vec2(offsetX.toDouble(), offsetY.toDouble())), sceneDrawingStyle(density),
                 SketchSceneOptions(gridDisplayStepMm.toDouble(), showColumnCenter = dragging && !rotatingColumn,
                     rotationHandleOffsetPx = (COLUMN_ROTATION_HANDLE_OFFSET_DP * density.density).toDouble(),
-                    showAutomaticDimensions = automaticDimensionsVisible, lighting = planLighting),
+                    showAutomaticDimensions = automaticDimensionsVisible, lighting = planLighting,
+                    scaleBarBounds = scaleBarBounds).withAnnotationVisibility(annotationsVisible),
                 androidx.compose.ui.graphics.Color(context.getColor(R.color.white)),
                 MagnifierDrawingStyle(androidx.compose.ui.graphics.Color(context.getColor(R.color.white)),
                     androidx.compose.ui.graphics.Color(context.getColor(R.color.sketch_magnifier_shadow)),
@@ -953,11 +965,11 @@ class SketchView @JvmOverloads constructor(
                 findDimensionLabel(event.x, event.y) else null,
             faceDimensionLabelId = if (event.actionMasked == MotionEvent.ACTION_DOWN) findDimensionLabel(event.x, event.y, temporary = true) else null,
             dimensionPreviewLabelHit = event.actionMasked == MotionEvent.ACTION_DOWN && hitsDimensionPreviewLabel(event.x, event.y),
-            roomLabelId = if (editor.document.rooms.isNotEmpty() && (
+            roomLabelId = if (annotationsVisible && editor.document.rooms.isNotEmpty() && (
                 (event.actionMasked == MotionEvent.ACTION_DOWN && mode == SketchMode.SELECT && editor.state.boxSelection == null) ||
                     (event.actionMasked == MotionEvent.ACTION_UP && mode == SketchMode.ROOM)))
                 findRoomLabel(event.x, event.y) else null,
-            noteId = if (editor.document.notes.isNotEmpty() && event.actionMasked == MotionEvent.ACTION_DOWN &&
+            noteId = if (annotationsVisible && editor.document.notes.isNotEmpty() && event.actionMasked == MotionEvent.ACTION_DOWN &&
                 mode == SketchMode.SELECT && editor.state.boxSelection == null) findNote(event.x, event.y) else null)
 
     private fun findRoomLabel(x: Float, y: Float): String? {
@@ -991,7 +1003,7 @@ class SketchView @JvmOverloads constructor(
 
     private fun findDimensionLabel(x: Float, y: Float, temporary: Boolean = false): String? {
         if (mode != SketchMode.SELECT) return null
-        if (temporary && !automaticDimensionsVisible) return null
+        if (!annotationsVisible || (temporary && !automaticDimensionsVisible)) return null
         val density = Density(resources.displayMetrics.density, resources.configuration.fontScale)
         val style = sceneDrawingStyle(density)
         val viewport = Viewport(scale.toDouble(), Vec2(offsetX.toDouble(), offsetY.toDouble()))

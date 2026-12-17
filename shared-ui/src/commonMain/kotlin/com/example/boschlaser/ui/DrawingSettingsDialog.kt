@@ -35,7 +35,7 @@ data class DrawingSettingsLabels(val title: String, val grid: String, val gridHi
     val drawingScale: String = "", val annotationHeights: String = "",
     val dimensionTextHeight: String = "", val noteTextHeight: String = "",
     val roomNameHeight: String = "", val roomAreaHeight: String = "",
-    val paperHeightInvalid: String = "")
+    val paperHeightInvalid: String = "", val showAnnotations: String)
 
 private fun paperSizeText(value: Double): String =
     if (value == value.toLong().toDouble()) value.toLong().toString() else value.toString()
@@ -43,7 +43,8 @@ private fun paperSizeText(value: Double): String =
 /** No platform preference access; the host validates and applies all submitted drafts together. */
 @Composable
 fun DrawingSettingsDialog(initialGrid: String, initialMagnifier: String, initialAutomaticDimensions: Boolean,
-    labels: DrawingSettingsLabels, onApply: (String, String, Boolean) -> Unit, onDismiss: () -> Unit,
+    labels: DrawingSettingsLabels, onApply: (String, String, Boolean, Boolean) -> Unit, onDismiss: () -> Unit,
+    initialShowAnnotations: Boolean = true,
     initialLighting: com.example.boschlaser.shared.geometry.PlanLighting = com.example.boschlaser.shared.geometry.PlanLighting(),
     onLighting: (com.example.boschlaser.shared.geometry.PlanLighting) -> Unit = {},
     initialDrawingScale: Double = AnnotationStyle.DEFAULT_DRAWING_SCALE,
@@ -62,6 +63,7 @@ fun DrawingSettingsDialog(initialGrid: String, initialMagnifier: String, initial
     var submitted by remember { mutableStateOf(false) }
     val gridInvalid = grid.text.toDoubleOrNull()?.let { !it.isFinite() || it !in 10.0..2000.0 } ?: true
     val magnifierInvalid = magnifier.text.toDoubleOrNull()?.let { !it.isFinite() || it !in 1.0..8.0 } ?: true
+    var showAnnotations by remember { mutableStateOf(initialShowAnnotations) }
     var automaticDimensions by remember { mutableStateOf(initialAutomaticDimensions) }
     var drawingScale by remember { mutableStateOf(initialDrawingScale) }
     var dimensionTextHeight by remember { mutableStateOf(paperSizeText(initialAnnotationStyle.dimensionTextHeightMm)) }
@@ -85,6 +87,16 @@ fun DrawingSettingsDialog(initialGrid: String, initialMagnifier: String, initial
         labels.roomNameHeight.isNotBlank() || labels.roomAreaHeight.isNotBlank()
     AlertDialog(onDismissRequest = onDismiss, title = { Text(labels.title) }, text = {
         Column(Modifier.verticalScroll(rememberScrollState())) {
+            Row(Modifier.fillMaxWidth().toggleable(value = showAnnotations, role = Role.Switch,
+                onValueChange = { showAnnotations = it }), verticalAlignment = Alignment.CenterVertically) {
+                Text(labels.showAnnotations, modifier = Modifier.weight(1f))
+                Switch(checked = showAnnotations, onCheckedChange = null)
+            }
+            Row(Modifier.fillMaxWidth().toggleable(value = automaticDimensions, enabled = showAnnotations, role = Role.Switch,
+                onValueChange = { automaticDimensions = it }), verticalAlignment = Alignment.CenterVertically) {
+                Text(labels.automaticDimensions, modifier = Modifier.weight(1f))
+                Switch(checked = automaticDimensions, enabled = showAnnotations, onCheckedChange = null)
+            }
             if (labels.drawingScale.isNotBlank()) Text(labels.drawingScale)
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
                 AnnotationStyle.DRAWING_SCALE_PRESETS.forEach { preset ->
@@ -134,11 +146,6 @@ fun DrawingSettingsDialog(initialGrid: String, initialMagnifier: String, initial
             androidx.compose.material3.Slider(direction, { direction = it }, valueRange = 0f..360f)
             Text("${labels.lightAltitude} ${altitude.toInt()}°")
             androidx.compose.material3.Slider(altitude, { altitude = it }, valueRange = 10f..90f)
-            Row(Modifier.fillMaxWidth().toggleable(value = automaticDimensions, role = Role.Switch,
-                onValueChange = { automaticDimensions = it }), verticalAlignment = Alignment.CenterVertically) {
-                Text(labels.automaticDimensions, modifier = Modifier.weight(1f))
-                Switch(checked = automaticDimensions, onCheckedChange = null)
-            }
             OutlinedTextField(value = grid, onValueChange = { grid = it }, label = { Text(labels.grid) },
                 placeholder = { Text(labels.gridHint) }, singleLine = true,
                 isError = submitted && gridInvalid,
@@ -171,7 +178,7 @@ fun DrawingSettingsDialog(initialGrid: String, initialMagnifier: String, initial
                     roomAreaHeightMm = roomAreaHeightValue!!,
                 )
                 onAnnotationSettings(drawingScale, style)
-                onApply(grid.text, magnifier.text, automaticDimensions)
+                onApply(grid.text, magnifier.text, automaticDimensions, showAnnotations)
             }
         }
     }) { Text(labels.apply) } },

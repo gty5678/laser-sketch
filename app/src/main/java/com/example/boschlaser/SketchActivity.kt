@@ -83,6 +83,7 @@ class SketchActivity : AppCompatActivity() {
         private const val PREFS_NAME = "sketch_settings"
         private const val PREF_GRID_DISPLAY_STEP_MM = "grid_display_step_mm"
         private const val PREF_MAGNIFIER_ZOOM = "magnifier_zoom"
+        private const val PREF_ANNOTATIONS = "show_annotations"
         private const val PREF_AUTOMATIC_DIMENSIONS = "show_automatic_dimensions"
     }
 
@@ -238,7 +239,8 @@ class SketchActivity : AppCompatActivity() {
                             getString(R.string.sketch_settings_drawing_scale), getString(R.string.sketch_settings_annotation_heights),
                             getString(R.string.sketch_settings_dimension_text_height), getString(R.string.sketch_settings_note_text_height),
                             getString(R.string.sketch_settings_room_name_height), getString(R.string.sketch_settings_room_area_height),
-                            getString(R.string.sketch_settings_paper_height_invalid)),
+                            getString(R.string.sketch_settings_paper_height_invalid), getString(R.string.sketch_settings_show_annotations)),
+                        initialShowAnnotations = sketchView.annotationsVisible,
                         onApply = ::applyDrawingSettings, onDismiss = { settingsVisible = false },
                         initialLighting = sketchView.planLighting, onLighting = { lighting ->
                             sketchView.planLighting = lighting
@@ -465,6 +467,7 @@ class SketchActivity : AppCompatActivity() {
                 .let { sketchView.setGridDisplayStepMm(it) }
             preferences.getFloat(PREF_MAGNIFIER_ZOOM, SketchView.DEFAULT_MAGNIFIER_ZOOM)
                 .let { sketchView.setMagnifierZoom(it) }
+            sketchView.annotationsVisible = preferences.getBoolean(PREF_ANNOTATIONS, true)
             sketchView.setShowAutomaticDimensions(preferences.getBoolean(PREF_AUTOMATIC_DIMENSIONS, true))
         }
         val root = FrameLayout(this)
@@ -474,7 +477,10 @@ class SketchActivity : AppCompatActivity() {
                 val density = resources.displayMetrics.density
                 SketchScreen(selectedRoom != null || propertyPanelVisible || propertyPanelPresent, (systemTopInset / density).dp, (systemBottomInset / density).dp,
                     screenStyle(),
-                    canvas = { AndroidView(factory = { sketchView }, modifier = Modifier.fillMaxSize()) },
+                    canvas = { bounds ->
+                        AndroidView(factory = { sketchView }, modifier = Modifier.fillMaxSize(),
+                            update = { it.scaleBarBounds = bounds })
+                    },
                     toolbar = { Toolbar() }, editToolbar = { EditToolbar() },
                     actions = { PlacementActions() }, selectionActions = { SelectionTools() },
                     gridSnap = { GridSnap() },
@@ -1152,7 +1158,7 @@ class SketchActivity : AppCompatActivity() {
         settingsVisible = true
     }
 
-    private fun applyDrawingSettings(grid: String, magnifier: String, automaticDimensions: Boolean) {
+    private fun applyDrawingSettings(grid: String, magnifier: String, automaticDimensions: Boolean, showAnnotations: Boolean) {
         val gridValue = grid.toFloatOrNull()
         val magnifierValue = magnifier.toFloatOrNull()
         if (gridValue == null || gridValue !in SketchView.MIN_GRID_DISPLAY_STEP_MM..SketchView.MAX_GRID_DISPLAY_STEP_MM) {
@@ -1165,10 +1171,12 @@ class SketchActivity : AppCompatActivity() {
             settingsVisible = false
             sketchView.setGridDisplayStepMm(gridValue)
             sketchView.setMagnifierZoom(magnifierValue)
+            sketchView.annotationsVisible = showAnnotations
             sketchView.setShowAutomaticDimensions(automaticDimensions)
             getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
                 .putFloat(PREF_GRID_DISPLAY_STEP_MM, gridValue)
                 .putFloat(PREF_MAGNIFIER_ZOOM, magnifierValue)
+                .putBoolean(PREF_ANNOTATIONS, showAnnotations)
                 .putBoolean(PREF_AUTOMATIC_DIMENSIONS, automaticDimensions)
                 .apply()
         }

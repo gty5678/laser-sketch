@@ -207,6 +207,7 @@
     <string name="sketch_wall_length_invalid">有効な長さを入力してください</string>
     <string name="sketch_wall_thickness_invalid">壁厚は50～1000 mmで入力してください</string>
     <string name="sketch_settings_title">描画設定</string>
+    <string name="sketch_settings_show_annotations">注釈を表示</string>
     <string name="sketch_settings_automatic_dimensions">自動内法寸法を表示</string>
     <string name="sketch_settings_grid">背景グリッド間隔 (mm)</string>
     <string name="sketch_settings_grid_hint">例：100</string>
@@ -343,6 +344,15 @@
     <string name="photo_correction_vertical">垂直方向の遠近</string>
     <string name="sketch_recent_measurements">直近3回のレーザー測定 (mm)</string>
     <string name="photo_correction_rotation">回転</string>
+    <string name="photo_correction_quad">4点補正</string>
+    <string name="photo_correction_manual">スライダー</string>
+    <string name="photo_correction_edit">4点を編集</string>
+    <string name="photo_correction_preview">プレビュー</string>
+    <string name="photo_correction_width">実際の幅</string>
+    <string name="photo_correction_height">実際の高さ</string>
+    <string name="photo_correction_drag">同じ平面の長方形の四隅に点をドラッグします。幅と高さは同じ単位で入力し、推定する場合は両方空欄にします。</string>
+    <string name="photo_correction_invalid">写真全体が収まるように四隅を調整してください。</string>
+    <string name="photo_correction_dimensions">両方に正の数を入力するか、両方を空欄にしてください。</string>
     <string name="annotation_dimension_properties">寸法</string>
     <string name="annotation_custom_color">カスタム</string>
     <string name="annotation_color_hex">カラーコード（16進数6桁）</string>

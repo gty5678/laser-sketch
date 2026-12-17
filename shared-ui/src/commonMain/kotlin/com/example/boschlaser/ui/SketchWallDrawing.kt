@@ -47,7 +47,18 @@ internal fun DrawScope.drawSketchWallNetwork(document: SketchDocument, viewport:
         }.transformed(viewport)
     }
     paths.outline?.let { path ->
-        clipPath(path) { paths.fills.forEach { (fill, region) -> drawWallFill(region, fill, style) } }
+        val singleFill = paths.fills.keys.singleOrNull()
+        if (singleFill != null) {
+            drawWallFill(path, singleFill, style)
+        } else {
+            // Two antialiased edges leave translucent pixels. Give the whole network
+            // one opaque base, then paint only the black areas and the hatch strokes.
+            drawPath(path, style.blankFill)
+            clipPath(path) {
+                paths.fills[WallFill.BLACK]?.let { drawPath(it, style.blackFill) }
+                paths.fills[WallFill.HATCH]?.let { drawWallHatch(it, style) }
+            }
+        }
         drawPath(path, style.outline, style = Stroke(style.outlineWidthPx))
     }
 }
@@ -68,41 +79,53 @@ internal data class SketchWallPaths(val outline: Path?, val fills: Map<WallFill,
     }
 }
 
-private fun DrawScope.buildSketchWallPaths(document: SketchDocument, viewport: Viewport,
+private fun buildSketchWallPaths(document: SketchDocument, viewport: Viewport,
     geometryCache: SketchWallGeometryCache?, displayScale: Double): SketchWallPaths {
     val walls = document.walls.values
     val openingsByWall = document.openings.values.groupBy { it.hostWallId }
     var union: Path? = null
     val regions = mutableMapOf<String, Path>()
-    fun add(polygon: List<Vec2>, wall: Wall) {
+    fun add(polygon: List<Vec2>, vararg owners: Wall) {
         if (polygon.isEmpty()) return
         val path = polygonDrawingPath(polygon, viewport)
         union = union?.let { combineDrawingPaths(it, path, PathOperation.Union) } ?: path
-        regions[wall.id] = regions[wall.id]?.let { combineDrawingPaths(it, path, PathOperation.Union) } ?: path
+        for (wall in owners) {
+            regions[wall.id] = regions[wall.id]?.let { combineDrawingPaths(it, path, PathOperation.Union) } ?: path
+        }
     }
     val sortedWalls = walls.sortedWith(compareBy<Wall>({ min(it.start.x, it.end.x) }, { min(it.start.y, it.end.y) },
-        { max(it.start.x, it.end.x) }, { max(it.start.y, it.end.y) }))
+        { max(it.start.x, it.end.x) }, { max(it.start.y, it.end.y) }, { it.id }))
     val cached = geometryCache?.polygons(document.walls, 2.5 / displayScale)
-    // The cache preserves document order; union still uses the established sorted order.
-    val bodies = if (cached != null) walls.mapIndexed { index, wall -> wall.id to cached[index] }.toMap() else null
     sortedWalls.forEach { wall ->
         if (Geometry.length(WallGeometry.referenceLine(wall)) * displayScale >= 1.0) {
-            val body = bodies?.getValue(wall.id) ?: WallNetworkGeometry.bodyPolygon(wall, walls, 2.5 / displayScale)
+            val body = cached?.bodies?.getValue(wall.id) ?: WallNetworkGeometry.bodyPolygon(wall, walls, 2.5 / displayScale)
             WallNetworkGeometry.solidBodyPolygons(body, wall, openingsByWall[wall.id].orEmpty())
                 .forEach { add(it, wall) }
         }
     }
-    (cached?.drop(walls.size) ?: WallNetworkGeometry.jointPolygons(walls, 2.5 / displayScale)).forEach { polygon ->
-        val center = polygon.reduce { a, b -> a + b } * (1.0 / polygon.size)
-        val owner = walls.minByOrNull { Geometry.distanceToSegment(center, WallGeometry.referenceLine(it)) }
-        if (owner != null) {
-            add(polygon, owner)
-            // Both walls must reach the seam, including the outer miter supplement.
-            walls.filter { other -> other.id != owner.id && wallFillSeam(owner, other) != null }
-                .filter { other -> listOf(other.start, other.end).any { endpoint ->
-                    Geometry.distance(endpoint, center) <= polygon.maxOf { Geometry.distance(it, center) } + 12.0
-                } }.forEach { add(polygon, it) }
+    val joints = cached?.joints ?: WallNetworkGeometry.joints(walls, 2.5 / displayScale)
+    for (joint in joints) {
+        val branch = joint.branch
+        for (sector in joint.sectors) {
+            if (branch != null && (sector.first == branch || sector.second == branch)) {
+                // Keep the two host bodies at their actual thickness, even at a step.
+                add(sector.polygon, branch)
+            } else {
+                add(sector.polygon, sector.first, sector.second)
+            }
         }
+    }
+    // A split run has the same priority as an uninterrupted T host. Clip the branch
+    // before any pairwise seams, including where it matches just one host's fill.
+    for (joint in joints) {
+        val branch = joint.branch ?: continue
+        var region = regions[branch.id] ?: continue
+        for (host in joint.walls) {
+            if (host == branch) continue
+            val body = regions[host.id] ?: continue
+            region = combineDrawingPaths(region, body, PathOperation.Difference)
+        }
+        regions[branch.id] = region
     }
     // Resolve ownership before grouping by material; a third wall with the same
     // material must never change which wall paints an existing intersection.
@@ -112,14 +135,15 @@ private fun DrawScope.buildSketchWallPaths(document: SketchDocument, viewport: V
         if (first.fill == second.fill) continue
         val a = regions[first.id] ?: continue
         val b = regions[second.id] ?: continue
-        val overlap = combineDrawingPaths(a, b, PathOperation.Intersect)
+        if (!a.getBounds().overlaps(b.getBounds())) continue
         val seam = wallFillSeam(first, second)
         if (seam != null) {
+            val overlap = combineDrawingPaths(a, b, PathOperation.Intersect)
             val bounds = overlap.getBounds()
             if (bounds.isEmpty) continue
             val screen = viewport.worldToScreen(seam.origin)
-            val radius = (max(size.width, size.height) + max(bounds.width, bounds.height) +
-                kotlin.math.abs(screen.x) + kotlin.math.abs(screen.y)).toDouble() * 4.0 / viewport.scale
+            val radius = (Geometry.distance(screen, Vec2(bounds.center.x.toDouble(), bounds.center.y.toDouble())) +
+                bounds.width + bounds.height) / viewport.scale
             val n = seam.normal
             val t = Vec2(-n.y, n.x)
             val halfPlane = polygonDrawingPath(listOf(seam.origin + t * radius,
@@ -167,14 +191,17 @@ private fun DrawScope.drawWallFill(path: Path, fill: WallFill, style: WallDrawin
         WallFill.BLACK -> drawPath(path, style.blackFill)
         WallFill.HATCH -> {
             drawPath(path, style.blankFill)
-            clipPath(path) {
-                val bounds = path.getBounds()
-                val spacing = max(8f, style.outlineWidthPx * 6f)
-                val canvas = androidx.compose.ui.geometry.Rect(Offset.Zero, size)
-                wallHatchLines(bounds, canvas, spacing, style.outlineWidthPx).forEach { line ->
-                    drawLine(style.outline, line.start, line.end, style.outlineWidthPx)
-                }
-            }
+            drawWallHatch(path, style)
+        }
+    }
+}
+
+private fun DrawScope.drawWallHatch(path: Path, style: WallDrawingStyle) {
+    clipPath(path) {
+        val spacing = max(8f, style.outlineWidthPx * 6f)
+        val canvas = androidx.compose.ui.geometry.Rect(Offset.Zero, size)
+        wallHatchLines(path.getBounds(), canvas, spacing, style.outlineWidthPx).forEach { line ->
+            drawLine(style.outline, line.start, line.end, style.outlineWidthPx)
         }
     }
 }

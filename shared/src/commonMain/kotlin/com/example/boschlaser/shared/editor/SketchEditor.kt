@@ -31,10 +31,12 @@ import com.example.boschlaser.shared.tool.WallTool
 import kotlin.random.Random
 
 /** Owns the permanent document. Gesture previews are isolated until one atomic commit. */
-class SketchEditor(initial: SketchDocument = SketchDocument(), historyLimit: Int = 50,
+class SketchEditor(initial: SketchDocument = SketchDocument(), private val historyLimit: Int = 50,
     roomDefaultName: ((Int) -> String)? = null,
     private val idFactory: () -> String = { Random.nextBytes(16).joinToString("") { (it.toInt() and 255).toString(16).padStart(2, '0') } }) {
     private val commands = CommandManager(pruneOrphanedFloors(initial), historyLimit)
+    // Only wall edits can resolve or create warnings for removed floors.
+    private val priorFloorWarnings = ArrayDeque<List<Vec2>>()
     private var preview: SketchDocument? = null
     private val lastMovedWallEndpoints = mutableMapOf<String, Boolean>()
 
@@ -61,10 +63,7 @@ class SketchEditor(initial: SketchDocument = SketchDocument(), historyLimit: Int
     private val stairTool = com.example.boschlaser.shared.tool.StairTool()
     var placement = PlacementSettings()
         set(value) {
-            if (state.tool == ToolType.BOARD && value.boardFloor != field.boardFloor) {
-                cancelPointer()
-                state = state.copy(openFloorAnchors = emptyList())
-            }
+            if (state.tool == ToolType.BOARD && value.boardFloor != field.boardFloor) cancelPointer()
             val previous = field.stair
             field = value
             if (state.tool == ToolType.STAIR && previous != value.stair) {
@@ -105,7 +104,7 @@ class SketchEditor(initial: SketchDocument = SketchDocument(), historyLimit: Int
         ?.let { RoomEdit(it.label.anchor, it.label, it.region) }
 
     fun selectRoom(id: String) {
-        if (id !in document.rooms) return
+        if (!annotationsVisible || id !in document.rooms) return
         select(null)
         state = state.copy(selectedRoomId = id)
     }
@@ -201,6 +200,18 @@ class SketchEditor(initial: SketchDocument = SketchDocument(), historyLimit: Int
         else -> tools.getValue(state.tool)
     }
 
+    var annotationsVisible = true
+        set(value) {
+            field = value
+            if (value) return
+            if (state.selection is Selection.Dimension || state.selection is Selection.Note || state.selectedRoomId != null) {
+                select(null)
+            }
+            state.boxSelection?.selected?.let { selected ->
+                updateBoxSelection(selected.filterNot { it is Selection.Dimension }.toSet())
+            }
+        }
+
     fun setBoxSelectionEnabled(enabled: Boolean) {
         setTool(ToolType.SELECT)
         state = state.copy(selection = null, boxSelection = if (enabled) BoxSelection() else null)
@@ -226,7 +237,9 @@ class SketchEditor(initial: SketchDocument = SketchDocument(), historyLimit: Int
 
     internal fun updateState(updated: EditorState) { state = updated }
     fun select(selection: Selection?) {
-        val valid = SelectionManager.valid(renderDocument, selection)
+        val valid = SelectionManager.valid(renderDocument, selection)?.takeUnless {
+            !annotationsVisible && (it is Selection.Dimension || it is Selection.Note)
+        }
         val board = (valid as? Selection.Board)?.let { renderDocument.boards[it.id] }
         state = state.copy(selection = valid, selectedRoomId = null, selectedBoardVertex = state.selectedBoardVertex?.takeIf {
             valid == state.selection && board?.shape == com.example.boschlaser.shared.model.BoardShape.POLYGON && it in board.vertices.indices
@@ -258,7 +271,7 @@ class SketchEditor(initial: SketchDocument = SketchDocument(), historyLimit: Int
     fun setTool(tool: ToolType) {
         cancelPointer()
         wallTool.resetChain(this)
-        state = state.copy(tool = tool, openFloorAnchors = emptyList(), selectedRoomId = null, selectedBoardVertex = null, selection = if (tool == ToolType.SELECT) state.selection else null,
+        state = state.copy(tool = tool, selectedRoomId = null, selectedBoardVertex = null, selection = if (tool == ToolType.SELECT) state.selection else null,
             preview = null, snap = null, wallAnchor = null, wallEditSession = null, boxSelection = null)
     }
     fun startWallEdit(operation: WallEditOperation) {
@@ -393,11 +406,20 @@ class SketchEditor(initial: SketchDocument = SketchDocument(), historyLimit: Int
         return changed
     }
 
-    private fun updateFloorWarnings(before: SketchDocument) {
-        val anchors = if (before.walls == document.walls) emptyList() else before.floors.values
-            .filter { it.id !in document.floors && roomPlan().at(it.anchor) == null }
-            .map { it.anchor }
-        state = state.copy(openFloorAnchors = anchors)
+    private fun updateFloorWarnings(before: SketchDocument, undoing: Boolean = false) {
+        if (before.walls == document.walls) return
+        val anchors = if (undoing) {
+            priorFloorWarnings.removeLast()
+        } else {
+            priorFloorWarnings.addLast(state.removedFloorAnchors)
+            if (priorFloorWarnings.size > historyLimit) priorFloorWarnings.removeFirst()
+            val removed = before.floors.values.filter { it.id !in document.floors }.map { it.anchor }
+            (state.removedFloorAnchors + removed).distinct().filter { roomRegionAt(it) == null }
+        }
+        state = state.copy(
+            removedFloorAnchors = anchors,
+            failedFloorTap = state.failedFloorTap?.takeIf { roomRegionAt(it) == null },
+        )
     }
 
     /** A floor belongs to the room shape it was placed on; wall edits never spread or revive it. */
@@ -457,14 +479,14 @@ class SketchEditor(initial: SketchDocument = SketchDocument(), historyLimit: Int
         val orphaned = document.floors.values.filter { plan.at(it.anchor) == null }.mapTo(mutableSetOf()) { it.id }
         return if (orphaned.isEmpty()) document else document.copy(floors = document.floors.filterKeys { it !in orphaned })
     }
-    fun undo(): Boolean = navigateHistory(commands::undo)
-    fun redo(): Boolean = navigateHistory(commands::redo)
+    fun undo(): Boolean = navigateHistory(undoing = true)
+    fun redo(): Boolean = navigateHistory(undoing = false)
 
-    private fun navigateHistory(step: () -> Boolean): Boolean {
+    private fun navigateHistory(undoing: Boolean): Boolean {
         cancelEdit()
         val before = document
-        val changed = step()
-        if (changed) updateFloorWarnings(before)
+        val changed = if (undoing) commands.undo() else commands.redo()
+        if (changed) updateFloorWarnings(before, undoing)
         select(null)
         if (state.boxSelection != null) updateBoxSelection(emptySet())
         return changed
@@ -472,8 +494,10 @@ class SketchEditor(initial: SketchDocument = SketchDocument(), historyLimit: Int
     fun restore(document: SketchDocument) {
         cancelPointer()
         commands.replace(pruneOrphanedFloors(document))
+        priorFloorWarnings.clear()
         lastMovedWallEndpoints.clear()
         wallTool.resetChain(this)
-        state = state.copy(openFloorAnchors = emptyList(), selection = null, selectedRoomId = null, preview = null, wallAnchor = null, wallEditSession = null, boxSelection = null)
+        state = state.copy(failedFloorTap = null, removedFloorAnchors = emptyList(),
+            selection = null, selectedRoomId = null, preview = null, wallAnchor = null, wallEditSession = null, boxSelection = null)
     }
 }

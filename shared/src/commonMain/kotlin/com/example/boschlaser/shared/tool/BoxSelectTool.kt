@@ -18,7 +18,7 @@ internal class BoxSelectTool : SketchTool {
         val box = editor.state.boxSelection ?: return ToolUpdate()
         val window = window(box, point, context) ?: return ToolUpdate()
         editor.updateState(editor.state.copy(boxSelection = box.copy(
-            window = window, candidates = selectInWindow(editor.document, window),
+            window = window, candidates = selectInWindow(editor.document, window, editor.annotationsVisible),
         )))
         return ToolUpdate()
     }
@@ -28,7 +28,7 @@ internal class BoxSelectTool : SketchTool {
         if (box.startWorld == null) return ToolUpdate()
         val window = window(box, point, context)
         val selected = if (window != null) {
-            box.selected + selectInWindow(editor.document, window)
+            box.selected + selectInWindow(editor.document, window, editor.annotationsVisible)
         } else {
             val target = tappedEntity(editor, point, context)
             when {
@@ -55,12 +55,12 @@ internal class BoxSelectTool : SketchTool {
 
     private fun tappedEntity(editor: SketchEditor, point: Vec2, context: PointerContext): Selection? {
         val document = editor.document
-        val dimension = context.dimensionLabelId?.let { document.dimensions[it] }
+        val dimension = if (!editor.annotationsVisible) null else context.dimensionLabelId?.let { document.dimensions[it] }
             ?: WallDimensionGeometry.hit(document, point, context.wallTolerance)
         if (dimension != null) return Selection.Dimension(dimension.id)
         val hit = editor.hitTestEngine.hitTest(document, point, HitTestContext(
             context.endpointTolerance, context.openingTolerance, context.columnTolerance, context.wallTolerance,
-        ), editor.roomPlan()).firstOrNull()
+        ), editor.roomPlan()).firstOrNull { editor.annotationsVisible || it !is HitResult.Note }
         return when (hit) {
             is HitResult.Wall -> Selection.Wall(hit.wallId)
             is HitResult.WallEndpoint -> Selection.Wall(hit.wallId)

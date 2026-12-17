@@ -69,6 +69,7 @@
 "grid_range" = "10～2000 mm";
 "magnifier" = "拡大鏡倍率";
 "zoom_range" = "1～8倍";
+"show_annotations" = "注釈を表示";
 "automatic_dimensions" = "自動内法寸法";
 "trim" = "接続";
 "extend" = "延長";
@@ -184,6 +185,15 @@
 "photo_correction_horizontal" = "水平方向の遠近";
 "photo_correction_vertical" = "垂直方向の遠近";
 "photo_correction_rotation" = "回転";
+"photo_correction_quad" = "4点補正";
+"photo_correction_manual" = "スライダー";
+"photo_correction_edit" = "4点を編集";
+"photo_correction_preview" = "プレビュー";
+"photo_correction_width" = "実際の幅";
+"photo_correction_height" = "実際の高さ";
+"photo_correction_drag" = "同じ平面の長方形の四隅に点をドラッグします。幅と高さは同じ単位で入力し、推定する場合は両方空欄にします。";
+"photo_correction_invalid" = "写真全体が収まるように四隅を調整してください。";
+"photo_correction_dimensions" = "両方に正の数を入力するか、両方を空欄にしてください。";
 "custom_color" = "カスタム";
 "color_hex" = "カラーコード（16進数6桁）";
 "apply_color" = "色を適用";

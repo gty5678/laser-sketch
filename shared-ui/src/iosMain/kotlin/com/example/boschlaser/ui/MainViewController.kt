@@ -89,7 +89,12 @@ private fun IosApplication(platform: IosPlatform, services: IosAppServices) {
                 PhotoCorrectionScreen(source, PhotoCorrectionLabels(label("photo_correction_title"), label("photo_correction_hint"),
                     label("photo_correction_lens"), label("photo_correction_reset"), label("photo_correction_original"),
                     label("photo_correction_apply"), label("photo_correction_error"),
-                    label("photo_correction_horizontal"), label("photo_correction_vertical"), label("photo_correction_rotation")),
+                    label("photo_correction_horizontal"), label("photo_correction_vertical"), label("photo_correction_rotation"),
+                    label("photo_correction_quad"), label("photo_correction_manual"),
+                    label("photo_correction_edit"), label("photo_correction_preview"),
+                    label("photo_correction_width"), label("photo_correction_height"),
+                    label("photo_correction_drag"), label("photo_correction_invalid"),
+                    label("photo_correction_dimensions")),
                     render = { settings, maximum -> withContext(Dispatchers.Default) { correctedIosPhoto(previewSource, settings, maximum) } },
                     onDone = { settings ->
                         val bytes = if (settings == null) png(source) else withContext(Dispatchers.Default) { png(correctedIosPhoto(source, settings, 3000)) }

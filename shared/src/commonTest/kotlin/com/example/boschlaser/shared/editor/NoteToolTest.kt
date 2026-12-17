@@ -23,6 +23,23 @@ class NoteToolTest {
         endpointTolerance = 20.0, wallTolerance = 10.0, columnTolerance = 10.0, openingTolerance = 10.0,
         snapTolerance = 10.0, columnSnapTolerance = 10.0, dragThreshold = 4.0, noteId = noteId)
 
+    @Test fun hidingAnnotationsClearsNoteSelectionAndIgnoresLeaderHits() {
+        val tip = Vec2(400.0, 0.0)
+        val note = Note("note", "Check", Vec2(0.0, 0.0), tip)
+        val source = SketchDocument(notes = mapOf(note.id to note))
+        val editor = SketchEditor(source)
+        editor.select(Selection.Note(note.id))
+        editor.annotationsVisible = false
+        assertNull(editor.state.selection)
+        for (visible in listOf(false, true)) {
+            editor.annotationsVisible = visible
+            editor.pointerDown(tip, context(tip))
+            editor.pointerUp(tip, context(tip))
+            assertEquals(if (visible) Selection.Note(note.id) else null, editor.state.selection)
+            assertEquals(source, editor.document)
+        }
+    }
+
     @Test fun noteToolTapAndDragReturnDraftsWithoutChangingTheDocument() {
         val editor = SketchEditor()
         editor.setTool(ToolType.NOTE)

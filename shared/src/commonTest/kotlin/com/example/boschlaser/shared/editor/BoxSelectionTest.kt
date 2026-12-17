@@ -16,6 +16,29 @@ class BoxSelectionTest {
         openings = mapOf(opening.id to opening), dimensions = mapOf(dimension.id to dimension),
     )
 
+    @Test fun hiddenDimensionsCannotBeTappedOrBoxSelected() {
+        val editor = SketchEditor(document)
+        val point = Vec2(2000.0, -600.0)
+        editor.setBoxSelectionEnabled(true)
+        fun tap() {
+            editor.pointerDown(point, context(point))
+            editor.pointerUp(point, context(point))
+        }
+        tap()
+        assertEquals(setOf(Selection.Dimension(dimension.id)), editor.state.boxSelection?.selected)
+        editor.annotationsVisible = false
+        assertTrue(editor.state.boxSelection!!.selected.isEmpty())
+        tap()
+        assertTrue(editor.state.boxSelection!!.selected.isEmpty())
+        drag(editor, Vec2(2200.0, -700.0), Vec2(1800.0, -500.0))
+        assertTrue(editor.state.boxSelection!!.selected.isEmpty())
+        editor.annotationsVisible = true
+        drag(editor, Vec2(2200.0, -700.0), Vec2(1800.0, -500.0))
+        assertEquals(setOf(Selection.Dimension(dimension.id)), editor.state.boxSelection?.selected)
+        assertEquals(document, editor.document)
+        assertFalse(editor.canUndo)
+    }
+
     @Test fun reversingTheSameRectangleSwitchesFromContainmentToCrossing() {
         val left = Vec2(3200.0, -200.0)
         val right = Vec2(3800.0, 1000.0)

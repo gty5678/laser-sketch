@@ -82,8 +82,13 @@ data class EditorState(
     val dimensionFirst: com.example.boschlaser.shared.model.DimensionReference? = null,
     val dimensionGesture: DimensionGesture? = null,
     val selectedRoomId: String? = null,
-    val openFloorAnchors: List<Vec2> = emptyList(),
-)
+    val failedFloorTap: Vec2? = null,
+    val removedFloorAnchors: List<Vec2> = emptyList(),
+) {
+    val openFloorAnchors: List<Vec2>
+        get() = failedFloorTap?.let { (removedFloorAnchors + it).distinct() } ?: removedFloorAnchors
+}
+
 data class PlacementSettings(
     val wallThickness: Double = 240.0,
     val alignment: WallAlignment = WallAlignment.CENTER,

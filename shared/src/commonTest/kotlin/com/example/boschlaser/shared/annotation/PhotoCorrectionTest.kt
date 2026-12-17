@@ -71,4 +71,44 @@ class PhotoCorrectionTest {
         assertEquals(3, rows)
     }
 
+
+    @Test fun fourCornersRestoreRatioAndPreserveWholePhoto() {
+        val corners = listOf(Vec2(.1, .1), Vec2(.8, .2), Vec2(.85, .8), Vec2(.1, .9))
+        for (aspect in listOf(.5, 1.5)) {
+            val settings = PhotoCorrection(quad = FourPointCorrection(corners, 2.5))
+            val mapping = PhotoCorrectionMapping(settings, aspect)
+            val (a, b, c, d) = corners.map { settings.forward(it, aspect) }
+            assertEquals(a.y, b.y, 1e-8)
+            assertEquals(b.x, c.x, 1e-8)
+            assertEquals(c.y, d.y, 1e-8)
+            assertEquals(d.x, a.x, 1e-8)
+            assertEquals(2.5, (b.x - a.x) * aspect / (d.y - a.y), 1e-8)
+            for (i in 0..10) for (j in 0..10) {
+                val point = Vec2(i / 10.0, j / 10.0)
+                val out = settings.forward(point, aspect)
+                val u = (out.x - mapping.left) / mapping.width
+                val v = (out.y - mapping.top) / mapping.height
+                assertTrue(u in 0.0..1.0 && v in 0.0..1.0)
+                val source = mapping.source(u, v)
+                assertEquals(point.x, source.x, 1e-8)
+                assertEquals(point.y, source.y, 1e-8)
+            }
+        }
+        val result = correctPhoto(IntArray(600) { 0xff00ff00.toInt() }, 30, 20,
+            PhotoCorrection(quad = FourPointCorrection(corners)), 24)
+        assertTrue(result.pixels.contains(-1) && result.pixels.contains(0xff00ff00.toInt()))
+        assertEquals(24, maxOf(result.width, result.height))
+    }
+
+    @Test fun rejectsCrossedCornersInvalidRatiosAndHorizonInsidePhoto() {
+        val square = listOf(Vec2(.1, .1), Vec2(.9, .1), Vec2(.9, .9), Vec2(.1, .9))
+        assertTrue(FourPointCorrection(square).valid())
+        assertFalse(FourPointCorrection(square.reversed()).valid())
+        assertFalse(FourPointCorrection(square.drop(1)).valid())
+        assertFalse(FourPointCorrection(square.take(3) + square.first()).valid())
+        assertFalse(FourPointCorrection(listOf(Vec2(.49, .4), Vec2(.51, .4)) + square.takeLast(2)).valid())
+        for (ratio in listOf(0.0, -1.0, Double.NaN, Double.POSITIVE_INFINITY)) {
+            assertFalse(FourPointCorrection(square, ratio).valid())
+        }
+    }
 }

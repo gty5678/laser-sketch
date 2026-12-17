@@ -53,7 +53,7 @@ class FloorToolTest {
         assertEquals(floor, editor.document.floors["floor-1"])
     }
 
-    @Test fun floorWarningTracksTheLastFailedTapUntilSuccessOrToolChange() {
+    @Test fun floorWarningTracksTheLastFailedTapUntilSuccess() {
         val editor = SketchEditor(SketchDocument(walls = rectangle().associateBy(Wall::id)))
         editor.setTool(ToolType.BOARD)
         editor.placement = editor.placement.copy(boardFloor = true)
@@ -66,7 +66,49 @@ class FloorToolTest {
         tap(editor, click) // Same material, no document change.
         assertTrue(editor.state.openFloorAnchors.isEmpty())
         tap(editor, outside)
+        editor.placement = editor.placement.copy(boardFloor = false)
         editor.setTool(ToolType.SELECT)
+        editor.cancelPointer()
+        assertEquals(listOf(outside), editor.state.openFloorAnchors)
+        editor.restore(SketchDocument())
+        assertTrue(editor.state.openFloorAnchors.isEmpty())
+    }
+
+    @Test fun warningSurvivesOtherEditsUntilTheOpeningIsClosed() {
+        val walls = rectangle().associateBy(Wall::id)
+        val floor = Floor("floor", click, BoardFill.WOOD)
+        val editor = SketchEditor(SketchDocument(walls = walls, floors = mapOf(floor.id to floor)))
+        assertTrue(editor.execute { it.copy(walls = it.walls - "right") })
+        editor.setTool(ToolType.WALL)
+        assertEquals(listOf(click), editor.state.openFloorAnchors)
+        assertTrue(editor.execute { it.copy(walls = it.walls - "left") })
+        assertEquals(listOf(click), editor.state.openFloorAnchors)
+        assertTrue(editor.undo())
+        assertEquals(listOf(click), editor.state.openFloorAnchors)
+        assertTrue(editor.redo())
+        assertEquals(listOf(click), editor.state.openFloorAnchors)
+        assertTrue(editor.execute { it.copy(walls = walls) })
+        assertTrue(editor.state.openFloorAnchors.isEmpty())
+        assertTrue(editor.document.floors.isEmpty())
+        assertTrue(editor.undo())
+        assertEquals(listOf(click), editor.state.openFloorAnchors)
+        assertTrue(editor.redo())
+        assertTrue(editor.state.openFloorAnchors.isEmpty())
+    }
+
+    @Test fun fillingAnotherRoomKeepsTheWarningForTheOpenRoom() {
+        val walls = rectangle() + wall("divider", 2000, 0, 2000, 3000)
+        val floor = Floor("floor", rightClick, BoardFill.WOOD)
+        val editor = SketchEditor(SketchDocument(walls = walls.associateBy(Wall::id),
+            floors = mapOf(floor.id to floor)))
+        assertTrue(editor.execute { it.copy(walls = it.walls - "right") })
+        editor.setTool(ToolType.BOARD)
+        editor.placement = editor.placement.copy(boardFloor = true)
+        assertTrue(tap(editor, click).documentChanged)
+        assertEquals(listOf(rightClick), editor.state.openFloorAnchors)
+        assertTrue(editor.undo())
+        assertEquals(listOf(rightClick), editor.state.openFloorAnchors)
+        assertTrue(editor.undo())
         assertTrue(editor.state.openFloorAnchors.isEmpty())
     }
 

@@ -21,28 +21,32 @@ class DrawingSettingsDialogInstrumentedTest {
     @Test fun draftsSubmitTogetherAndDismissNeverSubmits() {
         val visible = mutableStateOf(true)
         val applied = mutableListOf<Triple<String, String, Boolean>>()
+        val visibility = mutableListOf<Boolean>()
         var dismissed = 0
         compose.setContent { MaterialTheme { if (visible.value) {
             DrawingSettingsDialog("100", "2.6", true, DrawingSettingsLabels("Settings fixture", "Grid fixture", "Grid hint",
-                "Magnifier fixture", "Magnifier hint", "Apply fixture", "Cancel fixture", "Automatic dimensions fixture", "Invalid grid", "Invalid magnifier"),
-                { grid, magnifier, automatic -> applied += Triple(grid, magnifier, automatic); visible.value = false },
+                "Magnifier fixture", "Magnifier hint", "Apply fixture", "Cancel fixture", "Automatic dimensions fixture", "Invalid grid", "Invalid magnifier",
+                showAnnotations = "Show annotations"),
+                { grid, magnifier, automatic, show -> visibility += show; applied += Triple(grid, magnifier, automatic); visible.value = false },
                 { dismissed++; visible.value = false })
         } } }
         compose.onNodeWithContentDescription("Grid fixture").performTextReplacement("250.25")
         compose.onNodeWithContentDescription("Magnifier fixture").performTextReplacement("")
-        compose.onNodeWithText("Automatic dimensions fixture").assertIsOn().performClick().assertIsOff()
+        compose.onNodeWithText("Automatic dimensions fixture").performScrollTo().assertIsOn().performClick().assertIsOff()
+        compose.onNodeWithText("Show annotations").performScrollTo().assertIsOn().performClick().assertIsOff()
+        compose.onNodeWithText("Automatic dimensions fixture").assertIsNotEnabled()
         compose.runOnIdle { assertEquals(emptyList<Triple<String, String, Boolean>>(), applied) }
         compose.onNodeWithText("Apply fixture").performClick()
         compose.onNodeWithText("Invalid magnifier").assertIsDisplayed()
         compose.onNodeWithContentDescription("Grid fixture").assertTextContains("250.25")
-        compose.runOnIdle { assertEquals(0, applied.size) }
+        compose.runOnIdle { assertEquals(0, applied.size); assertEquals(0, visibility.size) }
         compose.onNodeWithContentDescription("Magnifier fixture").performTextReplacement("3")
         compose.onNodeWithText("Apply fixture").performClick()
         compose.runOnIdle { assertEquals(listOf(Triple("250.25", "3", false)), applied); visible.value = true }
         compose.onNodeWithContentDescription("Grid fixture").assertTextContains("100")
-        compose.onNodeWithText("Automatic dimensions fixture").assertIsOn().performClick()
+        compose.onNodeWithText("Automatic dimensions fixture").performScrollTo().assertIsOn().performClick()
         compose.onNodeWithText("Cancel fixture").performClick()
-        compose.runOnIdle { assertEquals(1, dismissed); assertEquals(1, applied.size) }
+        compose.runOnIdle { assertEquals(listOf(false), visibility); assertEquals(1, dismissed); assertEquals(1, applied.size) }
         compose.onNodeWithText("Settings fixture").assertDoesNotExist()
     }
 }

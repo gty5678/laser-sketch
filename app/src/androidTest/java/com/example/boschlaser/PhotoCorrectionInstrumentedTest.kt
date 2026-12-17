@@ -22,7 +22,9 @@ class PhotoCorrectionInstrumentedTest {
     @Test fun correctingNewPhotoThenReopeningKeepsBaseImageAndEmptyDocument() = importPhoto(true)
     @Test fun originalCanSkipCorrectionAndStartAnnotating() = importPhoto(false)
 
-    private fun importPhoto(apply: Boolean) {
+    @Test fun fourPointPreviewRequiresPairedDimensionsThenAllowsImport() = importPhoto(true, four = true)
+
+    private fun importPhoto(apply: Boolean, four: Boolean = false) {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val file = File.createTempFile("correction-fixture", ".png", context.cacheDir)
         val bitmap = Bitmap.createBitmap(120, 80, Bitmap.Config.ARGB_8888)
@@ -50,7 +52,40 @@ class PhotoCorrectionInstrumentedTest {
             assertTrue(pixels[centerX, offAxisY].red > 0.5f)
             assertTrue(pixels[offAxisX, centerY].red > 0.5f)
             assertTrue(pixels[offAxisX, offAxisY].red < 0.1f)
-            if (apply) {
+            if (four) {
+                compose.onNodeWithText(context.getString(R.string.photo_correction_quad)).performClick()
+                val canvas = compose.onNodeWithTag("photo-correction-preview")
+                val before = canvas.captureToImage().toPixelMap()
+                canvas.performTouchInput {
+                    val w = minOf(width.toFloat(), height * 1.5f)
+                    down(center - androidx.compose.ui.geometry.Offset(.35f * w, .35f * w / 1.5f))
+                }
+                val pressed = canvas.captureToImage().toPixelMap()
+                canvas.performTouchInput { up() }
+                val released = canvas.captureToImage().toPixelMap()
+                // A stationary press on the top-left handle must show the lens opposite it.
+                var changed = 0
+                for (x in before.width / 2 until before.width step 2) {
+                    for (y in before.height / 2 until before.height step 2) {
+                        if (before[x, y] != pressed[x, y]) {
+                            changed++
+                            assertEquals(before[x, y], released[x, y])
+                        }
+                    }
+                }
+                assertTrue(changed > 10)
+                canvas.performTouchInput {
+                    val w = minOf(width.toFloat(), height * 1.5f)
+                    val start = center - androidx.compose.ui.geometry.Offset(.35f * w, .35f * w / 1.5f)
+                    swipe(start, start + androidx.compose.ui.geometry.Offset(.1f * w, .03f * w))
+                }
+                val preview = compose.onNodeWithText(context.getString(R.string.photo_correction_preview))
+                compose.onNodeWithTag("quad-width").performTextInput("1200")
+                preview.assertIsNotEnabled()
+                compose.onNodeWithTag("quad-height").performTextInput("600")
+                preview.assertIsEnabled().performClick()
+                compose.onNodeWithText(context.getString(R.string.photo_correction_edit)).assertExists()
+            } else if (apply) {
                 compose.onNodeWithTag("photo-correction-rotation").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.SetProgress) { it(-15f) }
                 compose.onNodeWithTag("photo-correction-horizontal").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.SetProgress) { it(.2f) }
                 compose.onNodeWithTag("photo-correction-vertical").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.SetProgress) { it(-.1f) }
