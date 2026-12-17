@@ -188,7 +188,7 @@ app/build/outputs/apk/debug/app-debug.apk
 
 模拟器无需个人签名；真机需在 Signing & Capabilities 配置自己的开发团队，并开启 iPhone 开发者模式。仓库不保存个人证书或描述文件。
 
-Android release 当前仍使用 debug 签名且未启用优化；iOS 未配置 App Store 发布，两者均不能视为生产发布配置。
+Android release 由 GitHub Actions 签名，当前未启用优化；iOS 未配置 App Store 发布，两者均不能视为生产发布配置。
 
 ## 测试
 
@@ -289,7 +289,9 @@ Android 与 iOS 共用 Kotlin 核心、Compose 界面组件、绘制场景和矢
 
 推送以 `v` 开头的标签（例如 `git tag v1.0.0` 后执行 `git push origin v1.0.0`）会触发 [Release Android APK](.github/workflows/release-android.yml)。工作流将触发发布的标签传给 Gradle 构建 APK，跳过测试，然后创建对应的 GitHub Release 并上传 `LaserSketch.apk`。重新运行会替换同名附件。
 
-当前 CI 使用临时 debug 签名，不同构建可能无法覆盖安装。请先导出项目备份，避免因卸载丢失本地数据。
+本地 Gradle 生成未签名的 `app-release-unsigned.apk`。GitHub Actions 在独立步骤使用仓库 Secrets `KEYSTORE_BASE64`（密钥库的 Base64）、`KEYSTORE_PASSWORD`、`KEY_ALIAS` 和 `KEY_PASSWORD` 签名并验证 APK。缺少凭据、签名失败或检测到 Android Debug 证书时停止发布。请保管好同一份签名密钥用于后续更新。
+
+v1.0.0 使用临时 debug 签名，无法直接覆盖升级到正式签名版。卸载会清除本地数据，请提前导出项目并备份其他数据。
 
 发布标签采用 `v主版本.次版本.修订号`，各段不允许多余的前导零，次版本和修订号均为 0–99。应用的 `versionName` 去掉标签开头的 `v`，`versionCode` 按「主版本 × 10000 + 次版本 × 100 + 修订号」计算，范围为 1–2100000000。格式错误或超出范围会中止发布。
 

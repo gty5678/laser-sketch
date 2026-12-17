@@ -34,9 +34,7 @@ android {
 
     buildTypes {
         release {
-            // Temporary installable release build. Replace with a private release
-            // keystore before publishing or distributing production updates.
-            signingConfig = signingConfigs.getByName("debug")
+            // GitHub Actions signs the unsigned APK after Gradle completes.
             optimization {
                 enable = false
             }
