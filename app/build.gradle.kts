@@ -3,6 +3,16 @@ plugins {
     alias(libs.plugins.compose.compiler)
 }
 
+val releaseVersion = providers.gradleProperty("releaseTag").orNull?.let { tag ->
+    val match = Regex("""v(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]?)\.(0|[1-9][0-9]?)""")
+        .matchEntire(tag)
+        ?: error("Expected vMAJOR.MINOR.PATCH with minor and patch in 0..99 and no leading zeros")
+    val (major, minor, patch) = match.destructured
+    val code = major.toLong() * 10_000 + minor.toInt() * 100 + patch.toInt()
+    require(code in 1L..2_100_000_000L) { "Android versionCode out of range: $code" }
+    tag.removePrefix("v") to code.toInt()
+}
+
 android {
     buildFeatures { compose = true }
     // Native Android adapters and Compose iOS use the same vector source files.
@@ -16,8 +26,8 @@ android {
         applicationId = "com.example.boschlaser"
         minSdk = 31
         targetSdk = 37
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = releaseVersion?.second ?: 1
+        versionName = releaseVersion?.first ?: "1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

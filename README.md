@@ -273,7 +273,7 @@ iOS 通过 CoreBluetooth 申请 Bluetooth 权限；选择照片使用系统 PHPi
 - 应用名称：`LaserSketch`
 - Gradle 项目名：`LaserSketch`
 - Application ID：`com.example.boschlaser`
-- Version：`1.0`（versionCode `1`）
+- 本地默认版本：`1.0`（versionCode `1`）
 
 Application ID 暂时保留为 `com.example.boschlaser`，以避免更换包名后影响已安装应用的数据和现有测试。
 
@@ -284,3 +284,13 @@ Application ID 暂时保留为 `com.example.boschlaser`，以避免更换包名�
 ## Android / iOS 双端开发
 
 Android 与 iOS 共用 Kotlin 核心、Compose 界面组件、绘制场景和矢量图标。iOS 工程为 `iosApp/LaserSketch.xcodeproj`，已接入草图属性与尺寸驱动、照片标注、`.lsk` 工程交换、系统分享及 CoreBluetooth 测距适配。用 `./scripts/check-mobile.sh` 同时验证两个应用，详细命令和实际验收边界见 [双端开发说明](docs/ios-migration.md)。iOS 模拟器无需个人签名；真机运行需在 Xcode 配置自己的开发团队，蓝牙还需 iPhone 与 Bosch GLM 联调。选择照片使用系统 PHPicker；保存相册申请添加照片权限，蓝牙连接申请 Bluetooth 权限。
+
+## Android APK 自动发布
+
+推送以 `v` 开头的标签（例如 `git tag v1.0.0` 后执行 `git push origin v1.0.0`）会触发 [Release Android APK](.github/workflows/release-android.yml)。工作流将触发发布的标签传给 Gradle 构建 APK，跳过测试，然后创建对应的 GitHub Release 并上传 `LaserSketch.apk`。重新运行会替换同名附件。
+
+当前 CI 使用临时 debug 签名，不同构建可能无法覆盖安装。请先导出项目备份，避免因卸载丢失本地数据。
+
+发布标签采用 `v主版本.次版本.修订号`，各段不允许多余的前导零，次版本和修订号均为 0–99。应用的 `versionName` 去掉标签开头的 `v`，`versionCode` 按「主版本 × 10000 + 次版本 × 100 + 修订号」计算，范围为 1–2100000000。格式错误或超出范围会中止发布。
+
+本地可用 `./gradlew :app:assembleRelease -PreleaseTag=v1.2.3` 构建版本 1.2.3（10203）。未传参数时保留本地默认版本。
