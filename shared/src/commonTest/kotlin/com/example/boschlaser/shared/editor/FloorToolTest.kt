@@ -53,6 +53,23 @@ class FloorToolTest {
         assertEquals(floor, editor.document.floors["floor-1"])
     }
 
+    @Test fun floorWarningTracksTheLastFailedTapUntilSuccessOrToolChange() {
+        val editor = SketchEditor(SketchDocument(walls = rectangle().associateBy(Wall::id)))
+        editor.setTool(ToolType.BOARD)
+        editor.placement = editor.placement.copy(boardFloor = true)
+        val outside = Vec2(-500.0, 900.0)
+        tap(editor, outside)
+        assertEquals(listOf(outside), editor.state.openFloorAnchors)
+        tap(editor, click)
+        assertTrue(editor.state.openFloorAnchors.isEmpty())
+        tap(editor, outside)
+        tap(editor, click) // Same material, no document change.
+        assertTrue(editor.state.openFloorAnchors.isEmpty())
+        tap(editor, outside)
+        editor.setTool(ToolType.SELECT)
+        assertTrue(editor.state.openFloorAnchors.isEmpty())
+    }
+
     @Test fun unenclosedTapFailsAndDragPansWithoutHistory() {
         val editor = SketchEditor(SketchDocument(walls = rectangle().associateBy(Wall::id)))
         editor.setTool(ToolType.BOARD)
@@ -105,9 +122,12 @@ class FloorToolTest {
         assertEquals(2, region.boundaries.size)
         assertTrue(editor.execute { it.copy(walls = it.walls - "right") })
         assertTrue(editor.document.floors.isEmpty())
+        assertEquals(listOf(click), editor.state.openFloorAnchors)
         assertTrue(editor.undo())
+        assertTrue(editor.state.openFloorAnchors.isEmpty())
         assertEquals(2, assertNotNull(editor.roomPlan().floorRegions(editor.document.floors.values).single().region).boundaries.size)
         assertTrue(editor.redo())
+        assertEquals(listOf(click), editor.state.openFloorAnchors)
         assertTrue(editor.document.floors.isEmpty())
     }
 
@@ -120,6 +140,7 @@ class FloorToolTest {
         assertTrue(editor.execute { it.copy(walls = it.walls + ("right" to wall("right", 4000, 0, 4000, 3000))) })
         assertTrue(editor.document.floors.isEmpty())
         assertNotNull(editor.roomPlan().at(click))
+        assertTrue(editor.state.openFloorAnchors.isEmpty())
         assertTrue(editor.undo())
         assertTrue(editor.undo())
         assertEquals(floor, editor.document.floors["floor"])
@@ -135,6 +156,7 @@ class FloorToolTest {
         assertTrue(left !== right)
         assertTrue(editor.execute { it.copy(walls = it.walls - "divider") })
         assertTrue(editor.document.floors.isEmpty())
+        assertTrue(editor.state.openFloorAnchors.isEmpty())
         assertTrue(editor.undo())
         assertEquals(floor, editor.document.floors["floor"])
         assertTrue(editor.roomPlan().at(rightClick) !== editor.roomPlan().at(click))
@@ -148,7 +170,7 @@ class FloorToolTest {
         assertEquals(floor, editor.document.floors["floor"])
     }
 
-    @Test fun committingWallDragThatOpensRoomRemovesFloorAndCancelKeepsIt() {
+    @Test fun committingWallDragThatResizesRoomRemovesFloorAndCancelKeepsIt() {
         val floor = Floor("floor", click, BoardFill.WOOD)
         val editor = SketchEditor(SketchDocument(walls = rectangle().associateBy(Wall::id),
             floors = mapOf(floor.id to floor)))
@@ -158,6 +180,15 @@ class FloorToolTest {
         editor.preview(MoveWallCommand("right", Vec2(5000.0, 0.0)))
         assertTrue(editor.commitEdit())
         assertTrue(editor.document.floors.isEmpty())
+        assertNotNull(editor.roomPlan().at(click))
+        assertTrue(editor.state.openFloorAnchors.isEmpty())
+        assertTrue(editor.undo())
+        assertEquals(floor, editor.document.floors["floor"])
+
+        assertTrue(editor.preview { it.copy(walls = it.walls - "right") })
+        assertTrue(editor.commitEdit())
+        assertNull(editor.roomPlan().at(click))
+        assertEquals(listOf(click), editor.state.openFloorAnchors)
         assertTrue(editor.undo())
         assertEquals(floor, editor.document.floors["floor"])
     }

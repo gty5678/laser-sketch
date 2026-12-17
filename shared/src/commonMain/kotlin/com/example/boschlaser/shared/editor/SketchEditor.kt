@@ -60,7 +60,10 @@ class SketchEditor(initial: SketchDocument = SketchDocument(), historyLimit: Int
     private val stairTool = com.example.boschlaser.shared.tool.StairTool()
     var placement = PlacementSettings()
         set(value) {
-            if (state.tool == ToolType.BOARD && value.boardFloor != field.boardFloor) cancelPointer()
+            if (state.tool == ToolType.BOARD && value.boardFloor != field.boardFloor) {
+                cancelPointer()
+                state = state.copy(openFloorAnchors = emptyList())
+            }
             val previous = field.stair
             field = value
             if (state.tool == ToolType.STAIR && previous != value.stair) {
@@ -246,7 +249,7 @@ class SketchEditor(initial: SketchDocument = SketchDocument(), historyLimit: Int
     fun setTool(tool: ToolType) {
         cancelPointer()
         wallTool.resetChain(this)
-        state = state.copy(tool = tool, selectedRoomId = null, selectedBoardVertex = null, selection = if (tool == ToolType.SELECT) state.selection else null,
+        state = state.copy(tool = tool, openFloorAnchors = emptyList(), selectedRoomId = null, selectedBoardVertex = null, selection = if (tool == ToolType.SELECT) state.selection else null,
             preview = null, snap = null, wallAnchor = null, wallEditSession = null, boxSelection = null)
     }
     fun startWallEdit(operation: WallEditOperation) {
@@ -343,7 +346,10 @@ class SketchEditor(initial: SketchDocument = SketchDocument(), historyLimit: Int
         if (approved == null) return false
         val before = document
         val changed = commands.execute(SketchCommand { approved }) { dropChangedFloors(before, it) }
-        if (changed) rememberMovedEndpoints(before)
+        if (changed) {
+            rememberMovedEndpoints(before)
+            updateFloorWarnings(before)
+        }
         refreshSelection()
         return changed
     }
@@ -369,6 +375,7 @@ class SketchEditor(initial: SketchDocument = SketchDocument(), historyLimit: Int
         val changed = commands.execute(command) { dropChangedFloors(before, it) }
         if (changed) {
             rememberMovedEndpoints(before)
+            updateFloorWarnings(before)
             state.boxSelection?.let { box ->
                 updateBoxSelection(box.selected.filterTo(mutableSetOf()) { SelectionManager.valid(document, it) != null })
             }
@@ -377,11 +384,18 @@ class SketchEditor(initial: SketchDocument = SketchDocument(), historyLimit: Int
         return changed
     }
 
+    private fun updateFloorWarnings(before: SketchDocument) {
+        val anchors = if (before.walls == document.walls) emptyList() else before.floors.values
+            .filter { it.id !in document.floors && roomPlan().at(it.anchor) == null }
+            .map { it.anchor }
+        state = state.copy(openFloorAnchors = anchors)
+    }
+
     /** A floor belongs to the room shape it was placed on; wall edits never spread or revive it. */
     private fun dropChangedFloors(before: SketchDocument, after: SketchDocument): SketchDocument {
         if (after.floors.isEmpty() || before.walls == after.walls) return after
-        val oldPlan = RoomPlan.from(before.walls.values)
-        val newPlan = RoomPlan.from(after.walls.values)
+        val oldPlan = roomPlans.get(before)
+        val newPlan = roomPlans.get(after)
         val stale = after.floors.values.filter { floor ->
             val old = oldPlan.at(floor.anchor)
             val current = newPlan.at(floor.anchor)
@@ -439,7 +453,9 @@ class SketchEditor(initial: SketchDocument = SketchDocument(), historyLimit: Int
 
     private fun navigateHistory(step: () -> Boolean): Boolean {
         cancelEdit()
+        val before = document
         val changed = step()
+        if (changed) updateFloorWarnings(before)
         select(null)
         if (state.boxSelection != null) updateBoxSelection(emptySet())
         return changed
@@ -449,6 +465,6 @@ class SketchEditor(initial: SketchDocument = SketchDocument(), historyLimit: Int
         commands.replace(pruneOrphanedFloors(document))
         lastMovedWallEndpoints.clear()
         wallTool.resetChain(this)
-        state = state.copy(selection = null, selectedRoomId = null, preview = null, wallAnchor = null, wallEditSession = null, boxSelection = null)
+        state = state.copy(openFloorAnchors = emptyList(), selection = null, selectedRoomId = null, preview = null, wallAnchor = null, wallEditSession = null, boxSelection = null)
     }
 }

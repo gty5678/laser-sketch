@@ -85,6 +85,23 @@ class StairFloorDrawingTest {
         assertTrue(ink, "Expected stair linework near $x,$y")
     }
 
+    @Test fun floorWarningStaysReadableAtCanvasEdgesAndSkipsOffscreenAnchors() {
+        fun inkAt(point: Vec2): Int {
+            val bitmap = ImageBitmap(160, 100)
+            CanvasDrawScope().draw(density, LayoutDirection.Ltr, Canvas(bitmap), Size(160f, 100f)) {
+                drawRect(Color.White)
+                drawFloorWarning(point, style.copy(openRoomLabel = "Room not enclosed"), measurer)
+            }
+            val pixels = bitmap.toPixelMap()
+            return (0 until 160).sumOf { x -> (0 until 100).count { y -> pixels[x, y].red < .5f } }
+        }
+        val center = inkAt(Vec2(80.0, 80.0))
+        assertTrue(center > 0)
+        assertTrue(inkAt(Vec2(1.0, 1.0)) == center)
+        assertTrue(inkAt(Vec2(159.0, 99.0)) == center)
+        assertTrue(inkAt(Vec2(-1.0, 50.0)) == 0)
+    }
+
     @Test fun straightStairCoversFloorPatternForUpAndDown() {
         val floorOnly = render(base)
         assertFloorPattern(floorOnly, 70, 140)

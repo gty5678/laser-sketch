@@ -32,7 +32,9 @@ internal class FloorTool : SketchTool {
         val tapped = start != null && last == null && Geometry.distance(start, context.screenPoint) <= context.dragThreshold
         cancel(editor)
         if (!tapped) return ToolUpdate()
-        val region = editor.roomRegionAt(point) ?: return ToolUpdate(failure = ToolFailure.FLOOR_NOT_ENCLOSED)
+        val region = editor.roomRegionAt(point)
+        editor.updateState(editor.state.copy(openFloorAnchors = if (region == null) listOf(point) else emptyList()))
+        if (region == null) return ToolUpdate(failure = ToolFailure.FLOOR_NOT_ENCLOSED)
         val fill = editor.placement.floorFill
         val existing = editor.floorForRegion(region)
         if (existing != null) {

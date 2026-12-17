@@ -82,6 +82,7 @@ data class EditorState(
     val dimensionFirst: com.example.boschlaser.shared.model.DimensionReference? = null,
     val dimensionGesture: DimensionGesture? = null,
     val selectedRoomId: String? = null,
+    val openFloorAnchors: List<Vec2> = emptyList(),
 )
 data class PlacementSettings(
     val wallThickness: Double = 240.0,
