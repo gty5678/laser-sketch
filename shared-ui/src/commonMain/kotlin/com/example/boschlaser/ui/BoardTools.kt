@@ -25,23 +25,53 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.example.boschlaser.shared.model.*
 
+/** Type choices of the board tool: the three board shapes plus the floor fill mode. */
+enum class BoardToolType { RECTANGLE, POLYGON, CIRCLE, FLOOR }
+
+fun BoardShape.toBoardToolType(): BoardToolType = when (this) {
+    BoardShape.RECTANGLE -> BoardToolType.RECTANGLE
+    BoardShape.POLYGON -> BoardToolType.POLYGON
+    BoardShape.CIRCLE -> BoardToolType.CIRCLE
+}
+
+fun BoardToolType.toBoardShape(): BoardShape? = when (this) {
+    BoardToolType.RECTANGLE -> BoardShape.RECTANGLE
+    BoardToolType.POLYGON -> BoardShape.POLYGON
+    BoardToolType.CIRCLE -> BoardShape.CIRCLE
+    BoardToolType.FLOOR -> null
+}
+
 @Composable
-fun BoardTools(shape: BoardShape?, fill: BoardFill, shapeLabels: List<String>, fillLabels: List<String>,
-    onShape: (BoardShape) -> Unit, onFill: (BoardFill) -> Unit) {
+fun BoardTools(type: BoardToolType?, fill: BoardFill, typeLabels: List<String>, fillLabels: List<String>,
+    onType: (BoardToolType) -> Unit, onFill: (BoardFill) -> Unit) {
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (shape != null) BoardSwitch(BoardShape.entries, shape, shapeLabels, "board-shape-switch", onShape) { value, color ->
-            val inset = 9.dp.toPx()
-            val width = size.width - 2 * inset
-            val height = size.height - 12.dp.toPx()
-            val top = 6.dp.toPx()
-            when (value) {
-                BoardShape.RECTANGLE -> drawRect(color, Offset(inset, top), Size(width, height), style = Stroke(1.5.dp.toPx()))
-                BoardShape.CIRCLE -> drawCircle(color, height / 2, Offset(size.width / 2, size.height / 2), style = Stroke(1.5.dp.toPx()))
-                BoardShape.POLYGON -> drawPath(Path().apply {
-                    moveTo(inset, top + height); lineTo(inset, top + height * .25f)
-                    lineTo(inset + width * .6f, top); lineTo(inset + width, top + height * .5f)
-                    lineTo(inset + width * .75f, top + height); close()
-                }, color, style = Stroke(1.5.dp.toPx()))
+        if (type != null) {
+            val choices = BoardToolType.entries.take(typeLabels.size)
+            require(choices.isNotEmpty() && choices.size == typeLabels.size) { "typeLabels must list the shown board types" }
+            BoardSwitch(choices, type, typeLabels, "board-shape-switch", onType) { value, color ->
+                val inset = 9.dp.toPx()
+                val width = size.width - 2 * inset
+                val height = size.height - 12.dp.toPx()
+                val top = 6.dp.toPx()
+                val stroke = 1.5.dp.toPx()
+                when (value) {
+                    BoardToolType.RECTANGLE -> drawRect(color, Offset(inset, top), Size(width, height), style = Stroke(stroke))
+                    BoardToolType.CIRCLE -> drawCircle(color, height / 2, Offset(size.width / 2, size.height / 2), style = Stroke(stroke))
+                    BoardToolType.POLYGON -> drawPath(Path().apply {
+                        moveTo(inset, top + height); lineTo(inset, top + height * .25f)
+                        lineTo(inset + width * .6f, top); lineTo(inset + width, top + height * .5f)
+                        lineTo(inset + width * .75f, top + height); close()
+                    }, color, style = Stroke(stroke))
+                    BoardToolType.FLOOR -> {
+                        drawRect(color, Offset(inset, top), Size(width, height), style = Stroke(stroke))
+                        val plank = height / 3f
+                        val thin = 1.dp.toPx()
+                        for (row in 1..2) drawLine(color, Offset(inset, top + plank * row), Offset(inset + width, top + plank * row), thin)
+                        drawLine(color, Offset(inset + width * .42f, top), Offset(inset + width * .42f, top + plank), thin)
+                        drawLine(color, Offset(inset + width * .68f, top + plank), Offset(inset + width * .68f, top + plank * 2), thin)
+                        drawLine(color, Offset(inset + width * .34f, top + plank * 2), Offset(inset + width * .34f, top + height), thin)
+                    }
+                }
             }
         }
         BoardSwitch(BoardFill.entries, fill, fillLabels, "board-fill-switch", onFill) { value, color ->

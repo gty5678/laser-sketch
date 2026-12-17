@@ -434,6 +434,9 @@
     <string name="room_hint">Tap inside an enclosed room to add or edit its label</string>
     <string name="room_unresolved">Room boundary changed or overlaps another label.</string>
     <string name="room_not_enclosed">Tap an open floor area enclosed by walls.</string>
+    <string name="sketch_tool_floor">Floor</string>
+    <string name="floor_hint">Tap inside a room enclosed by walls to fill its floor with the current material</string>
+    <string name="floor_not_enclosed">Tap inside a room enclosed by walls.</string>
     <string name="room_invalid">Enter a valid name for this room.</string>
     <string name="room_properties">Room properties</string>
     <string name="room_unit">Unit</string>

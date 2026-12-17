@@ -72,11 +72,15 @@ internal fun IosSketchProperties(editor: SketchEditor, accept: (SketchCommand) -
                 StairTools(stair, ::label) { accept(UpdateStairCommand(it)) }
             }
             is Selection.Board -> document.boards[selection.id]?.let { board ->
-                BoardTools(board.shape, board.fill, listOf(label("board_rectangle"), label("board_polygon"), label("board_circle")), listOf(label("board_white"), label("board_grid"), label("board_wood")), { accept(UpdateBoardCommand(board.withShape(it))) },
+                BoardTools(board.shape.toBoardToolType(), board.fill, listOf(label("board_rectangle"), label("board_polygon"), label("board_circle")), listOf(label("board_white"), label("board_grid"), label("board_wood")), { accept(UpdateBoardCommand(board.withShape(it.toBoardShape() ?: board.shape))) },
                     { accept(UpdateBoardCommand(board.copy(fill = it))) })
                 if (board.shape == BoardShape.POLYGON) {
                     Text(label("board_vertex_hint"))
                 }
+            }
+            is Selection.Floor -> document.floors[selection.id]?.let { floor ->
+                BoardTools(null, floor.fill, emptyList(), listOf(label("board_white"), label("board_grid"), label("board_wood")), {},
+                    { accept(UpdateFloorCommand(floor.copy(fill = it))) })
             }
             is Selection.Wall -> document.walls[selection.id]?.let { wall ->
                 IosElevation(wall.id, wall.height, accept)

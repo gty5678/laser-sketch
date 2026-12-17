@@ -60,7 +60,7 @@ internal class BoxSelectTool : SketchTool {
         if (dimension != null) return Selection.Dimension(dimension.id)
         val hit = editor.hitTestEngine.hitTest(document, point, HitTestContext(
             context.endpointTolerance, context.openingTolerance, context.columnTolerance, context.wallTolerance,
-        )).firstOrNull()
+        ), editor.roomPlan()).firstOrNull()
         return when (hit) {
             is HitResult.Wall -> Selection.Wall(hit.wallId)
             is HitResult.WallEndpoint -> Selection.Wall(hit.wallId)
@@ -69,6 +69,7 @@ internal class BoxSelectTool : SketchTool {
             is HitResult.Decoration -> Selection.Decoration(hit.decorationId)
             is HitResult.Stair -> Selection.Stair(hit.stairId)
             is HitResult.Board -> Selection.Board(hit.boardId)
+            is HitResult.Floor -> Selection.Floor(hit.floorId)
             is HitResult.Note -> null
             null -> null
         }

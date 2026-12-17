@@ -434,6 +434,9 @@
     <string name="room_hint">벽으로 둘러싸인 공간을 눌러 라벨 추가 또는 편집</string>
     <string name="room_unresolved">공간 경계가 바뀌었거나 같은 공간에 다른 라벨이 있습니다.</string>
     <string name="room_not_enclosed">벽으로 둘러싸인 공간의 안쪽을 누르세요.</string>
+    <string name="sketch_tool_floor">바닥</string>
+    <string name="floor_hint">벽으로 둘러싸인 공간의 안쪽을 눌러 현재 재질로 바닥을 채우세요</string>
+    <string name="floor_not_enclosed">벽으로 둘러싸인 공간의 안쪽을 누르세요.</string>
     <string name="room_invalid">올바른 공간 이름을 입력하세요.</string>
     <string name="room_properties">공간 속성</string>
     <string name="room_unit">단위</string>

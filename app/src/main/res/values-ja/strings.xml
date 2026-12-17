@@ -434,6 +434,9 @@
     <string name="room_hint">壁で囲まれた部屋をタップしてラベルを追加・編集</string>
     <string name="room_unresolved">部屋の境界が変わったか、同じ部屋に別のラベルがあります。</string>
     <string name="room_not_enclosed">壁で囲まれた部屋の内側をタップしてください。</string>
+    <string name="sketch_tool_floor">床</string>
+    <string name="floor_hint">壁で囲まれた部屋の内側をタップし、選択中の素材で床を敷き詰めます</string>
+    <string name="floor_not_enclosed">壁で囲まれた部屋の内側をタップしてください。</string>
     <string name="room_invalid">有効な部屋名を入力してください。</string>
     <string name="room_properties">部屋のプロパティ</string>
     <string name="room_unit">単位</string>

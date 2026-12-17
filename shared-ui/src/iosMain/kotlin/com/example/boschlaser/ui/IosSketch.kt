@@ -81,6 +81,7 @@ internal fun IosSketch(project: Project, platform: IosPlatform, services: IosApp
             notice = label(when (it) {
                 com.example.boschlaser.shared.tool.ToolFailure.INVALID_BOARD -> "board_invalid"
                 com.example.boschlaser.shared.tool.ToolFailure.ROOM_NOT_ENCLOSED -> "room_not_enclosed"
+                com.example.boschlaser.shared.tool.ToolFailure.FLOOR_NOT_ENCLOSED -> "floor_not_enclosed"
                 else -> "invalid_value"
             })
         }
@@ -214,10 +215,22 @@ internal fun IosSketch(project: Project, platform: IosPlatform, services: IosApp
                     ToolType.STAIR -> StairTools(editor.placement.stair, ::label) {
                         editor.placement = editor.placement.copy(stair = it); update()
                     }
-                    ToolType.BOARD -> BoardTools(editor.placement.boardShape, editor.placement.boardFill,
-                        listOf(label("board_rectangle"), label("board_polygon"), label("board_circle")), listOf(label("board_white"), label("board_grid"), label("board_wood")),
-                        { editor.cancelPointer(); editor.placement = editor.placement.copy(boardShape = it); update() },
-                        { editor.placement = editor.placement.copy(boardFill = it); update() })
+                    ToolType.BOARD -> BoardTools(
+                        if (editor.placement.boardFloor) BoardToolType.FLOOR else editor.placement.boardShape.toBoardToolType(),
+                        if (editor.placement.boardFloor) editor.placement.floorFill else editor.placement.boardFill,
+                        listOf(label("board_rectangle"), label("board_polygon"), label("board_circle"), label("floor")),
+                        listOf(label("board_white"), label("board_grid"), label("board_wood")),
+                        { type ->
+                            editor.cancelPointer()
+                            editor.placement = if (type == BoardToolType.FLOOR) editor.placement.copy(boardFloor = true)
+                            else editor.placement.copy(boardFloor = false, boardShape = type.toBoardShape() ?: BoardShape.RECTANGLE)
+                            update()
+                        },
+                        { fill ->
+                            editor.placement = if (editor.placement.boardFloor) editor.placement.copy(floorFill = fill)
+                            else editor.placement.copy(boardFill = fill)
+                            update()
+                        })
                     ToolType.WALL -> DrawingWallTools(editor.placement.alignment, label("control_line"), lineLabels, label("wall_thickness"),
                         { editor.placement = editor.placement.copy(alignment = it); update() }, { creation = "wall" }, editor.placement.wallFill,
                         listOf(label("wall_fill_blank"), label("wall_fill_hatch"), label("wall_fill_black")),
@@ -307,7 +320,7 @@ internal fun IosSketch(project: Project, platform: IosPlatform, services: IosApp
                     },
                     content = { IosSketchProperties(editor, ::accept, ::update) })
             }, guidance = {
-                Text(boxGuidance ?: notice ?: label(if (editor.state.wallEditSession != null) "wall_edit_hint" else if (editor.state.tool == ToolType.PAN) "pan_hint" else if (editor.state.tool == ToolType.STAIR) "stair_hint" else if (editor.state.tool == ToolType.ROOM) "room_hint" else if (editor.state.tool == ToolType.BOARD) "board_hint" else if (editor.state.tool == ToolType.DIMENSION) "dimension_hint" else if (editor.state.tool == ToolType.NOTE) "note_hint" else "sketch_hint"),
+                Text(boxGuidance ?: notice ?: label(if (editor.state.wallEditSession != null) "wall_edit_hint" else if (editor.state.tool == ToolType.PAN) "pan_hint" else if (editor.state.tool == ToolType.STAIR) "stair_hint" else if (editor.state.tool == ToolType.ROOM) "room_hint" else if (editor.state.tool == ToolType.BOARD && editor.placement.boardFloor) "floor_hint" else if (editor.state.tool == ToolType.BOARD) "board_hint" else if (editor.state.tool == ToolType.DIMENSION) "dimension_hint" else if (editor.state.tool == ToolType.NOTE) "note_hint" else "sketch_hint"),
                     style = MaterialTheme.typography.bodySmall, maxLines = 1)
                 Text(label("sketch_counts").replace("%w", editor.document.walls.size.toString())
                     .replace("%o", editor.document.openings.size.toString()).replace("%c", editor.document.columns.size.toString()),

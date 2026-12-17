@@ -1,5 +1,6 @@
 package com.example.boschlaser.shared.geometry
 
+import com.example.boschlaser.shared.model.Floor
 import com.example.boschlaser.shared.model.RoomLabel
 import com.example.boschlaser.shared.model.SketchDocument
 import com.example.boschlaser.shared.model.Wall
@@ -39,6 +40,7 @@ class RoomRegion internal constructor(val outline: List<Vec2>, val holes: List<L
 
 data class RoomQuantity(val label: RoomLabel, val region: RoomRegion?, val duplicate: Boolean = false)
 data class RoomEdit(val anchor: Vec2, val label: RoomLabel?, val region: RoomRegion?)
+data class FloorRegion(val floor: Floor, val region: RoomRegion?)
 
 class RoomPlan private constructor(private val regions: List<RoomRegion>) {
     fun at(point: Vec2): RoomRegion? = regions.firstOrNull { it.contains(point) }
@@ -50,6 +52,15 @@ class RoomPlan private constructor(private val regions: List<RoomRegion>) {
             val region = at(label.anchor)
             if (region != null && !assigned.add(region)) RoomQuantity(label, null, duplicate = true)
             else RoomQuantity(label, region)
+        }
+    }
+
+    // A merged region keeps the first floor only, matching the room label rule.
+    fun floorRegions(floors: Collection<Floor>): List<FloorRegion> {
+        val assigned = mutableSetOf<RoomRegion>()
+        return floors.map { floor ->
+            val region = at(floor.anchor)?.takeIf { assigned.add(it) }
+            FloorRegion(floor, region)
         }
     }
 

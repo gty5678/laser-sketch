@@ -42,6 +42,7 @@ internal class SketchCoreProjection {
             decorations = projected.decorations,
             stairs = projected.stairs,
             boards = projected.boards,
+            floors = projected.floors,
             rooms = projected.rooms,
             walls = projected.walls.map { walls[document.walls.getValue(it.id)] ?: it },
             columns = projected.columns.map { columns[document.columns.getValue(it.id)] ?: it },

@@ -15,6 +15,7 @@ sealed interface Selection {
     data class Decoration(override val id: String) : Selection
     data class Stair(override val id: String) : Selection
     data class Board(override val id: String) : Selection
+    data class Floor(override val id: String) : Selection
     data class Note(override val id: String) : Selection
 }
 sealed interface SketchPreview {
@@ -96,7 +97,9 @@ data class PlacementSettings(
     val decoration: com.example.boschlaser.shared.model.Decoration = com.example.boschlaser.shared.model.Decoration("placement"),
     val stair: com.example.boschlaser.shared.model.Stair = com.example.boschlaser.shared.model.Stair("placement"),
     val boardShape: com.example.boschlaser.shared.model.BoardShape = com.example.boschlaser.shared.model.BoardShape.RECTANGLE,
+    val boardFloor: Boolean = false,
     val boardFill: com.example.boschlaser.shared.model.BoardFill = com.example.boschlaser.shared.model.BoardFill.WHITE,
+    val floorFill: com.example.boschlaser.shared.model.BoardFill = com.example.boschlaser.shared.model.BoardFill.WOOD,
 ) {
     init {
         require(columnWidth.isFinite() && columnWidth >= 50.0)

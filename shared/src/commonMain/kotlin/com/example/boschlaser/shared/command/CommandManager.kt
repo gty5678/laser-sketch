@@ -1,6 +1,7 @@
 package com.example.boschlaser.shared.command
 
 import com.example.boschlaser.shared.model.Decoration
+import com.example.boschlaser.shared.model.Floor
 import com.example.boschlaser.shared.model.Note
 import com.example.boschlaser.shared.model.Stair
 import com.example.boschlaser.shared.model.RoomLabel
@@ -15,7 +16,7 @@ import com.example.boschlaser.shared.model.WallDimension
 class CommandManager(initial: SketchDocument = SketchDocument(), private val historyLimit: Int = 100) {
     init { require(historyLimit > 0) }
     var document: SketchDocument = initial.copy(
-        rooms = initial.rooms.toMap(), notes = initial.notes.toMap(), walls = initial.walls.toMap(), openings = initial.openings.toMap(), columns = initial.columns.toMap(), dimensions = initial.dimensions.toMap(), boards = initial.boards.toMap(), stairs = initial.stairs.toMap(), decorations = initial.decorations.toMap(),
+        rooms = initial.rooms.toMap(), notes = initial.notes.toMap(), walls = initial.walls.toMap(), openings = initial.openings.toMap(), columns = initial.columns.toMap(), dimensions = initial.dimensions.toMap(), boards = initial.boards.toMap(), floors = initial.floors.toMap(), stairs = initial.stairs.toMap(), decorations = initial.decorations.toMap(),
     )
         private set
     private val undoStack = ArrayDeque<DocumentDelta>()
@@ -23,8 +24,9 @@ class CommandManager(initial: SketchDocument = SketchDocument(), private val his
     val canUndo get() = undoStack.isNotEmpty()
     val canRedo get() = redoStack.isNotEmpty()
 
-    fun execute(command: SketchCommand): Boolean {
-        val updated = command.apply(document) ?: return false
+    fun execute(command: SketchCommand, transform: (SketchDocument) -> SketchDocument = { it }): Boolean {
+        val applied = command.apply(document) ?: return false
+        val updated = transform(applied)
         if (updated == document) return false
         val delta = DocumentDelta.between(document, updated)
         document = updated
@@ -47,7 +49,7 @@ class CommandManager(initial: SketchDocument = SketchDocument(), private val his
     }
     fun replace(document: SketchDocument) {
         this.document = document.copy(rooms = document.rooms.toMap(), notes = document.notes.toMap(), walls = document.walls.toMap(),
-            openings = document.openings.toMap(), columns = document.columns.toMap(), dimensions = document.dimensions.toMap(), boards = document.boards.toMap(), stairs = document.stairs.toMap(), decorations = document.decorations.toMap())
+            openings = document.openings.toMap(), columns = document.columns.toMap(), dimensions = document.dimensions.toMap(), boards = document.boards.toMap(), floors = document.floors.toMap(), stairs = document.stairs.toMap(), decorations = document.decorations.toMap())
         undoStack.clear()
         redoStack.clear()
     }
@@ -65,6 +67,8 @@ private data class DocumentDelta(
     val stairOrder: Pair<List<String>, List<String>>?,
     val boards: Map<String, EntityChange<Board>>,
     val boardOrder: Pair<List<String>, List<String>>?,
+    val floors: Map<String, EntityChange<Floor>>,
+    val floorOrder: Pair<List<String>, List<String>>?,
     val walls: Map<String, EntityChange<Wall>>,
     val openings: Map<String, EntityChange<Opening>>,
     val columns: Map<String, EntityChange<Column>>,
@@ -80,6 +84,7 @@ private data class DocumentDelta(
         decorations = applyChanges(document.decorations, decorations, decorationOrder, forward),
         stairs = applyChanges(document.stairs, stairs, stairOrder, forward),
         boards = applyChanges(document.boards, boards, boardOrder, forward),
+        floors = applyChanges(document.floors, floors, floorOrder, forward),
         walls = applyChanges(document.walls, walls, wallOrder, forward),
         openings = applyChanges(document.openings, openings, openingOrder, forward),
         columns = applyChanges(document.columns, columns, columnOrder, forward),
@@ -92,6 +97,7 @@ private data class DocumentDelta(
             changes(before.decorations, after.decorations), order(before.decorations, after.decorations),
             changes(before.stairs, after.stairs), order(before.stairs, after.stairs),
             changes(before.boards, after.boards), order(before.boards, after.boards),
+            changes(before.floors, after.floors), order(before.floors, after.floors),
             changes(before.walls, after.walls), changes(before.openings, after.openings), changes(before.columns, after.columns),
             changes(before.dimensions, after.dimensions),
             order(before.walls, after.walls), order(before.openings, after.openings), order(before.columns, after.columns),

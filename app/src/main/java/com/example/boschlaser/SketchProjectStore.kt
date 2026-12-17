@@ -59,6 +59,7 @@ data class SketchState(
     val decorations: List<com.example.boschlaser.shared.model.Decoration> = emptyList(),
     val stairs: List<com.example.boschlaser.shared.model.Stair> = emptyList(),
     val boards: List<com.example.boschlaser.shared.model.Board> = emptyList(),
+    val floors: List<com.example.boschlaser.shared.model.Floor> = emptyList(),
     val rooms: List<com.example.boschlaser.shared.model.RoomLabel> = emptyList(),
     val walls: List<SketchWall> = emptyList(),
     val columns: List<SketchColumn> = emptyList(),
@@ -178,6 +179,9 @@ object SketchProjectStore {
             put("id", board.id); put("fill", board.fill.name); put("shape", board.shape.name)
             put("vertices", JSONArray().apply { board.vertices.forEach { point -> put(JSONArray().put(point.x).put(point.y)) } })
         }) } })
+        if (state.floors.isNotEmpty()) put("floors", JSONArray().apply { state.floors.forEach { floor -> put(JSONObject().apply {
+            put("id", floor.id); put("x", floor.anchor.x); put("y", floor.anchor.y); put("fill", floor.fill.name)
+        }) } })
         put("walls", JSONArray().apply { state.walls.forEach { wall -> put(JSONObject().apply {
             put("id", wall.id); point("start", wall.start); point("end", wall.end)
             put("height", wall.height); put("thickness", wall.thickness); wall.measuredLength?.let { put("measuredLength", it) }
@@ -223,6 +227,12 @@ object SketchProjectStore {
             }, com.example.boschlaser.shared.model.BoardFill.valueOf(item.getString("fill"))).let { board ->
                 if (item.has("shape")) board.copy(shape = com.example.boschlaser.shared.model.BoardShape.valueOf(item.getString("shape"))) else board
             }
+        },
+        floors = data.optJSONArray("floors").objects().map { item ->
+            com.example.boschlaser.shared.model.Floor(item.getString("id"),
+                com.example.boschlaser.shared.geometry.Vec2(item.getDouble("x"), item.getDouble("y")),
+                runCatching { com.example.boschlaser.shared.model.BoardFill.valueOf(item.optString("fill", "WOOD")) }
+                    .getOrDefault(com.example.boschlaser.shared.model.BoardFill.WOOD))
         },
         walls = data.optJSONArray("walls").objects().map { item -> SketchWall(
             item.optString("id", UUID.randomUUID().toString()), item.point("start"), item.point("end"),

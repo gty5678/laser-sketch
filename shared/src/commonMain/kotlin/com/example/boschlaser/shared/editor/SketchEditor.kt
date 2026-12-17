@@ -8,8 +8,11 @@ import com.example.boschlaser.shared.command.UpdateNoteCommand
 import com.example.boschlaser.shared.model.Note
 import com.example.boschlaser.shared.model.SketchDocument
 import com.example.boschlaser.shared.geometry.Vec2
+import com.example.boschlaser.shared.geometry.Geometry
 import com.example.boschlaser.shared.geometry.RoomEdit
+import com.example.boschlaser.shared.geometry.RoomPlan
 import com.example.boschlaser.shared.geometry.RoomPlanCache
+import com.example.boschlaser.shared.geometry.RoomRegion
 import com.example.boschlaser.shared.model.RoomLabel
 import com.example.boschlaser.shared.model.RoomUnit
 import com.example.boschlaser.shared.tool.RoomTool
@@ -57,6 +60,7 @@ class SketchEditor(initial: SketchDocument = SketchDocument(), historyLimit: Int
     private val stairTool = com.example.boschlaser.shared.tool.StairTool()
     var placement = PlacementSettings()
         set(value) {
+            if (state.tool == ToolType.BOARD && value.boardFloor != field.boardFloor) cancelPointer()
             val previous = field.stair
             field = value
             if (state.tool == ToolType.STAIR && previous != value.stair) {
@@ -65,6 +69,7 @@ class SketchEditor(initial: SketchDocument = SketchDocument(), historyLimit: Int
         }
     var continuousWallDrawing: Boolean = true
     private val wallTool = WallTool()
+    private val floorTool = com.example.boschlaser.shared.tool.FloorTool()
     private val tools: Map<ToolType, SketchTool> = mapOf(
         ToolType.ROOM to RoomTool(roomDefaultName),
         ToolType.DECORATION to com.example.boschlaser.shared.tool.DecorationTool(),
@@ -82,6 +87,13 @@ class SketchEditor(initial: SketchDocument = SketchDocument(), historyLimit: Int
     private val roomPlans = RoomPlanCache()
 
     fun roomQuantities() = roomPlans.quantities(document)
+
+    internal fun roomPlan() = roomPlans.get(document)
+
+    internal fun roomRegionAt(point: Vec2) = roomPlan().at(point)
+
+    internal fun floorForRegion(region: com.example.boschlaser.shared.geometry.RoomRegion) =
+        document.floors.values.firstOrNull { roomPlan().at(it.anchor) === region }
 
     fun selectedRoom(): RoomEdit? = state.selectedRoomId?.let(::roomForLabel)
 
@@ -131,6 +143,12 @@ class SketchEditor(initial: SketchDocument = SketchDocument(), historyLimit: Int
         if (id in current.rooms) current.copy(rooms = current.rooms - id) else null
     }
 
+    fun setFloorFill(id: String, fill: com.example.boschlaser.shared.model.BoardFill): Boolean {
+        val floor = document.floors[id] ?: return false
+        if (floor.fill == fill) return false
+        return execute(com.example.boschlaser.shared.command.UpdateFloorCommand(floor.copy(fill = fill)))
+    }
+
     /** Adds a validated note atomically and selects it. Blank or overlong text is rejected. */
     fun addNote(text: String, anchor: Vec2, leader: Vec2? = null): Boolean {
         val trimmed = text.trim()
@@ -165,7 +183,11 @@ class SketchEditor(initial: SketchDocument = SketchDocument(), historyLimit: Int
     }
 
     private val boxSelectTool = BoxSelectTool()
-    private val activeTool get() = if (state.boxSelection != null) boxSelectTool else tools.getValue(state.tool)
+    private val activeTool get() = when {
+        state.boxSelection != null -> boxSelectTool
+        state.tool == ToolType.BOARD && placement.boardFloor -> floorTool
+        else -> tools.getValue(state.tool)
+    }
 
     fun setBoxSelectionEnabled(enabled: Boolean) {
         setTool(ToolType.SELECT)
@@ -200,7 +222,7 @@ class SketchEditor(initial: SketchDocument = SketchDocument(), historyLimit: Int
     }
     /** OK closes the confirmed polygon; incomplete one/two-point drafts are discarded. */
     fun finishBoardPlacement(): com.example.boschlaser.shared.tool.ToolUpdate {
-        if (state.tool != ToolType.BOARD) return com.example.boschlaser.shared.tool.ToolUpdate()
+        if (state.tool != ToolType.BOARD || placement.boardFloor) return com.example.boschlaser.shared.tool.ToolUpdate()
         var changed = false
         val points = state.boardPoints
         if (placement.boardShape == com.example.boschlaser.shared.model.BoardShape.POLYGON && points.size >= 3) {
@@ -288,7 +310,7 @@ class SketchEditor(initial: SketchDocument = SketchDocument(), historyLimit: Int
     }
     fun undoPlacement(): Boolean = when (state.tool) {
         ToolType.STAIR -> if (state.stairAnchor != null) { cancelPointer(); true } else undo()
-        ToolType.BOARD -> if (state.boardPoints.isNotEmpty()) {
+        ToolType.BOARD -> if (!placement.boardFloor && state.boardPoints.isNotEmpty()) {
             val points = state.boardPoints.dropLast(1)
             state = state.copy(boardPoints = points, preview = points.takeIf { it.isNotEmpty() }?.let { SketchPreview.Board(it) })
             true
@@ -320,7 +342,7 @@ class SketchEditor(initial: SketchDocument = SketchDocument(), historyLimit: Int
         clearSelectionGesture()
         if (approved == null) return false
         val before = document
-        val changed = commands.execute(SketchCommand { approved })
+        val changed = commands.execute(SketchCommand { approved }) { dropChangedFloors(before, it) }
         if (changed) rememberMovedEndpoints(before)
         refreshSelection()
         return changed
@@ -344,7 +366,7 @@ class SketchEditor(initial: SketchDocument = SketchDocument(), historyLimit: Int
     fun execute(command: SketchCommand): Boolean {
         cancelEdit()
         val before = document
-        val changed = commands.execute(command)
+        val changed = commands.execute(command) { dropChangedFloors(before, it) }
         if (changed) {
             rememberMovedEndpoints(before)
             state.boxSelection?.let { box ->
@@ -353,6 +375,38 @@ class SketchEditor(initial: SketchDocument = SketchDocument(), historyLimit: Int
         }
         refreshSelection()
         return changed
+    }
+
+    /** A floor belongs to the room shape it was placed on; wall edits never spread or revive it. */
+    private fun dropChangedFloors(before: SketchDocument, after: SketchDocument): SketchDocument {
+        if (after.floors.isEmpty() || before.walls == after.walls) return after
+        val oldPlan = RoomPlan.from(before.walls.values)
+        val newPlan = RoomPlan.from(after.walls.values)
+        val stale = after.floors.values.filter { floor ->
+            val old = oldPlan.at(floor.anchor)
+            val current = newPlan.at(floor.anchor)
+            old == null || current == null || !sameRegion(old, current)
+        }.mapTo(mutableSetOf()) { it.id }
+        return if (stale.isEmpty()) after else after.copy(floors = after.floors.filterKeys { it !in stale })
+    }
+
+    private fun sameRegion(first: RoomRegion, second: RoomRegion): Boolean =
+        sameRing(first.outline, second.outline) && first.holes.size == second.holes.size &&
+            first.holes.all { hole -> second.holes.any { sameRing(hole, it) } }
+
+    private fun sameRing(first: List<Vec2>, second: List<Vec2>): Boolean {
+        if (first.size != second.size) return false
+        if (first.isEmpty()) return true
+        return first.indices.any { shift ->
+            first.indices.all { index -> Geometry.distance(first[index], second[(index + shift) % first.size]) <= 1e-6 }
+        }
+    }
+
+    private fun pruneOrphanedFloors(document: SketchDocument): SketchDocument {
+        if (document.floors.isEmpty()) return document
+        val plan = RoomPlan.from(document.walls.values)
+        val orphaned = document.floors.values.filter { plan.at(it.anchor) == null }.mapTo(mutableSetOf()) { it.id }
+        return if (orphaned.isEmpty()) document else document.copy(floors = document.floors.filterKeys { it !in orphaned })
     }
     fun undo(): Boolean = navigateHistory(commands::undo)
     fun redo(): Boolean = navigateHistory(commands::redo)
@@ -366,7 +420,7 @@ class SketchEditor(initial: SketchDocument = SketchDocument(), historyLimit: Int
     }
     fun restore(document: SketchDocument) {
         cancelPointer()
-        commands.replace(document)
+        commands.replace(pruneOrphanedFloors(document))
         lastMovedWallEndpoints.clear()
         wallTool.resetChain(this)
         state = state.copy(selection = null, selectedRoomId = null, preview = null, wallAnchor = null, wallEditSession = null, boxSelection = null)

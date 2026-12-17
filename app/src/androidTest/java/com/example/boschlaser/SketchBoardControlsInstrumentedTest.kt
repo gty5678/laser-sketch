@@ -29,9 +29,9 @@ class SketchBoardControlsInstrumentedTest {
 
     @Test fun graphicalSwitchesAreIndependentSingleSelections() {
         compose.setContent {
-            var shape by remember { mutableStateOf(BoardShape.RECTANGLE) }
+            var type by remember { mutableStateOf(BoardToolType.RECTANGLE) }
             var fill by remember { mutableStateOf(BoardFill.WHITE) }
-            BoardTools(shape,fill,listOf("Rectangle","Polygon","Circle"),listOf("White","Grid","Wood"),{ shape = it },{ fill = it })
+            BoardTools(type,fill,listOf("Rectangle","Polygon","Circle"),listOf("White","Grid","Wood"),{ type = it },{ fill = it })
         }
         compose.onNodeWithContentDescription("Circle").performClick().assertIsSelected()
         compose.onNodeWithContentDescription("Rectangle").assertIsNotSelected()

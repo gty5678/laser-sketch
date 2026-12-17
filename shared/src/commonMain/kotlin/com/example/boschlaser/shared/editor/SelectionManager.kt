@@ -13,6 +13,7 @@ object SelectionManager {
         is Selection.Decoration -> selection.takeIf { it.id in document.decorations }
         is Selection.Stair -> selection.takeIf { it.id in document.stairs }
         is Selection.Board -> selection.takeIf { it.id in document.boards }
+        is Selection.Floor -> selection.takeIf { it.id in document.floors }
         null -> null
     }
 
@@ -25,6 +26,7 @@ object SelectionManager {
         is Selection.Decoration -> DeleteDecorationCommand(selection.id)
         is Selection.Stair -> DeleteStairCommand(selection.id)
         is Selection.Board -> DeleteBoardCommand(selection.id)
+        is Selection.Floor -> DeleteFloorCommand(selection.id)
     }
 
     internal fun deleteAll(selections: Set<Selection>) = SketchCommand { document ->

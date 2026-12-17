@@ -29,7 +29,7 @@ class SelectTool : SketchTool {
         }
         val hit = editor.hitTestEngine.hitTest(doc, point, HitTestContext(context.endpointTolerance,
             context.openingTolerance, context.columnTolerance, context.wallTolerance,
-            (editor.state.selection as? Selection.Wall)?.id)).firstOrNull()
+            (editor.state.selection as? Selection.Wall)?.id), editor.roomPlan()).firstOrNull()
         val selectedNote = (previousSelection as? Selection.Note)?.let { doc.notes[it.id] }
         val noteLeader = selectedNote?.leader?.takeIf { Geometry.distance(it, point) <= context.endpointTolerance }
         val noteId = (context.noteId ?: (hit as? HitResult.Note)?.noteId)?.takeIf { it in doc.notes }
@@ -103,6 +103,7 @@ class SelectTool : SketchTool {
                     is HitResult.Decoration -> Selection.Decoration(hit.decorationId)
                     is HitResult.Stair -> Selection.Stair(hit.stairId)
                     is HitResult.Board -> Selection.Board(hit.boardId)
+                    is HitResult.Floor -> Selection.Floor(hit.floorId)
                     is HitResult.Opening -> Selection.Opening(hit.openingId)
                     is HitResult.Column -> Selection.Column(hit.columnId)
                     is HitResult.Wall -> Selection.Wall(hit.wallId)
@@ -114,6 +115,7 @@ class SelectTool : SketchTool {
                     is Selection.Decoration -> SelectionGestureTarget.Decoration(selection.id)
                     is Selection.Stair -> SelectionGestureTarget.Stair(selection.id)
                     is Selection.Board -> SelectionGestureTarget.Board(selection.id)
+                    is Selection.Floor -> SelectionGestureTarget.Pan
                     is Selection.Wall -> SelectionGestureTarget.WallBody(selection.id)
                     is Selection.Column -> SelectionGestureTarget.Column(selection.id)
                     is Selection.Opening -> SelectionGestureTarget.Opening(selection.id)

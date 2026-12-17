@@ -266,6 +266,9 @@
 "room_hint" = "Tap inside an enclosed room to add or edit its label";
 "room_unresolved" = "Room boundary changed or overlaps another label.";
 "room_not_enclosed" = "Tap an open floor area enclosed by walls.";
+"floor" = "Floor";
+"floor_hint" = "Tap inside a room enclosed by walls to fill its floor with the current material";
+"floor_not_enclosed" = "Tap inside a room enclosed by walls.";
 "room_invalid" = "Enter a valid name for this room.";
 "room_properties" = "Room properties";
 "room_open_label" = "Room not enclosed";

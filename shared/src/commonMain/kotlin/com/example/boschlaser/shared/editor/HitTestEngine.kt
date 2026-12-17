@@ -4,6 +4,7 @@ import com.example.boschlaser.shared.geometry.ColumnGeometry
 import com.example.boschlaser.shared.geometry.Geometry
 import com.example.boschlaser.shared.geometry.NoteGeometry
 import com.example.boschlaser.shared.geometry.OpeningGeometry
+import com.example.boschlaser.shared.geometry.RoomPlan
 import com.example.boschlaser.shared.geometry.Vec2
 import com.example.boschlaser.shared.geometry.WallGeometry
 import com.example.boschlaser.shared.model.Column
@@ -18,6 +19,7 @@ sealed interface HitResult {
     data class Decoration(val decorationId: String) : HitResult
     data class Stair(val stairId: String) : HitResult
     data class Board(val boardId: String) : HitResult
+    data class Floor(val floorId: String) : HitResult
     data class Wall(val wallId: String) : HitResult
     data class WallEndpoint(val wallId: String, val endpoint: com.example.boschlaser.shared.topology.WallEndpoint) : HitResult
     data class Opening(val openingId: String) : HitResult
@@ -40,7 +42,7 @@ data class HitTestContext(
 
 class HitTestEngine {
     /** Selected locator endpoints precede other endpoints, symbols, columns and wall bodies. */
-    fun hitTest(document: SketchDocument, point: Vec2, context: HitTestContext): List<HitResult> = buildList {
+    fun hitTest(document: SketchDocument, point: Vec2, context: HitTestContext, roomPlan: RoomPlan? = null): List<HitResult> = buildList {
         val selected = context.selectedWallId?.let(document.walls::get)
         val walls = listOfNotNull(selected) + document.walls.values.toList().asReversed().filter { it.id != selected?.id }
         walls.forEach { wall ->
@@ -65,6 +67,13 @@ class HitTestEngine {
         document.stairs.values.toList().asReversed().forEach { if (it.contains(point)) add(HitResult.Stair(it.id)) }
         document.boards.values.toList().asReversed().forEach { if (it.contains(point)) add(HitResult.Board(it.id)) }
         document.notes.values.toList().asReversed().forEach { if (NoteGeometry.hitsLeader(it, point, context.wallTolerance)) add(HitResult.Note(it.id)) }
+        if (document.floors.isNotEmpty()) {
+            val plan = roomPlan ?: RoomPlan.from(document.walls.values)
+            plan.floorRegions(document.floors.values).asReversed().forEach { item ->
+                val region = item.region ?: return@forEach
+                if (region.contains(point)) add(HitResult.Floor(item.floor.id))
+            }
+        }
     }
 
     fun hitsWall(wall: Wall, point: Vec2, tolerance: Double): Boolean {
@@ -105,5 +114,12 @@ class HitTestEngine {
         document.stairs.values.toList().asReversed().forEach { if (it.contains(point)) add(HitResult.Stair(it.id)) }
         document.boards.values.toList().asReversed().forEach { if (it.contains(point)) add(HitResult.Board(it.id)) }
         document.notes.values.toList().asReversed().forEach { if (NoteGeometry.hitsLeader(it, point, tolerance)) add(HitResult.Note(it.id)) }
+        if (document.floors.isNotEmpty()) {
+            val plan = RoomPlan.from(document.walls.values)
+            plan.floorRegions(document.floors.values).asReversed().forEach { item ->
+                val region = item.region ?: return@forEach
+                if (region.contains(point)) add(HitResult.Floor(item.floor.id))
+            }
+        }
     }
 }

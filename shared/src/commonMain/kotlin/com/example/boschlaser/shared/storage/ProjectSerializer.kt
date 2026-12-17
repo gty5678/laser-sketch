@@ -44,7 +44,7 @@ object ProjectSerializer {
             val metadata = ProjectManifest(manifest.string("projectId"), manifest.string("name"), manifest.long("updatedAt"))
             val assets = unique(manifest.array("assets").map { asset(it.obj()) }) { it.id }
             val sketch = parseMetadata(files.getValue("sketch.json")).obj()
-            sketch.keys("formatVersion", "walls", "openings", "columns", "bindings", "dimensions", "boards", "stairs", "decorations", "rooms", "notes")
+            sketch.keys("formatVersion", "walls", "openings", "columns", "bindings", "dimensions", "boards", "floors", "stairs", "decorations", "rooms", "notes")
             if (sketch.int("formatVersion") != 1) fail(ProjectFormatFailure.UNSUPPORTED_VERSION)
             val notes = sketch["notes"]?.array()?.map { note(it.obj()) }.orEmpty()
             val rooms = sketch["rooms"]?.array()?.map { item ->
@@ -53,7 +53,7 @@ object ProjectSerializer {
                 val unit = data.optionalString("unit")?.let { RoomUnit.valueOf(it) } ?: RoomUnit.METERS
                 RoomLabel(data.string("id"), data.string("name"), data.vector("anchor"), unit)
             }.orEmpty()
-            val document = SketchDocument(rooms = unique(rooms) { it.id }, notes = unique(notes) { it.id }, decorations = unique(sketch["decorations"]?.array()?.map { decoration(it.obj()) }.orEmpty()) { it.id }, stairs = unique(sketch["stairs"]?.array()?.map { stair(it.obj()) }.orEmpty()) { it.id }, boards = unique(sketch["boards"]?.array()?.map { board(it.obj()) }.orEmpty()) { it.id }, walls = unique(sketch.array("walls").map { wall(it.obj()) }) { it.id },
+            val document = SketchDocument(rooms = unique(rooms) { it.id }, notes = unique(notes) { it.id }, decorations = unique(sketch["decorations"]?.array()?.map { decoration(it.obj()) }.orEmpty()) { it.id }, stairs = unique(sketch["stairs"]?.array()?.map { stair(it.obj()) }.orEmpty()) { it.id }, boards = unique(sketch["boards"]?.array()?.map { board(it.obj()) }.orEmpty()) { it.id }, floors = unique(sketch["floors"]?.array()?.map { floor(it.obj()) }.orEmpty()) { it.id }, walls = unique(sketch.array("walls").map { wall(it.obj()) }) { it.id },
                 openings = unique(sketch.array("openings").map { opening(it.obj()) }) { it.id },
                 columns = unique(sketch.array("columns").map { column(it.obj()) }) { it.id },
                 dimensions = unique(sketch["dimensions"]?.array()?.map { dimension(it.obj()) }.orEmpty()) { it.id })
@@ -104,6 +104,9 @@ object ProjectSerializer {
         } }))
         if (project.sketch.boards.isNotEmpty()) put("boards", JsonArray(project.sketch.boards.values.map { board -> buildJsonObject {
             put("id", board.id); put("fill", board.fill.name); put("shape", board.shape.name); put("vertices", JsonArray(board.vertices.map { point(it.x,it.y) }))
+        } }))
+        if (project.sketch.floors.isNotEmpty()) put("floors", JsonArray(project.sketch.floors.values.map { floor -> buildJsonObject {
+            put("id", floor.id); put("anchor", point(floor.anchor.x, floor.anchor.y)); put("fill", floor.fill.name)
         } }))
         if (project.sketch.dimensions.isNotEmpty()) put("dimensions", JsonArray(project.sketch.dimensions.values.map { dimension -> buildJsonObject {
             put("id", dimension.id)
@@ -221,6 +224,11 @@ object ProjectSerializer {
         val points = data.array("vertices").map { val p = it.coordinates(); Vec2(p.first, p.second) }
         return Board(data.string("id"), points, BoardFill.valueOf(data.string("fill")),
             data.optionalString("shape")?.let(BoardShape::valueOf) ?: Board.inferShape(points))
+    }
+    private fun floor(data: JsonObject): Floor {
+        data.keys("id", "anchor", "fill")
+        return Floor(data.string("id"), data.vector("anchor"),
+            data.optionalString("fill")?.let(BoardFill::valueOf) ?: BoardFill.WOOD)
     }
     private fun column(data: JsonObject): Column = when (data.string("type")) {
         "RECTANGLE" -> {

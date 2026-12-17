@@ -1,6 +1,9 @@
 package com.example.boschlaser
 
 import com.example.boschlaser.shared.geometry.RoomEdit
+import com.example.boschlaser.ui.BoardToolType
+import com.example.boschlaser.ui.toBoardShape
+import com.example.boschlaser.ui.toBoardToolType
 import com.example.boschlaser.ui.RoomPropertiesDialog
 import com.example.boschlaser.ui.RoomPropertiesPanel
 import com.example.boschlaser.ui.RoomPropertyLabels
@@ -480,7 +483,7 @@ class SketchActivity : AppCompatActivity() {
                                 currentMode == SketchMode.STAIR -> R.string.stair_hint
                                 currentMode == SketchMode.ROOM -> R.string.room_hint
                                 currentMode == SketchMode.NOTE -> R.string.sketch_note_hint
-                                currentMode == SketchMode.BOARD -> R.string.board_hint
+                                currentMode == SketchMode.BOARD -> if (sketchView.boardFloor) R.string.floor_hint else R.string.board_hint
                                 currentMode == SketchMode.WALL -> R.string.sketch_wall_chain_hint
                                 else -> R.string.sketch_selection_gestures_hint
                             })
@@ -652,17 +655,54 @@ class SketchActivity : AppCompatActivity() {
     @Composable
     private fun BoardControls(id: String? = null) {
         var revision by remember { mutableStateOf(0) }
-        val fill = id?.let { sketchView.renderDocument().boards[it]?.fill } ?: sketchView.boardFill
-        key(revision) {
-            com.example.boschlaser.ui.BoardTools(id?.let { sketchView.renderDocument().boards[it]?.shape } ?: sketchView.boardShape, fill,
-                listOf(getString(R.string.board_rectangle), getString(R.string.board_polygon), getString(R.string.board_circle)),
-                listOf(getString(R.string.board_white), getString(R.string.board_grid), getString(R.string.board_wood)),
-                { if (id == null) sketchView.boardShape = it else sketchView.setBoardShape(id, it); revision++ },
-                { if (id == null) sketchView.boardFill = it else sketchView.setBoardFill(id, it); revision++ })
-        }
         val board = id?.let { sketchView.renderDocument().boards[it] }
+        val floorType = id == null && sketchView.boardFloor
+        val type = if (floorType) BoardToolType.FLOOR else (board?.shape ?: sketchView.boardShape).toBoardToolType()
+        val fill = when {
+            id != null -> board?.fill ?: sketchView.boardFill
+            floorType -> sketchView.floorFill
+            else -> sketchView.boardFill
+        }
+        val typeLabels = if (id != null) listOf(getString(R.string.board_rectangle), getString(R.string.board_polygon), getString(R.string.board_circle))
+            else listOf(getString(R.string.board_rectangle), getString(R.string.board_polygon), getString(R.string.board_circle), getString(R.string.sketch_tool_floor))
+        key(revision) {
+            com.example.boschlaser.ui.BoardTools(type, fill, typeLabels,
+                listOf(getString(R.string.board_white), getString(R.string.board_grid), getString(R.string.board_wood)),
+                { selected ->
+                    if (id != null) {
+                        selected.toBoardShape()?.let { sketchView.setBoardShape(id, it) }
+                    } else if (selected == BoardToolType.FLOOR) {
+                        sketchView.boardFloor = true
+                    } else {
+                        sketchView.boardFloor = false
+                        selected.toBoardShape()?.let { sketchView.boardShape = it }
+                    }
+                    revision++
+                },
+                { selected ->
+                    when {
+                        id != null -> sketchView.setBoardFill(id, selected)
+                        floorType -> sketchView.floorFill = selected
+                        else -> sketchView.boardFill = selected
+                    }
+                    revision++
+                })
+        }
         if (board?.shape == com.example.boschlaser.shared.model.BoardShape.POLYGON) {
             androidx.compose.material3.Text(getString(R.string.board_vertex_hint))
+        }
+    }
+    @Composable
+    private fun FloorControls(id: String? = null) {
+        var revision by remember { mutableStateOf(0) }
+        val fill = id?.let { sketchView.renderDocument().floors[it]?.fill } ?: sketchView.floorFill
+        key(revision) {
+            com.example.boschlaser.ui.BoardTools(null, fill, emptyList(),
+                listOf(getString(R.string.board_white), getString(R.string.board_grid), getString(R.string.board_wood)), {},
+                { selected ->
+                    if (id == null) sketchView.floorFill = selected else sketchView.setFloorFill(id, selected)
+                    revision++
+                })
         }
     }
     private fun hideProperties() {
@@ -677,6 +717,7 @@ class SketchActivity : AppCompatActivity() {
             is SketchSelection.Decoration -> getString(R.string.sketch_tool_decoration)
             is SketchSelection.Stair -> getString(R.string.sketch_tool_stair)
             is SketchSelection.Board -> getString(R.string.sketch_tool_board)
+            is SketchSelection.Floor -> getString(R.string.sketch_tool_floor)
             is SketchSelection.Dimension -> getString(R.string.sketch_dimension_properties)
             is SketchSelection.Note -> getString(R.string.sketch_note_properties)
             is SketchSelection.Wall -> getString(R.string.sketch_wall_properties)
@@ -703,6 +744,7 @@ class SketchActivity : AppCompatActivity() {
                     is SketchSelection.Decoration -> DecorationControls(selection.id)
                     is SketchSelection.Stair -> StairControls(selection.id)
                     is SketchSelection.Board -> BoardControls(selection.id)
+                    is SketchSelection.Floor -> FloorControls(selection.id)
                     is SketchSelection.Dimension -> Unit
                     is SketchSelection.Note -> NoteProperties(selection.id)
                     is SketchSelection.Wall -> WallProperties(selection.wall.id)

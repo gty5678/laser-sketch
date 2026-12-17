@@ -266,6 +266,9 @@
 "room_hint" = "點擊封閉房間內部，新增或編輯房間標籤";
 "room_unresolved" = "房間邊界已變更，或同一房間內已有其他標籤。";
 "room_not_enclosed" = "請點擊由牆體圍合的房間內部。";
+"floor" = "地板";
+"floor_hint" = "點擊由牆體圍合的房間內部，按目前材質鋪滿地面";
+"floor_not_enclosed" = "請點擊由牆體圍合的房間內部。";
 "room_invalid" = "請輸入有效的房間名稱。";
 "room_properties" = "房間屬性";
 "room_open_label" = "房間未閉合";

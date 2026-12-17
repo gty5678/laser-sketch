@@ -79,6 +79,16 @@ internal fun DrawScope.drawSketchScene(document: SketchDocument, state: EditorSt
     fun highlighted(target: Selection) = target == selection ||
         (box != null && (target in box.selected || target in box.candidates || target in box.dependent))
     if (options.showGrid) drawSketchGrid(viewport, sizePx, options.gridStepMm, style.grid)
+    val roomPlan = if (document.floors.isNotEmpty() || (options.showRoomLabels && document.rooms.isNotEmpty()))
+        geometryCache?.rooms?.get(document) ?: RoomPlan.from(document.walls.values) else null
+    roomPlan?.let { plan ->
+        plan.floorRegions(document.floors.values).forEach { item ->
+            val region = item.region ?: return@forEach
+            val selected = highlighted(Selection.Floor(item.floor.id))
+            drawSketchFloor(region, item.floor.fill, viewport,
+                if (selected) style.selectedControls.line else style.controls.line, selected)
+        }
+    }
     document.boards.values.forEach { drawSketchBoard(it.vertices, it.fill, viewport,
         if (highlighted(Selection.Board(it.id))) style.selectedControls.line else style.controls.line, highlighted(Selection.Board(it.id)), it.shape, state.selectedBoardVertex.takeIf { _ -> selection == Selection.Board(it.id) },
         showControls = false) }
@@ -120,8 +130,7 @@ internal fun DrawScope.drawSketchScene(document: SketchDocument, state: EditorSt
         }
     }
     if (options.showRoomLabels && document.rooms.isNotEmpty()) {
-        val rooms = geometryCache?.rooms?.quantities(document)
-            ?: RoomPlan.from(document.walls.values).quantities(document.rooms.values)
+        val rooms = roomPlan?.quantities(document.rooms.values) ?: RoomPlan.from(document.walls.values).quantities(document.rooms.values)
         rooms.forEach { quantity ->
             if (!options.showSelection && quantity.region == null) return@forEach
             drawSketchRoom(quantity, viewport, options.showSelection && state.selectedRoomId == quantity.label.id,

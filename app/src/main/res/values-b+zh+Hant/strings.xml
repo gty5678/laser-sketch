@@ -434,6 +434,9 @@
     <string name="room_hint">點擊封閉房間內部，新增或編輯房間標籤</string>
     <string name="room_unresolved">房間邊界已變更，或同一房間內已有其他標籤。</string>
     <string name="room_not_enclosed">請點擊由牆體圍合的房間內部。</string>
+    <string name="sketch_tool_floor">地板</string>
+    <string name="floor_hint">點擊由牆體圍合的房間內部，按目前材質鋪滿地面</string>
+    <string name="floor_not_enclosed">請點擊由牆體圍合的房間內部。</string>
     <string name="room_invalid">請輸入有效的房間名稱。</string>
     <string name="room_properties">房間屬性</string>
     <string name="room_unit">單位</string>

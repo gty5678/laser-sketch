@@ -76,6 +76,7 @@ sealed class SketchSelection {
     data class Decoration(val id: String) : SketchSelection()
     data class Stair(val id: String) : SketchSelection()
     data class Board(val id: String) : SketchSelection()
+    data class Floor(val id: String) : SketchSelection()
     data class Wall(val wall: SketchWall) : SketchSelection()
     data class Column(val column: SketchColumn) : SketchSelection()
     data class Opening(val opening: SketchOpening) : SketchSelection()
@@ -699,8 +700,17 @@ class SketchView @JvmOverloads constructor(
     }
     var boardShape = com.example.boschlaser.shared.model.BoardShape.RECTANGLE
         set(value) { editor.cancelPointer(); field = value; editor.placement = placementSettings(); requestRender() }
+    var boardFloor = false
+        set(value) { editor.cancelPointer(); field = value; editor.placement = placementSettings(); requestRender() }
     var boardFill = com.example.boschlaser.shared.model.BoardFill.WHITE
         set(value) { field = value; editor.placement = placementSettings(); requestRender() }
+    var floorFill = com.example.boschlaser.shared.model.BoardFill.WOOD
+        set(value) { field = value; editor.placement = placementSettings(); requestRender() }
+    fun setFloorFill(id: String, fill: com.example.boschlaser.shared.model.BoardFill): Boolean {
+        if (!editor.setFloorFill(id, fill)) return false
+        requestRender(); onStateChanged?.invoke(); notifySelection()
+        return true
+    }
     fun finishBoardPlacement(): Boolean {
         val result = editor.finishBoardPlacement()
         if (result.failure != null) {
@@ -733,7 +743,7 @@ class SketchView @JvmOverloads constructor(
         SketchWallControlLine.INNER -> WallAlignment.LEFT
         SketchWallControlLine.OUTER -> WallAlignment.RIGHT
     }, defaultDoorWidth.toDouble(), defaultWindowWidth.toDouble(), placementDoorStyle,
-        placementColumnWidth, placementColumnDepth, placementColumnRotation, columnFill = drawingColumnFill, wallFill = drawingWallFill, boardShape = boardShape, boardFill = boardFill, stair = placementStair, decoration = placementDecoration)
+        placementColumnWidth, placementColumnDepth, placementColumnRotation, columnFill = drawingColumnFill, wallFill = drawingWallFill, boardShape = boardShape, boardFloor = boardFloor, boardFill = boardFill, floorFill = floorFill, stair = placementStair, decoration = placementDecoration)
 
     private fun sceneDrawingStyle(density: Density): SketchSceneStyle =
         androidSketchDrawingStyle(context, density, COLUMN_ROTATION_HANDLE_RADIUS_DP * density.density).copy(
@@ -836,6 +846,9 @@ class SketchView @JvmOverloads constructor(
         if (update?.failure == com.example.boschlaser.shared.tool.ToolFailure.ROOM_NOT_ENCLOSED) {
             android.widget.Toast.makeText(this.context, R.string.room_not_enclosed, android.widget.Toast.LENGTH_SHORT).show()
         }
+        if (update?.failure == com.example.boschlaser.shared.tool.ToolFailure.FLOOR_NOT_ENCLOSED) {
+            android.widget.Toast.makeText(this.context, R.string.floor_not_enclosed, android.widget.Toast.LENGTH_SHORT).show()
+        }
         if (update?.failure == com.example.boschlaser.shared.tool.ToolFailure.INVALID_BOARD) {
             android.widget.Toast.makeText(this.context, R.string.board_invalid, android.widget.Toast.LENGTH_SHORT).show()
         }
@@ -859,6 +872,7 @@ class SketchView @JvmOverloads constructor(
                 is Selection.Decoration -> selectEntity(selection)
                 is Selection.Stair -> selectEntity(selection)
                 is Selection.Board -> selectEntity(selection)
+                is Selection.Floor -> selectEntity(selection)
                 is Selection.Wall -> selectWall(selection.id)
                 is Selection.Column -> selectColumn(selection.id)
                 is Selection.Opening -> selectOpening(selection.id)
@@ -898,12 +912,12 @@ class SketchView @JvmOverloads constructor(
             (14f / scale).toDouble(), max(18f / scale, 140f).toDouble(), (12f / scale).toDouble(),
             if (gridSnapEnabled) gridDisplayStepForScale(scale).toDouble() else null,
             rotationHandleColumnId = rotationHandleId, viewportScale = scale.toDouble(),
-            dragThreshold = if (editor.state.boxSelection != null || mode == SketchMode.NOTE || mode == SketchMode.STAIR || mode == SketchMode.DIMENSION || editor.state.selectionGesture?.target is SelectionGestureTarget.Dimension ||
+            dragThreshold = if (editor.state.boxSelection != null || mode == SketchMode.NOTE || mode == SketchMode.STAIR || mode == SketchMode.DIMENSION || (mode == SketchMode.BOARD && boardFloor) || editor.state.selectionGesture?.target is SelectionGestureTarget.Dimension ||
                 editor.state.selectionGesture?.target is SelectionGestureTarget.FaceDimension ||
                 editor.state.selectionGesture?.target is SelectionGestureTarget.Room || editor.state.selectionGesture?.tapRoomId != null ||
-                editor.state.selection is Selection.Note || editor.state.selectionGesture?.target is SelectionGestureTarget.Note ||
+                editor.state.selection is Selection.Note || editor.state.selection is Selection.Floor || editor.state.selectionGesture?.target is SelectionGestureTarget.Note ||
                 editor.state.selectionGesture?.target is SelectionGestureTarget.NoteLeader ||
-                editor.state.selectionGesture?.tapSelection is Selection.Note)
+                editor.state.selectionGesture?.tapSelection is Selection.Note || editor.state.selectionGesture?.tapSelection is Selection.Floor)
                 android.view.ViewConfiguration.get(this.context).scaledTouchSlop.toDouble() else 2.0,
             dimensionLabelId = if (event.actionMasked == MotionEvent.ACTION_DOWN ||
                 (editor.state.boxSelection != null && event.actionMasked == MotionEvent.ACTION_UP))
@@ -1018,6 +1032,7 @@ class SketchView @JvmOverloads constructor(
             editor.state.selection is Selection.Decoration -> SketchSelection.Decoration(editor.state.selection!!.id)
             editor.state.selection is Selection.Stair -> SketchSelection.Stair(editor.state.selection!!.id)
             editor.state.selection is Selection.Board -> SketchSelection.Board(editor.state.selection!!.id)
+            editor.state.selection is Selection.Floor -> SketchSelection.Floor(editor.state.selection!!.id)
             editor.state.selection is Selection.Dimension -> SketchSelection.Dimension(editor.state.selection!!.id)
             editor.state.selection is Selection.Note -> SketchSelection.Note(editor.state.selection!!.id)
             selectedWallId != null -> selectedWall()?.let(SketchSelection::Wall)

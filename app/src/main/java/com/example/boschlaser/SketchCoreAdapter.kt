@@ -51,6 +51,7 @@ internal fun SketchState.toDocument(): SketchDocument {
         decorations = decorations.associateBy { it.id },
         stairs = stairs.associateBy { it.id },
         boards = boards.associateBy { it.id },
+        floors = floors.associateBy { it.id },
         rooms = rooms.associateBy { it.id },
         openings = openings.filter { it.wallId in coreWalls }.associate { opening ->
             val host = coreWalls.getValue(opening.wallId)
@@ -72,6 +73,7 @@ internal fun SketchDocument.toSketchState() = SketchState(
     decorations = decorations.values.toList(),
     stairs = stairs.values.toList(),
     boards = boards.values.toList(),
+    floors = floors.values.toList(),
     rooms = rooms.values.toList(),
     walls = walls.values.map { it.toSketchWall() },
     columns = columns.values.map { column -> when (column) {
