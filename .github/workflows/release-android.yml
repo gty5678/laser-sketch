@@ -25,6 +25,7 @@ jobs:
       - name: Build release APK
         shell: bash
         run: |
+          sed -i 's|mirrors.huaweicloud.com/gradle/|services.gradle.org/distributions/|' gradle/wrapper/gradle-wrapper.properties
           if ! ./gradlew :app:assembleRelease "-PreleaseTag=$GITHUB_REF_NAME" --console=plain 2>&1 | tee "$RUNNER_TEMP/build.log"; then
             grep -A12 -E 'What went wrong|^ERROR:|^e: |^Exception in thread' "$RUNNER_TEMP/build.log" | head -25 | while IFS= read -r line; do
               echo "::error::${line//%/%25}"
