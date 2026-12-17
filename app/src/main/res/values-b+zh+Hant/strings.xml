@@ -133,6 +133,7 @@
     <string name="sketch_undo_empty">沒有可撤銷的操作</string>
     <string name="sketch_selection_required">請先選擇物件</string>
     <string name="sketch_action_straighten">將牆體拉成水平或垂直</string>
+    <string name="sketch_action_straighten_stair">將樓梯拉成水平或垂直</string>
     <string name="sketch_wall_required">請先選擇牆體</string>
     <string name="annotation_tool_move">移動標註</string>
     <string name="annotation_tool_dimension">尺寸標註</string>

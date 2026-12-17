@@ -10,6 +10,25 @@ import com.example.boschlaser.shared.model.*
 import kotlin.test.*
 
 class SketchWallZoomDrawingTest {
+    @Test fun enclosedSpaceKeepsCanvasVisibleWhenWallsAreCached() {
+        val corners = listOf(Vec2(0.0, 0.0), Vec2(1600.0, 0.0), Vec2(1600.0, 1000.0), Vec2(0.0, 1000.0))
+        val walls = corners.mapIndexed { index, start ->
+            Wall("wall$index", start, corners[(index + 1) % corners.size], thickness = 100.0)
+        }
+        val document = SketchDocument(walls = walls.associateBy { it.id })
+        val cache = SketchWallGeometryCache()
+        for (scale in listOf(.1, .2)) {
+            val bitmap = ImageBitmap(360, 240)
+            CanvasDrawScope().draw(Density(1f), LayoutDirection.Ltr, Canvas(bitmap), Size(360f, 240f)) {
+                drawSketchWallNetwork(document, Viewport(scale, Vec2(20.0, 20.0)),
+                    WallDrawingStyle(Color.White, Color.Black, 1f), cache)
+            }
+            val pixels = bitmap.toPixelMap()
+            assertEquals(Color.White, pixels[100, 20])
+            assertEquals(0f, pixels[100, 70].alpha, "Wall fill must leave the room interior transparent")
+        }
+    }
+
     @Test fun openingsLeaveAdjacentWallsCrossingsAndJointsIntact() {
         val host = Wall("host", Vec2(100.0, 500.0), Vec2(1800.0, 500.0), thickness = 200.0)
         val adjacent = Wall("adjacent", Vec2(100.0, 710.0), Vec2(1800.0, 710.0), thickness = 200.0)

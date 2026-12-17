@@ -38,6 +38,26 @@ class SketchStairInstrumentedTest {
         }
     }
 
+    @Test fun straightenSelectedStairSnapsRotationAndUndoes() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.runOnMainSync {
+            val view = SketchView(instrumentation.targetContext)
+            val stair = Stair("angled", origin = Vec2(200.0, 300.0), rotation = 37.0, shape = StairShape.RETURN)
+            view.restoreDocument(SketchDocument(stairs = mapOf(stair.id to stair)))
+            view.setMode(SketchMode.SELECT)
+            assertFalse(view.straightenSelectedStair())
+            view.selectEntity(Selection.Stair(stair.id))
+            assertTrue(view.straightenSelectedStair())
+            val straight = view.snapshotDocument().stairs.getValue(stair.id)
+            assertEquals(stair.origin, straight.origin)
+            assertEquals(0.0, straight.rotation, 1e-9)
+            assertEquals(stair.copy(rotation = 0.0), straight)
+            assertFalse(view.straightenSelectedStair())
+            assertTrue(view.undo())
+            assertEquals(stair, view.snapshotDocument().stairs.getValue(stair.id))
+        }
+    }
+
     @Test fun placeEditMoveCancelDeleteUndoAndReopenStair() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         instrumentation.runOnMainSync {

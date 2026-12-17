@@ -133,6 +133,7 @@
     <string name="sketch_undo_empty">元に戻す操作はありません</string>
     <string name="sketch_selection_required">先にオブジェクトを選択してください</string>
     <string name="sketch_action_straighten">壁を水平・垂直に整列</string>
+    <string name="sketch_action_straighten_stair">階段を水平・垂直に整列</string>
     <string name="sketch_wall_required">先に壁を選択してください</string>
     <string name="annotation_tool_move">注釈を移動</string>
     <string name="annotation_tool_dimension">寸法注釈</string>

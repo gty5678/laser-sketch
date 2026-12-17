@@ -73,6 +73,7 @@
 "trim" = "연결";
 "extend" = "연장";
 "straighten" = "정렬";
+"straighten_stair" = "계단 정렬";
 "flip_hinge" = "경첩 반전";
 "flip_side" = "열림 방향 반전";
 "wall_edit_hint" = "두 벽을 순서대로 선택하세요. 탭한 위치가 남길 쪽을 결정합니다.";

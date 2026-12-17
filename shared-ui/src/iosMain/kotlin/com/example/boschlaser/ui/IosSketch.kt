@@ -285,15 +285,24 @@ internal fun IosSketch(project: Project, platform: IosPlatform, services: IosApp
             }, selectionActions = {
                 val selected = editor.state.selection
                 val wall = (selected as? Selection.Wall)?.let { editor.document.walls[it.id] }
+                val stair = (selected as? Selection.Stair)?.let { editor.document.stairs[it.id] }
                 val opening = (selected as? Selection.Opening)?.let { editor.document.openings[it.id] }
                 val board = (selected as? Selection.Board)?.let { editor.document.boards[it.id] }
                 val vertex = editor.state.selectedBoardVertex
                 BoardVertexAction(editor.state.tool == ToolType.SELECT && board?.shape == BoardShape.POLYGON && vertex != null,
                     vertex?.let { board?.removedVertex(it) != null } == true, label("board_delete_vertex"),
                     { if (editor.deleteSelectedBoardVertex()) update() }, { DrawingIcon("delete") })
-                SelectionActions(if (wall != null) SelectionActionTarget.WALL else if (opening?.type == OpeningType.DOOR) SelectionActionTarget.DOOR else SelectionActionTarget.NONE,
-                    label("straighten"), label("flip_hinge"), label("flip_side"),
-                    { wall?.let { accept(StraightenWallCommand(it.id, editor.wallFreeEndpointIsStart(it.id))) } },
+                val actionTarget = when {
+                    wall != null -> SelectionActionTarget.WALL
+                    stair != null -> SelectionActionTarget.STAIR
+                    opening?.type == OpeningType.DOOR -> SelectionActionTarget.DOOR
+                    else -> SelectionActionTarget.NONE
+                }
+                SelectionActions(actionTarget,
+                    label(if (actionTarget == SelectionActionTarget.STAIR) "straighten_stair" else "straighten"),
+                    label("flip_hinge"), label("flip_side"),
+                    { if (wall != null) accept(StraightenWallCommand(wall.id, editor.wallFreeEndpointIsStart(wall.id)))
+                        else stair?.let { accept(StraightenStairCommand(it.id)) } },
                     { opening?.let { accept(ChangeOpeningPropertiesCommand(it.id, it.width, flipHinge = true)) } },
                     { opening?.let { accept(ChangeOpeningPropertiesCommand(it.id, it.width, flip = true)) } },
                     { DrawingIcon("straighten") }, { DrawingIcon("flip_vertical") }, { DrawingIcon("flip_horizontal") })

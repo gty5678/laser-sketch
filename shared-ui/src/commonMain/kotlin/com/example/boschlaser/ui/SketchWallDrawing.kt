@@ -58,7 +58,12 @@ internal data class SketchWallPaths(val outline: Path?, val fills: Map<WallFill,
             translate(viewport.offset.x.toFloat(), viewport.offset.y.toFloat())
             scale(viewport.scale.toFloat(), viewport.scale.toFloat())
         }
-        fun moved(path: Path) = Path().apply { addPath(path); transform(matrix) }
+        fun moved(path: Path) = Path().apply {
+            // addPath copies contours only. Preserve holes in the merged wall network.
+            addPath(path)
+            fillType = path.fillType
+            transform(matrix)
+        }
         return SketchWallPaths(outline?.let { moved(it) }, fills.mapValues { moved(it.value) })
     }
 }

@@ -21,6 +21,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class FloorToolTest {
@@ -159,6 +160,52 @@ class FloorToolTest {
         assertTrue(editor.document.floors.isEmpty())
         assertTrue(editor.undo())
         assertEquals(floor, editor.document.floors["floor"])
+    }
+
+    @Test fun smallGapsAtPartitionEndsKeepRoomsAndFloorSeparate() {
+        // A divider snapped 80 mm short of the outer wall faces still closes each room.
+        val walls = walls().map { it.copy(thickness = 240.0) } +
+            Wall("divider", Vec2(2000.0, 200.0), Vec2(2000.0, 2800.0), 240.0)
+        val plan = RoomPlan.from(walls)
+        val left = assertNotNull(plan.at(click))
+        val right = assertNotNull(plan.at(rightClick))
+        assertTrue(left !== right)
+        assertEquals(4.8576, left.areaSquareMeters, .000001)
+        assertEquals(4.8576, right.areaSquareMeters, .000001)
+
+        val editor = SketchEditor(SketchDocument(walls = walls.associateBy(Wall::id)), idFactory = { "floor-1" })
+        editor.setTool(ToolType.BOARD)
+        editor.placement = editor.placement.copy(boardFloor = true, floorFill = BoardFill.WOOD)
+        assertTrue(tap(editor, click).documentChanged)
+        val region = assertNotNull(editor.roomPlan().floorRegions(editor.document.floors.values).single().region)
+        assertEquals(4.8576, region.areaSquareMeters, .000001)
+        assertTrue(editor.roomPlan().at(rightClick) !== region)
+    }
+
+    @Test fun wideOpeningStillKeepsOneSharedRegion() {
+        val walls = walls().map { it.copy(thickness = 240.0) } +
+            Wall("divider", Vec2(2000.0, 800.0), Vec2(2000.0, 2880.0), 240.0)
+        val plan = RoomPlan.from(walls)
+        assertSame(plan.at(click), plan.at(rightClick))
+    }
+
+    @Test fun attachingWallOutsideDoesNotDropFloor() {
+        val floor = Floor("floor", click, BoardFill.WOOD)
+        val editor = SketchEditor(SketchDocument(walls = rectangle().associateBy(Wall::id),
+            floors = mapOf(floor.id to floor)))
+        val attached = wall("extra", 4000, 1000, 6000, 1000)
+        assertTrue(editor.execute { it.copy(walls = it.walls + (attached.id to attached)) })
+        assertEquals(floor, editor.document.floors["floor"])
+        assertEquals(10.64, assertNotNull(editor.roomPlan().at(click)).areaSquareMeters, .000001)
+    }
+
+    @Test fun constructingEditorDropsOrphanedFloors() {
+        val walls = rectangle().associateBy(Wall::id)
+        val floor = Floor("floor", click, BoardFill.WOOD)
+        val open = SketchEditor(SketchDocument(walls = walls - "right", floors = mapOf(floor.id to floor)))
+        assertTrue(open.document.floors.isEmpty())
+        val closed = SketchEditor(SketchDocument(walls = walls, floors = mapOf(floor.id to floor)))
+        assertEquals(floor, closed.document.floors["floor"])
     }
 
     @Test fun restoreDropsFloorsWhoseRoomIsOpen() {

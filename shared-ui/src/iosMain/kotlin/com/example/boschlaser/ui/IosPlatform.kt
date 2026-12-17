@@ -110,7 +110,7 @@ internal class IosPlatform {
         controller.presentViewController(picker, true, null)
     }
     fun share(bytes: ByteArray, extension: String) {
-        require(extension in listOf("lsk", "png", "csv"))
+        require(extension in listOf("lsk", "png", "csv", "dxf"))
         val url = NSURL.fileURLWithPath(NSTemporaryDirectory() + "LaserSketch-${uuid()}.$extension")
         check(bytes.nsData().writeToURL(url, true))
         val sheet = UIActivityViewController(listOf(url), null)

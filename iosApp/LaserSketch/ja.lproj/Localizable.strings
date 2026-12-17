@@ -73,6 +73,7 @@
 "trim" = "接続";
 "extend" = "延長";
 "straighten" = "整列";
+"straighten_stair" = "階段を整列";
 "flip_hinge" = "吊元反転";
 "flip_side" = "開く方向を反転";
 "wall_edit_hint" = "2つの壁を順に選択。タップした位置の側を残します。";

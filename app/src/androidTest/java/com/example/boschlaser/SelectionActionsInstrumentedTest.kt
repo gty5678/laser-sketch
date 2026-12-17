@@ -20,7 +20,7 @@ class SelectionActionsInstrumentedTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
     @After fun finishScreen() { finishAndCloseScenario(compose.activityRule.scenario) }
 
-    @Test fun wallDoorAndEmptySelectionExposeOnlyTheirOwnActions() {
+    @Test fun wallStairDoorAndEmptySelectionExposeOnlyTheirOwnActions() {
         val target = mutableStateOf(SelectionActionTarget.NONE)
         val actions = mutableListOf<String>()
         compose.setContent { MaterialTheme {
@@ -34,11 +34,15 @@ class SelectionActionsInstrumentedTest {
         compose.runOnIdle { target.value = SelectionActionTarget.WALL }
         compose.onNodeWithContentDescription("Straighten fixture").performClick()
         compose.onNodeWithContentDescription("Hinge fixture").assertDoesNotExist()
+        compose.runOnIdle { target.value = SelectionActionTarget.STAIR }
+        compose.onNodeWithContentDescription("Straighten fixture").performClick()
+        compose.onNodeWithContentDescription("Hinge fixture").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Side fixture").assertDoesNotExist()
         compose.runOnIdle { target.value = SelectionActionTarget.DOOR }
         compose.onNodeWithContentDescription("Straighten fixture").assertDoesNotExist()
         compose.onNodeWithContentDescription("Hinge fixture").performClick()
         compose.onNodeWithContentDescription("Side fixture").performClick()
-        compose.runOnIdle { assertEquals(listOf("straighten", "hinge", "side"), actions); target.value = SelectionActionTarget.NONE }
+        compose.runOnIdle { assertEquals(listOf("straighten", "straighten", "hinge", "side"), actions); target.value = SelectionActionTarget.NONE }
         compose.onNodeWithContentDescription("Hinge fixture").assertDoesNotExist()
         compose.onNodeWithContentDescription("Side fixture").assertDoesNotExist()
     }

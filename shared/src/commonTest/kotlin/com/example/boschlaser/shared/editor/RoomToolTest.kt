@@ -38,6 +38,21 @@ class RoomToolTest {
         assertNull(RoomPlan.from(walls.dropLast(1)).at(click))
     }
 
+    @Test fun slightlyShortPartitionStillSeparatesRoomQuantities() {
+        val walls = rectangle().map { it.copy(thickness = 240.0) } +
+            Wall("divider", Vec2(2000.0, 200.0), Vec2(2000.0, 2800.0), 240.0)
+        val labels = listOf(RoomLabel("left", "Left", click),
+            RoomLabel("right", "Right", Vec2(3000.0, 900.0)))
+        val editor = SketchEditor(SketchDocument(walls = walls.associateBy(Wall::id),
+            rooms = labels.associateBy(RoomLabel::id)))
+        val quantities = editor.roomQuantities()
+        assertEquals(2, quantities.size)
+        quantities.forEach {
+            assertEquals(4.8576, assertNotNull(it.region).areaSquareMeters, .000001)
+            assertFalse(it.duplicate)
+        }
+    }
+
     @Test fun teeJunctionsAndInteriorWallSubtractOnlyTheirActualFootprint() {
         val walls = rectangle() + wall("divider", 2000, 0, 2000, 3000) +
             wall("island", 500, 1500, 1000, 1500)

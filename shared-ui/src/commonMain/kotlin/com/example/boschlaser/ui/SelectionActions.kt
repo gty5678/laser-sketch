@@ -12,9 +12,9 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
-enum class SelectionActionTarget { NONE, WALL, DOOR }
+enum class SelectionActionTarget { NONE, WALL, STAIR, DOOR }
 
-/** Host selection chooses the actions; both door flips retain their independent commands. */
+/** Wall and stair selection share straighten; both door flips retain their independent commands. */
 @Composable
 fun SelectionActions(
     target: SelectionActionTarget,
@@ -38,7 +38,7 @@ fun SelectionActions(
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         when (target) {
             SelectionActionTarget.NONE -> Unit
-            SelectionActionTarget.WALL -> action(straightenLabel, onStraighten, straightenIcon)
+            SelectionActionTarget.WALL, SelectionActionTarget.STAIR -> action(straightenLabel, onStraighten, straightenIcon)
             SelectionActionTarget.DOOR -> {
                 action(hingeLabel, onFlipHinge, hingeIcon)
                 action(sideLabel, onFlipSide, sideIcon)

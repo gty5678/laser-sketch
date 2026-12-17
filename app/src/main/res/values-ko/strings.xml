@@ -133,6 +133,7 @@
     <string name="sketch_undo_empty">실행 취소할 작업이 없습니다</string>
     <string name="sketch_selection_required">먼저 객체를 선택하세요</string>
     <string name="sketch_action_straighten">벽을 수평 또는 수직으로 정렬</string>
+    <string name="sketch_action_straighten_stair">계단을 수평 또는 수직으로 정렬</string>
     <string name="sketch_wall_required">먼저 벽을 선택하세요</string>
     <string name="annotation_tool_move">주석 이동</string>
     <string name="annotation_tool_dimension">치수 주석</string>

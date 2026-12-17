@@ -33,7 +33,7 @@ import kotlin.random.Random
 class SketchEditor(initial: SketchDocument = SketchDocument(), historyLimit: Int = 50,
     roomDefaultName: ((Int) -> String)? = null,
     private val idFactory: () -> String = { Random.nextBytes(16).joinToString("") { (it.toInt() and 255).toString(16).padStart(2, '0') } }) {
-    private val commands = CommandManager(initial, historyLimit)
+    private val commands = CommandManager(pruneOrphanedFloors(initial), historyLimit)
     private var preview: SketchDocument? = null
     private val lastMovedWallEndpoints = mutableMapOf<String, Boolean>()
 
@@ -395,11 +395,37 @@ class SketchEditor(initial: SketchDocument = SketchDocument(), historyLimit: Int
             first.holes.all { hole -> second.holes.any { sameRing(hole, it) } }
 
     private fun sameRing(first: List<Vec2>, second: List<Vec2>): Boolean {
-        if (first.size != second.size) return false
-        if (first.isEmpty()) return true
-        return first.indices.any { shift ->
-            first.indices.all { index -> Geometry.distance(first[index], second[(index + shift) % first.size]) <= 1e-6 }
+        val left = normalizedRing(first)
+        val right = normalizedRing(second)
+        if (left.size != right.size) return false
+        if (left.isEmpty()) return true
+        return left.indices.any { shift ->
+            left.indices.all { index -> Geometry.distance(left[index], right[(index + shift) % right.size]) <= 1e-6 }
         }
+    }
+
+    /** Wall edits can split an edge at a new joint without changing the room's shape. */
+    private fun normalizedRing(points: List<Vec2>): List<Vec2> {
+        var ring = points.toMutableList()
+        var changed = true
+        while (changed && ring.size > 3) {
+            changed = false
+            val collapsed = mutableListOf<Vec2>()
+            for (index in ring.indices) {
+                val previous = ring[(index + ring.size - 1) % ring.size]
+                val current = ring[index]
+                val next = ring[(index + 1) % ring.size]
+                val incoming = current - previous
+                val outgoing = next - current
+                val cross = incoming.cross(outgoing)
+                val scale = kotlin.math.sqrt(incoming.dot(incoming) * outgoing.dot(outgoing))
+                if (incoming.dot(outgoing) > 0.0 && kotlin.math.abs(cross) <= 1e-6 * scale) {
+                    changed = true
+                } else collapsed += current
+            }
+            ring = collapsed
+        }
+        return ring
     }
 
     private fun pruneOrphanedFloors(document: SketchDocument): SketchDocument {

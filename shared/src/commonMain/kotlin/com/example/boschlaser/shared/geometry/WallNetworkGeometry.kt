@@ -9,6 +9,8 @@ import kotlin.math.max
 
 /** Derived polygons for the light wall network. No boolean kernel, screen units or drawing cache. */
 object WallNetworkGeometry {
+    /** Wall ends within this distance of another wall's reference line or body share a joint. */
+    const val DEFAULT_JOIN_TOLERANCE = 12.0
     /** Split the host body at the jambs before it is merged with neighboring walls and joints. */
     fun solidBodyPolygons(body: List<Vec2>, wall: Wall, openings: List<Opening>): List<List<Vec2>> {
         if (body.isEmpty()) return emptyList()
@@ -40,8 +42,10 @@ object WallNetworkGeometry {
         return pieces
     }
 
-    fun bodyPolygon(wall: Wall, neighbors: Collection<Wall>, minimumHalfWidth: Double = 0.0): List<Vec2> {
+    fun bodyPolygon(wall: Wall, neighbors: Collection<Wall>, minimumHalfWidth: Double = 0.0,
+        joinTolerance: Double = DEFAULT_JOIN_TOLERANCE): List<Vec2> {
         require(minimumHalfWidth.isFinite() && minimumHalfWidth >= 0.0)
+        require(joinTolerance.isFinite() && joinTolerance >= 0.0)
         if (Geometry.length(WallGeometry.referenceLine(wall)) < 1.0) return emptyList()
         val center = WallGeometry.build(wall).centerLine
         val startFirst = center.start.x < center.end.x ||
@@ -51,8 +55,8 @@ object WallNetworkGeometry {
         val unit = Geometry.normalize(end - start)
         val normal = Vec2(-unit.y, unit.x)
         val half = max(minimumHalfWidth, wall.thickness / 2.0)
-        val startExtension = endpointExtensions(wall, start, unit * -1.0, normal, half, neighbors)
-        val endExtension = endpointExtensions(wall, end, unit, normal, half, neighbors)
+        val startExtension = endpointExtensions(wall, start, unit * -1.0, normal, half, neighbors, joinTolerance)
+        val endExtension = endpointExtensions(wall, end, unit, normal, half, neighbors, joinTolerance)
         return listOf(
             start + normal * half - unit * startExtension.first,
             end + normal * half + unit * endExtension.first,
@@ -165,7 +169,7 @@ object WallNetworkGeometry {
     }
 
     private fun endpointExtensions(wall: Wall, point: Vec2, outward: Vec2, normal: Vec2, half: Double,
-        neighbors: Collection<Wall>): Pair<Double, Double> {
+        neighbors: Collection<Wall>, joinTolerance: Double): Pair<Double, Double> {
         val center = WallGeometry.build(wall).centerLine
         val atStart = Geometry.distance(point, center.start) <= Geometry.distance(point, center.end)
         val reference = if (atStart) wall.start else wall.end
@@ -175,14 +179,70 @@ object WallNetworkGeometry {
         var left = 0.0
         var right = 0.0
         for (other in neighbors) {
-            if (other.id == wall.id) continue
+            if (other.id == wall.id || Geometry.length(WallGeometry.referenceLine(other)) < 1.0) continue
             val sharesEndpoint = Geometry.distance(reference, other.start) < 12.0 || Geometry.distance(reference, other.end) < 12.0
-            if (!sharesEndpoint && Geometry.distanceToSegment(reference, WallGeometry.referenceLine(other)) < 12.0) {
+            if (sharesEndpoint) continue
+            if (Geometry.distanceToSegment(reference, WallGeometry.referenceLine(other)) < 12.0) {
                 WallGeometry.cornerExtensionThroughTarget(leftCorner, outward, other)?.let { left = max(left, it) }
                 WallGeometry.cornerExtensionThroughTarget(rightCorner, outward, other)?.let { right = max(right, it) }
+            } else if (joinTolerance > DEFAULT_JOIN_TOLERANCE) {
+                // Close drawing gaps (grid rounding, face taps, dragged endpoints) when deriving
+                // rooms, so a nearly touching wall end still separates neighboring compartments.
+                val tolerance = max(joinTolerance, max(wall.thickness, other.thickness))
+                val gap = minOf(distanceToBody(point, other), distanceToBody(leftCorner, other), distanceToBody(rightCorner, other))
+                if (gap > 1e-6 && gap <= tolerance) {
+                    extensionThroughBody(leftCorner, outward, other)?.let { left = max(left, it) }
+                    extensionThroughBody(rightCorner, outward, other)?.let { right = max(right, it) }
+                }
             }
         }
         return left to right
+    }
+
+    private fun distanceToBody(point: Vec2, wall: Wall): Double {
+        val polygon = WallGeometry.build(wall).polygon
+        if (insidePolygon(polygon, point)) return 0.0
+        return polygon.indices.minOf { index ->
+            Geometry.distanceToSegment(point, Segment2(polygon[index], polygon[(index + 1) % polygon.size]))
+        }
+    }
+
+    /** Distance along [outward] from [corner] to the far side of [target]'s body, if the ray crosses it. */
+    private fun extensionThroughBody(corner: Vec2, outward: Vec2, target: Wall): Double? {
+        val targetLine = WallGeometry.referenceLine(target)
+        if (Geometry.length(targetLine) < 1.0) return null
+        val targetUnit = Geometry.normalize(targetLine.end - targetLine.start)
+        if (abs(targetUnit.cross(outward)) <= 0.01) return null
+        val polygon = WallGeometry.build(target).polygon
+        val hits = mutableListOf<Double>()
+        for (index in polygon.indices) {
+            val start = polygon[index]
+            val end = polygon[(index + 1) % polygon.size]
+            val edge = end - start
+            val denominator = outward.cross(edge)
+            if (abs(denominator) <= 1e-9) continue
+            val along = (start - corner).cross(edge) / denominator
+            val across = (start - corner).cross(outward) / denominator
+            if (along >= -1e-9 && across in -1e-9..1.000000001) hits += along
+        }
+        if (hits.size < 2) return null
+        val entry = hits.min()
+        val exit = hits.max()
+        if (exit - entry <= 1e-6) return null
+        return exit
+    }
+
+    private fun insidePolygon(points: List<Vec2>, point: Vec2): Boolean {
+        var inside = false
+        var previous = points.last()
+        for (current in points) {
+            if ((current.y > point.y) != (previous.y > point.y) &&
+                point.x < current.x + (point.y - current.y) * (previous.x - current.x) / (previous.y - current.y)) {
+                inside = !inside
+            }
+            previous = current
+        }
+        return inside
     }
 
     /** A branch of a straight three-wall node ends on the run's far face, not a square cap.

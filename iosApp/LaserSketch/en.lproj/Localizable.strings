@@ -73,6 +73,7 @@
 "trim" = "Join";
 "extend" = "Extend";
 "straighten" = "Align";
+"straighten_stair" = "Align stair";
 "flip_hinge" = "Hinge";
 "flip_side" = "Side";
 "wall_edit_hint" = "Choose two walls. Your tap selects the retained side.";

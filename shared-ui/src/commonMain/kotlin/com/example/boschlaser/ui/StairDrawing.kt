@@ -2,6 +2,7 @@ package com.example.boschlaser.ui
 
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.text.TextMeasurer
@@ -14,6 +15,17 @@ import com.example.boschlaser.shared.model.*
 internal fun DrawScope.drawSketchStair(stair: Stair, viewport: Viewport, color: Color, widthPx: Float,
     measurer: TextMeasurer, textStyle: TextStyle, directionLabel: String, cutHeight: Double = StairGeometry.CUT_HEIGHT) {
     fun screen(p: Vec2): Offset = viewport.worldToScreen(p).let { Offset(it.x.toFloat(),it.y.toFloat()) }
+    val footprint = StairGeometry.footprint(stair)
+    if (footprint.size >= 3) {
+        val background = Path().apply {
+            val first = screen(footprint.first())
+            moveTo(first.x, first.y)
+            footprint.drop(1).forEach { val point = screen(it); lineTo(point.x, point.y) }
+            close()
+        }
+        // Stairs sit above the floor: hide any grid, floor or board pattern underneath.
+        drawPath(background, Color.White)
+    }
     StairGeometry.displayLines(stair, cutHeight).forEach { line ->
         drawLine(color, screen(line.start), screen(line.end), widthPx,
             pathEffect = if (line.dashed) PathEffect.dashPathEffect(floatArrayOf(7f,5f)) else null)

@@ -186,6 +186,27 @@ class WallNetworkGeometryTest {
     }
 
     @Test
+    fun roomJoinClosesNearGapsWithoutChangingDefaultDrawing() {
+        val host = Wall("host", Vec2(0.0, 0.0), Vec2(4000.0, 0.0), 240.0)
+        val stem = Wall("stem", Vec2(2000.0, 300.0), Vec2(2000.0, 3000.0), 240.0)
+        val walls = listOf(host, stem)
+        val drawn = WallNetworkGeometry.bodyPolygon(stem, walls)
+        assertTrue(drawn.all { it.y >= 300.0 })
+        val room = WallNetworkGeometry.bodyPolygon(stem, walls, joinTolerance = 150.0)
+        assertTrue(room.any { it.y < 0.0 })
+
+        val parallel = Wall("parallel", Vec2(2300.0, 0.0), Vec2(2300.0, 2000.0), 240.0)
+        val side = Wall("side", Vec2(2000.0, 300.0), Vec2(2000.0, 2000.0), 240.0)
+        assertTrue(WallNetworkGeometry.bodyPolygon(side, listOf(parallel, side), joinTolerance = 150.0)
+            .all { it.y >= 300.0 })
+
+        val collinear = Wall("stem", Vec2(0.0, 0.0), Vec2(1920.0, 0.0), 240.0)
+        val target = Wall("host", Vec2(2000.0, 0.0), Vec2(4000.0, 0.0), 240.0)
+        assertTrue(WallNetworkGeometry.bodyPolygon(collinear, listOf(collinear, target), joinTolerance = 150.0)
+            .all { it.x <= 1920.0 })
+    }
+
+    @Test
     fun openingCutoutFollowsHostBodyAndDoesNotPersistGeometry() {
         val wall = Wall("wall", Vec2(0.0, 0.0), Vec2(3000.0, 0.0), 200.0)
         val door = Opening("door", wall.id, 1500.0, 900.0, OpeningType.DOOR)

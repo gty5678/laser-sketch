@@ -67,7 +67,8 @@ class RoomPlan private constructor(private val regions: List<RoomRegion>) {
     companion object {
         fun from(walls: Collection<Wall>): RoomPlan {
             // Use complete wall footprints, so hosted doors and windows do not leak rooms.
-            val polygons = (walls.map { WallNetworkGeometry.bodyPolygon(it, walls) } +
+            // Slightly separated wall ends still close their compartment instead of merging rooms.
+            val polygons = (walls.map { WallNetworkGeometry.bodyPolygon(it, walls, joinTolerance = ROOM_JOIN_TOLERANCE) } +
                 WallNetworkGeometry.jointPolygons(walls)).filter { it.size >= 3 }.map(::Polygon)
             val edges = polygons.flatMap { it.edges }
             val boundary = mutableMapOf<Pair<Node, Node>, Segment2>()
@@ -138,6 +139,8 @@ class RoomPlanCache {
 }
 
 private const val EPSILON = .0001
+/** Wall ends this close to another wall body count as joined when tracing enclosed rooms. */
+private const val ROOM_JOIN_TOLERANCE = 150.0
 private data class Node(val x: Long, val y: Long)
 private fun Vec2.node() = Node((x / EPSILON).roundToLong(), (y / EPSILON).roundToLong())
 private fun segments(points: List<Vec2>) =

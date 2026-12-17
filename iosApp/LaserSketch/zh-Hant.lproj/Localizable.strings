@@ -73,6 +73,7 @@
 "trim" = "連線";
 "extend" = "延伸";
 "straighten" = "拉平";
+"straighten_stair" = "樓梯拉平";
 "flip_hinge" = "翻門軸";
 "flip_side" = "翻方向";
 "wall_edit_hint" = "依次選擇兩面牆，點選位置決定保留側。";

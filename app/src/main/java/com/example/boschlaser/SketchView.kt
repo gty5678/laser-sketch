@@ -483,6 +483,13 @@ class SketchView @JvmOverloads constructor(
         return true
     }
 
+    fun straightenSelectedStair(): Boolean {
+        val selection = editor.state.selection as? Selection.Stair ?: return false
+        val changed = editor.execute(com.example.boschlaser.shared.command.StraightenStairCommand(selection.id))
+        if (changed) { requestRender(); onStateChanged?.invoke(); notifySelection() }
+        return changed
+    }
+
     fun updateSelectedWallFill(fill: com.example.boschlaser.shared.model.WallFill): Boolean {
         val wall = editor.renderDocument.walls[selectedWallId] ?: return false
         if (wall.fill == fill) return true

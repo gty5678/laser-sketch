@@ -442,6 +442,26 @@ final class LaserSketchUITests: XCTestCase {
         XCTAssertTrue(app.cells["Copy"].exists)
     }
 
+    func testSketchPngExportOpensShareSheet() throws {
+        createSketch()
+        button("Wall").tap()
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.48)).tap()
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.48)).tap()
+        button("Finish").tap()
+        button("Share").tap()
+        XCTAssertTrue(button("Export PNG image").waitForExistence(timeout: 5))
+        button("Export PNG image").tap()
+        XCTAssertTrue(app.cells["Copy"].waitForExistence(timeout: 15))
+    }
+
+    func testSketchDxfExportOpensShareSheet() throws {
+        createSketch()
+        button("Share").tap()
+        XCTAssertTrue(button("Export DXF file").waitForExistence(timeout: 5))
+        button("Export DXF file").tap()
+        XCTAssertTrue(app.cells["Copy"].waitForExistence(timeout: 15))
+    }
+
     func testSimulatorBluetoothScanReportsUnavailable() throws {
         XCTAssertTrue(button("Devices").waitForExistence(timeout: 15))
         button("Devices").tap()

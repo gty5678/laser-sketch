@@ -431,11 +431,13 @@ class SketchActivity : AppCompatActivity() {
                     icon = { Icon(painterResource(R.drawable.ic_delete), null) })
                 SelectionActions(
                     target = selectionActionTarget,
-                    straightenLabel = getString(R.string.sketch_action_straighten),
+                    straightenLabel = getString(if (selectionActionTarget == SelectionActionTarget.STAIR)
+                        R.string.sketch_action_straighten_stair else R.string.sketch_action_straighten),
                     hingeLabel = getString(R.string.door_flip_left_right),
                     sideLabel = getString(R.string.door_flip_up_down),
                     onStraighten = {
-                        if (!sketchView.straightenSelectedWall()) toast(getString(R.string.sketch_wall_required))
+                        if (selectionActionTarget == SelectionActionTarget.STAIR) sketchView.straightenSelectedStair()
+                        else if (!sketchView.straightenSelectedWall()) toast(getString(R.string.sketch_wall_required))
                     },
                     onFlipHinge = {
                         sketchView.selectedOpening()?.takeIf { it.type == SketchOpeningType.DOOR }
@@ -589,6 +591,7 @@ class SketchActivity : AppCompatActivity() {
         selectionActionTarget = when {
             currentMode != SketchMode.SELECT -> SelectionActionTarget.NONE
             selection is SketchSelection.Wall -> SelectionActionTarget.WALL
+            selection is SketchSelection.Stair -> SelectionActionTarget.STAIR
             selection is SketchSelection.Opening && selection.opening.type == SketchOpeningType.DOOR -> SelectionActionTarget.DOOR
             else -> SelectionActionTarget.NONE
         }
@@ -1083,18 +1086,20 @@ class SketchActivity : AppCompatActivity() {
             bitmap?.recycle()
             runOnUiThread {
                 result.onSuccess { uri ->
-                    val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
-                        type = if (cad) "application/dxf" else "image/png"
+                    val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                        type = if (cad) "image/vnd.dxf" else "image/png"
                         putExtra(android.content.Intent.EXTRA_STREAM, uri)
                         clipData = android.content.ClipData.newRawUri(getString(R.string.sketch_share), uri)
                         addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                        setPackage("com.tencent.mm")
                     }
-                    try { startActivity(intent) } catch (_: android.content.ActivityNotFoundException) {
-                        android.widget.Toast.makeText(this, R.string.annotation_share_install_wechat, android.widget.Toast.LENGTH_LONG).show()
+                    val chooser = android.content.Intent.createChooser(send, getString(R.string.sketch_share)).apply {
+                        addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    try { startActivity(chooser) } catch (_: android.content.ActivityNotFoundException) {
+                        toast(getString(R.string.sketch_export_failed))
                     }
                 }.onFailure {
-                    android.widget.Toast.makeText(this, R.string.sketch_export_failed, android.widget.Toast.LENGTH_LONG).show()
+                    toast(getString(R.string.sketch_export_failed))
                 }
             }
         }.start()

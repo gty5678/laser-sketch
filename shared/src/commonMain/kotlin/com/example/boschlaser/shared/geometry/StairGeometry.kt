@@ -6,6 +6,37 @@ import com.example.boschlaser.shared.model.*
 data class StairLine(val start: Vec2, val end: Vec2, val dashed: Boolean, val flightIndex: Int? = null)
 object StairGeometry {
     const val CUT_HEIGHT = 1200.0
+
+    /** Nearest axis rotation in degrees (0/90/180/270); ties prefer horizontal, like wall straightening. */
+    fun alignedRotation(rotation: Double): Double {
+        require(rotation.isFinite())
+        val angle = ((rotation % 360.0) + 360.0) % 360.0
+        val quadrant = kotlin.math.floor(angle / 90.0).toInt()
+        val offset = angle - quadrant * 90.0
+        val axis = when {
+            offset < 45.0 -> quadrant
+            offset > 45.0 -> quadrant + 1
+            quadrant % 2 == 0 -> quadrant
+            else -> quadrant + 1
+        }
+        return (axis * 90 % 360).toDouble()
+    }
+
+    /** Closed world-space outline of the occupied area; a return stair keeps its well gap open. */
+    fun footprint(stair: Stair): List<Vec2> {
+        val half = stair.width / 2
+        if (stair.shape == StairShape.STRAIGHT) return listOf(
+            stair.world(0.0, -half), stair.world(stair.length, -half),
+            stair.world(stair.length, half), stair.world(0.0, half))
+        val far = stair.length + stair.landing
+        val outer = stair.width * 1.5 + stair.gap
+        val secondNear = half + stair.gap
+        return listOf(
+            stair.world(0.0, -half), stair.world(far, -half), stair.world(far, outer),
+            stair.world(0.0, outer), stair.world(0.0, secondNear), stair.world(stair.length, secondNear),
+            stair.world(stair.length, half), stair.world(0.0, half))
+    }
+
     fun lines(stair: Stair, cutHeight: Double = CUT_HEIGHT): List<StairLine> {
         requireValidCut(cutHeight)
         return lines(stair, cutHeight, diagonalFlight = null)

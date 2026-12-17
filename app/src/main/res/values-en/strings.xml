@@ -133,6 +133,7 @@
     <string name="sketch_undo_empty">Nothing to undo</string>
     <string name="sketch_selection_required">Select an object first</string>
     <string name="sketch_action_straighten">Align wall horizontally or vertically</string>
+    <string name="sketch_action_straighten_stair">Align stair horizontally or vertically</string>
     <string name="sketch_wall_required">Select a wall first</string>
     <string name="annotation_tool_move">Move annotation</string>
     <string name="annotation_tool_dimension">Dimension</string>
