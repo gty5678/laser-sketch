@@ -22,12 +22,15 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - name: Install Android SDK 37
-        run: |
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37" "build-tools;37.0.0"
       - name: Build release APK
+        shell: bash
         run: |
-          ./gradlew :app:assembleRelease "-PreleaseTag=$GITHUB_REF_NAME"
+          if ! ./gradlew :app:assembleRelease "-PreleaseTag=$GITHUB_REF_NAME" --console=plain 2>&1 | tee "$RUNNER_TEMP/build.log"; then
+            grep -A12 -E 'What went wrong|^ERROR:|^e: |^Exception in thread' "$RUNNER_TEMP/build.log" | head -25 | while IFS= read -r line; do
+              echo "::error::${line//%/%25}"
+            done
+            exit 1
+          fi
           cp app/build/outputs/apk/release/app-release.apk LaserSketch.apk
       - name: Publish APK to GitHub Releases
         env:
