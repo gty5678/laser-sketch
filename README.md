@@ -275,7 +275,7 @@ iOS 通过 CoreBluetooth 申请 Bluetooth 权限；选择照片使用系统 PHPi
 - Application ID：`com.example.boschlaser`
 - 本地默认版本：`1.0`（versionCode `1`）
 
-Application ID 暂时保留为 `com.example.boschlaser`，以避免更换包名后影响已安装应用的数据和现有测试。
+正式版保留 `com.example.boschlaser`。Android Studio 的 Debug 版使用 `com.example.boschlaser.debug`，桌面显示为 LaserSketch Debug，可与正式版并存。两者的数据和权限独立。旧 Debug 版的数据不会自动迁移，可通过导出、导入 `.lsk` 复制项目。
 
 测量历史已接入共享仓库，SQLite 兼容升级与验证范围见 [测量仓库](docs/measurement-repository.md)。
 

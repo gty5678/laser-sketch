@@ -33,6 +33,10 @@ android {
     }
 
     buildTypes {
+        debug {
+            applicationIdSuffix = ".debug"
+        }
+
         release {
             // GitHub Actions signs the unsigned APK after Gradle completes.
             optimization {

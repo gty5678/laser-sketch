@@ -1,5 +1,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <application>
+    <application
+        xmlns:tools="http://schemas.android.com/tools"
+        android:label="@string/debug_app_name"
+        tools:replace="android:label">
         <activity
             android:name=".LifecyclePauseActivity"
             android:exported="false"

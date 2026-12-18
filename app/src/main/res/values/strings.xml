@@ -1,4 +1,5 @@
 <resources>
+    <string name="debug_app_name" translatable="false">LaserSketch Debug</string>
     <string name="app_name">LaserSketch</string>
     <string name="wall_control_line_label">Reference line</string>
     <string name="wall_control_line_center">Center</string>
