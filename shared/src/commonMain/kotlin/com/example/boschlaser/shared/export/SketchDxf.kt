@@ -5,15 +5,21 @@ import com.example.boschlaser.shared.model.*
 import kotlin.math.*
 
 /** Millimetre model-space outlines. Screen Y is reflected into CAD Y. Materials are omitted. */
-fun sketchDxf(document: SketchDocument, cutHeight: Double = StairGeometry.CUT_HEIGHT): String = buildString {
+fun sketchDxf(document: SketchDocument, cutHeight: Double = StairGeometry.CUT_HEIGHT,
+    includeCeiling: Boolean = true): String = buildString {
     fun pair(code: Int, value: Any) { append(code).append('\n').append(value).append('\n') }
     fun point(code: Int, p: Vec2) { pair(code, p.x); pair(code + 10, -p.y) }
-    fun line(a: Vec2, b: Vec2, layer: String) {
+    fun line(a: Vec2, b: Vec2, layer: String, lineType: String? = null) {
         if (Geometry.distance(a, b) < 1e-8) return
-        pair(0, "LINE"); pair(8, layer); point(10, a); point(11, b)
+        pair(0, "LINE"); pair(8, layer); lineType?.let { pair(6, it) }; point(10, a); point(11, b)
     }
-    fun polygon(points: List<Vec2>, layer: String) {
-        points.indices.forEach { line(points[it], points[(it + 1) % points.size], layer) }
+    fun polygon(points: List<Vec2>, layer: String, lineType: String? = null) {
+        points.indices.forEach { line(points[it], points[(it + 1) % points.size], layer, lineType) }
+    }
+    fun lineType(style: LineStyle): String = when (style) {
+        LineStyle.SOLID -> "CONTINUOUS"
+        LineStyle.DASHED -> "DASHED"
+        LineStyle.DASH_DOT -> "DASHDOT"
     }
     fun circle(center: Vec2, radius: Double, layer: String) {
         pair(0, "CIRCLE"); pair(8, layer); point(10, center); pair(40, radius)
@@ -21,7 +27,17 @@ fun sketchDxf(document: SketchDocument, cutHeight: Double = StairGeometry.CUT_HE
     pair(0, "SECTION"); pair(2, "HEADER")
     pair(9, "\$ACADVER"); pair(1, "AC1015")
     pair(9, "\$INSUNITS"); pair(70, 4)
-    pair(0, "ENDSEC"); pair(0, "SECTION"); pair(2, "ENTITIES")
+    pair(0, "ENDSEC"); pair(0, "SECTION"); pair(2, "TABLES")
+    pair(0, "TABLE"); pair(2, "LTYPE"); pair(70, 3)
+    fun lineType(name: String, description: String, pattern: List<Double>) {
+        pair(0, "LTYPE"); pair(2, name); pair(70, 0); pair(3, description); pair(72, 65); pair(73, pattern.size)
+        pair(40, pattern.sumOf { abs(it) })
+        pattern.forEach { pair(49, it) }
+    }
+    lineType("CONTINUOUS", "Solid line", emptyList())
+    lineType("DASHED", "Dashed __ __ __", listOf(8.0, -4.0))
+    lineType("DASHDOT", "Dash dot __ . __ .", listOf(8.0, -3.0, 0.0, -3.0))
+    pair(0, "ENDTAB"); pair(0, "ENDSEC"); pair(0, "SECTION"); pair(2, "ENTITIES")
     document.walls.values.forEach { wall ->
         val openings = document.openings.values.filter { it.hostWallId == wall.id }
         val polygon = WallNetworkGeometry.bodyPolygon(wall, document.walls.values)
@@ -83,6 +99,12 @@ fun sketchDxf(document: SketchDocument, cutHeight: Double = StairGeometry.CUT_HE
         pair(0,"TEXT"); pair(8,"STAIRS"); point(10,arrow.first()); pair(40,60.0); pair(1,stair.direction.name)
     }
     document.boards.values.forEach { polygon(it.vertices, "BOARDS") }
+    document.lines.values.forEach { item ->
+        if (item.isCeilingProjection && !includeCeiling) return@forEach
+        val layer = if (item.isCeilingProjection) "CEILING" else "LINES"
+        val vertices = if (item.closed) item.vertices + item.vertices.first() else item.vertices
+        vertices.zipWithNext().forEach { (a, b) -> line(a, b, layer, lineType(item.lineStyle)) }
+    }
     val paper = document.annotationStyle
     val dimensionHeight = document.paperToModelMm(paper.dimensionTextHeightMm)
     val noteArrow = document.paperToModelMm(paper.noteArrowSizeMm)

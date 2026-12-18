@@ -471,4 +471,9 @@
     <string name="sketch_note_height">Text height (paper mm)</string>
     <string name="sketch_note_height_hint">Use default</string>
     <string name="sketch_note_height_invalid">Enter a height greater than 0</string>
+    <string name="sketch_tool_line">Ceiling projection</string>
+    <string name="sketch_line_properties">Line properties</string>
+    <string name="sketch_line_hint">Rectangle: tap opposite corners; Circle: tap center then edge; Polygon: tap vertices and tap the first point to close; Finish ends an open polyline</string>
+    <string name="sketch_line_invalid">Enter valid line vertices</string>
+    <string name="sketch_settings_ceiling_shadow">Ceiling pale shadow</string>
 </resources>

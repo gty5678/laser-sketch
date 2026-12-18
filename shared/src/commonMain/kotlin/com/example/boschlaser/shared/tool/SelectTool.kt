@@ -1,6 +1,7 @@
 package com.example.boschlaser.shared.tool
 
 import com.example.boschlaser.shared.command.*
+import com.example.boschlaser.shared.model.LinePurpose
 import com.example.boschlaser.shared.editor.*
 import com.example.boschlaser.shared.geometry.*
 import com.example.boschlaser.shared.model.*
@@ -27,12 +28,28 @@ class SelectTool : SketchTool {
                 it.id == context.faceDimensionLabelId
             }
         }
-        val hit = editor.hitTestEngine.hitTest(doc, point, HitTestContext(context.endpointTolerance,
+        val hits = editor.hitTestEngine.hitTest(doc, point, HitTestContext(context.endpointTolerance,
             context.openingTolerance, context.columnTolerance, context.wallTolerance,
-            (editor.state.selection as? Selection.Wall)?.id), editor.roomPlan()).firstOrNull { editor.annotationsVisible || it !is HitResult.Note }
+            (editor.state.selection as? Selection.Wall)?.id,
+            linePriority = LinePurpose.CEILING_PROJECTION), editor.roomPlan()).filter {
+            editor.annotationsVisible || it !is HitResult.Note
+        }
+        val lineHits = hits.filterIsInstance<HitResult.Line>()
+        val selectedLineHit = lineHits.indexOfFirst { it.lineId == (previousSelection as? Selection.Line)?.id }
+        val hit = if (hits.firstOrNull() is HitResult.Line && lineHits.size > 1 && selectedLineHit >= 0)
+            lineHits[(selectedLineHit + 1) % lineHits.size]
+        else hits.firstOrNull()
         val selectedNote = (previousSelection as? Selection.Note)?.let { doc.notes[it.id] }
         val noteLeader = selectedNote?.leader?.takeIf { Geometry.distance(it, point) <= context.endpointTolerance }
         val noteId = (context.noteId ?: (hit as? HitResult.Note)?.noteId)?.takeIf { editor.annotationsVisible && it in doc.notes }
+        val selectedLine = (previousSelection as? Selection.Line)?.let { doc.lines[it.id] }
+        val lineControls = selectedLine?.controls
+        val lineControl = lineControls?.indices?.minByOrNull { Geometry.distance(lineControls[it], point) }
+            ?.takeIf { Geometry.distance(lineControls[it], point) <= context.endpointTolerance }
+        val lineEdge = selectedLine?.edgeMidpoints?.indices
+            ?.minByOrNull { Geometry.distance(selectedLine.edgeMidpoints[it], point) }
+            ?.takeIf { Geometry.distance(selectedLine.edgeMidpoints[it], point) <= context.endpointTolerance &&
+                selectedLine.insertedVertex(it) != null }
         val decoration = (previousSelection as? Selection.Decoration)?.let { doc.decorations[it.id] }
         val decorationRotation = decoration?.let {
             val handle = DecorationGeometry.rotationHandle(it, context.viewportScale)
@@ -50,7 +67,7 @@ class SelectTool : SketchTool {
             ?.takeIf { Geometry.distance(board.edgeMidpoints[it],point) <= context.endpointTolerance && board.insertedVertex(it) != null }
         val roomId = context.roomLabelId?.takeIf {
             editor.annotationsVisible && it in doc.rooms && rotation == null && context.dimensionLabelId == null && faceDimension == null &&
-                !decorationRotation && stairEndpoint == null && boardControl == null && edge == null
+                !decorationRotation && stairEndpoint == null && boardControl == null && edge == null && lineControl == null && lineEdge == null
         }
         if (roomId != null) {
             val alreadySelected = roomId == previousRoom
@@ -63,7 +80,7 @@ class SelectTool : SketchTool {
         }
         if (noteId != null && rotation == null && context.dimensionLabelId == null && faceDimension == null &&
             driveDimension == null && !decorationRotation && stairEndpoint == null && boardControl == null &&
-            edge == null && hit !is HitResult.WallEndpoint) {
+            edge == null && lineControl == null && lineEdge == null && hit !is HitResult.WallEndpoint) {
             val alreadySelected = previousSelection is Selection.Note && previousSelection.id == noteId
             if (alreadySelected) {
                 editor.beginEdit()
@@ -83,6 +100,8 @@ class SelectTool : SketchTool {
             stairEndpoint != null -> SelectionGestureTarget.StairEndpoint(stair!!.id, stairEndpoint)
             boardControl != null -> SelectionGestureTarget.BoardVertex(board.id, boardControl)
             edge != null -> SelectionGestureTarget.BoardEdge(board.id, edge)
+            lineControl != null -> SelectionGestureTarget.LineVertex(selectedLine!!.id, lineControl)
+            lineEdge != null -> SelectionGestureTarget.LineEdge(selectedLine!!.id, lineEdge)
             rotation != null -> {
                 editor.select(Selection.Column(rotation))
                 SelectionGestureTarget.ColumnRotation(rotation)
@@ -108,6 +127,7 @@ class SelectTool : SketchTool {
                     is HitResult.Column -> Selection.Column(hit.columnId)
                     is HitResult.Wall -> Selection.Wall(hit.wallId)
                     is HitResult.Note -> Selection.Note(hit.noteId)
+                    is HitResult.Line -> Selection.Line(hit.lineId)
                     else -> null
                 })
                 when (val selection = editor.state.selection) {
@@ -120,6 +140,7 @@ class SelectTool : SketchTool {
                     is Selection.Column -> SelectionGestureTarget.Column(selection.id)
                     is Selection.Opening -> SelectionGestureTarget.Opening(selection.id)
                     is Selection.Dimension -> SelectionGestureTarget.Dimension(selection.id)
+                    is Selection.Line -> SelectionGestureTarget.Line(selection.id)
                     null -> SelectionGestureTarget.Pan
                 }
             }
@@ -136,9 +157,17 @@ class SelectTool : SketchTool {
         if (effectiveTarget is SelectionGestureTarget.BoardEdge) {
             doc.boards[effectiveTarget.id]?.insertedVertex(effectiveTarget.index)?.let { editor.preview(UpdateBoardCommand(it)) }
         }
+        if (effectiveTarget is SelectionGestureTarget.LineEdge) {
+            doc.lines[effectiveTarget.id]?.insertedVertex(effectiveTarget.index)
+                ?.let { editor.preview(UpdateLineGeometryCommand(it.id, it.vertices, it.closed)) }
+        }
         editor.updateState(editor.state.copy(selectedBoardVertex = when (effectiveTarget) {
             is SelectionGestureTarget.BoardVertex -> effectiveTarget.index
             is SelectionGestureTarget.BoardEdge -> effectiveTarget.index + 1
+            else -> null
+        }, selectedLineVertex = when (effectiveTarget) {
+            is SelectionGestureTarget.LineVertex -> effectiveTarget.index
+            is SelectionGestureTarget.LineEdge -> effectiveTarget.index + 1
             else -> null
         }, dragging = false,
             selectionGesture = SelectionGesture(effectiveTarget, point, context.screenPoint,
@@ -230,6 +259,28 @@ class SelectTool : SketchTool {
                 editor.preview(UpdateNoteCommand(original.copy(leader = point)))
                 magnifier = point
             }
+            is SelectionGestureTarget.LineEdge -> {
+                val original = editor.document.lines[target.id]?.insertedVertex(target.index) ?: return cancelMissingTarget(editor)
+                val proposed = original.vertices[target.index + 1] + (point - gesture.startWorld)
+                val accepted = context.gridStep?.let { editor.snapEngine.grid(proposed, it) } ?: proposed
+                original.editedControl(target.index + 1, accepted)
+                    ?.let { editor.preview(UpdateLineGeometryCommand(original.id, it.vertices, it.closed)) }
+                magnifier = editor.renderDocument.lines[target.id]?.controls?.getOrNull(target.index + 1)
+            }
+            is SelectionGestureTarget.LineVertex -> {
+                val original = editor.document.lines[target.id] ?: return cancelMissingTarget(editor)
+                if (target.index !in original.controls.indices) return cancelMissingTarget(editor)
+                val proposed = original.controls[target.index] + (point - gesture.startWorld)
+                val accepted = context.gridStep?.let { editor.snapEngine.grid(proposed, it) } ?: proposed
+                original.editedControl(target.index, accepted)
+                    ?.let { editor.preview(UpdateLineGeometryCommand(original.id, it.vertices, it.closed)) }
+                magnifier = editor.renderDocument.lines[target.id]?.controls?.getOrNull(target.index)
+            }
+            is SelectionGestureTarget.Line -> {
+                val original = editor.document.lines[target.id] ?: return cancelMissingTarget(editor)
+                editor.preview(TranslateLineCommand(original.id, point - gesture.lastWorld))
+                magnifier = null
+            }
             is SelectionGestureTarget.FaceDimension -> magnifier = null
             is SelectionGestureTarget.Dimension -> {
                 val dimension = doc.dimensions[target.id] ?: return cancelMissingTarget(editor)
@@ -289,7 +340,9 @@ class SelectTool : SketchTool {
         val tapped = gesture?.selectOnTap == true && !wasDragging
         val faceDimension = (editor.state.selectionGesture?.target as? SelectionGestureTarget.FaceDimension)
             ?.takeUnless { editor.state.dragging }?.dimension
-        val changed = if ((editor.state.dragging || editor.state.selectionGesture?.target is SelectionGestureTarget.BoardEdge) && editor.state.selectionGesture?.target != SelectionGestureTarget.Pan) editor.commitEdit() else { editor.cancelEdit(); false }
+        val changed = if ((editor.state.dragging || editor.state.selectionGesture?.target is SelectionGestureTarget.BoardEdge ||
+                editor.state.selectionGesture?.target is SelectionGestureTarget.LineEdge) &&
+            editor.state.selectionGesture?.target != SelectionGestureTarget.Pan) editor.commitEdit() else { editor.cancelEdit(); false }
         cancel(editor)
         if (tapped) editor.select(gesture?.tapSelection)
         if (gesture?.tapRoomId != null && Geometry.distance(gesture.lastScreen, context.screenPoint) <= context.dragThreshold &&
@@ -304,6 +357,8 @@ class SelectTool : SketchTool {
     override fun cancel(editor: SketchEditor) {
         if (editor.state.selectionGesture?.target is SelectionGestureTarget.BoardEdge)
             editor.updateState(editor.state.copy(selectedBoardVertex = null))
+        if (editor.state.selectionGesture?.target is SelectionGestureTarget.LineEdge)
+            editor.updateState(editor.state.copy(selectedLineVertex = null))
         editor.cancelEdit()
         editor.updateState(editor.state.copy(dragging = false, snap = null, magnifierTarget = null, selectionGesture = null))
     }

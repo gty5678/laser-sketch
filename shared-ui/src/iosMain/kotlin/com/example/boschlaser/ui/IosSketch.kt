@@ -27,6 +27,7 @@ import platform.UIKit.*
 internal fun IosSketch(project: Project, platform: IosPlatform, services: IosAppServices,
     save: (SketchDocument, Boolean) -> Unit) {
     val defaults = services.preferences
+    var ceilingShadow by remember { mutableStateOf(defaults.objectForKey("showCeilingShadow") == null || defaults.boolForKey("showCeilingShadow")) }
     val editor = remember {
         SketchEditor(project.sketch, roomDefaultName = { label("room_default_name").replace("%1\$d", it.toString()) }).apply {
             annotationsVisible = defaults.objectForKey("showAnnotations") == null || defaults.boolForKey("showAnnotations")
@@ -84,6 +85,7 @@ internal fun IosSketch(project: Project, platform: IosPlatform, services: IosApp
                 com.example.boschlaser.shared.tool.ToolFailure.INVALID_BOARD -> "board_invalid"
                 com.example.boschlaser.shared.tool.ToolFailure.ROOM_NOT_ENCLOSED -> "room_not_enclosed"
                 com.example.boschlaser.shared.tool.ToolFailure.FLOOR_NOT_ENCLOSED -> "floor_not_enclosed"
+                com.example.boschlaser.shared.tool.ToolFailure.INVALID_LINE -> "line_invalid"
                 else -> "invalid_value"
             })
         }
@@ -128,7 +130,7 @@ internal fun IosSketch(project: Project, platform: IosPlatform, services: IosApp
                     revision // Observe editor invalidation in the draw phase, including strongly skipped compositions.
                     SketchCanvasSnapshot(editor.renderDocument, editor.state, editor.placement, viewport, style,
                         SketchSceneOptions(grid, rotationHandleOffsetPx = 30.0 * density, showAutomaticDimensions = automatic, lighting = lighting,
-                            scaleBarBounds = bounds).withAnnotationVisibility(editor.annotationsVisible), colors.surface,
+                            scaleBarBounds = bounds, showCeilingShadow = ceilingShadow).withAnnotationVisibility(editor.annotationsVisible), colors.surface,
                         MagnifierDrawingStyle(colors.surface, colors.onSurface.copy(alpha = .2f), colors.outline),
                         editor.state.magnifierTarget?.let { SketchMagnifier(it, zoom, 196.0 * density) })
                 }, formatWallLength = ::millimeters, modifier = Modifier.fillMaxSize().pointerInput(editor, snap) {
@@ -205,15 +207,15 @@ internal fun IosSketch(project: Project, platform: IosPlatform, services: IosApp
             }, toolbar = {
                 SketchToolbar(editor.state.tool, listOf(ToolType.SELECT, ToolType.PAN, ToolType.WALL,
                     ToolType.RECT_COLUMN, ToolType.CIRCLE_COLUMN, ToolType.DOOR, ToolType.WINDOW,
-                    ToolType.BOARD, ToolType.STAIR, ToolType.DIMENSION, ToolType.NOTE, ToolType.ROOM)
+                    ToolType.BOARD, ToolType.STAIR, ToolType.DIMENSION, ToolType.NOTE, ToolType.LINE, ToolType.ROOM)
                     .map { SketchToolItem(it, label(it.name.lowercase())) }, label("save_back"), label("settings"),
                     onBack = { editor.cancelPointer(); save(editor.document, true) }, onSettings = { settings = true }, onTool = ::tool,
                     backIcon = { DrawingIcon("back") }, settingsIcon = { DrawingIcon("settings") },
                     shareLabel = label("share"), pngLabel = label("export_png"), cadLabel = label("export_dxf"),
-                    onSharePng = { services.run { platform.share(sketchPng(editor.document, style, measurer, lighting), "png") } },
+                    onSharePng = { services.run { platform.share(sketchPng(editor.document, style, measurer, lighting, ceilingShadow), "png") } },
                     onShareCad = { services.run { platform.share(com.example.boschlaser.shared.export.sketchDxf(editor.document, lighting.cutHeight).encodeToByteArray(), "dxf") } },
                     shareIcon = { DrawingIcon("share") },
-                    toolIcon = { DrawingIcon(if (it == ToolType.RECT_COLUMN || it == ToolType.CIRCLE_COLUMN) "column" else it.name.lowercase()) })
+                    toolIcon = { DrawingIcon(if (it == ToolType.RECT_COLUMN || it == ToolType.CIRCLE_COLUMN) "column" else if (it == ToolType.LINE) "ceiling" else it.name.lowercase()) })
             }, editToolbar = {
                 if (editor.state.selectedRoomId != null && editor.state.tool == ToolType.SELECT) {
                     Unit
@@ -256,6 +258,12 @@ internal fun IosSketch(project: Project, platform: IosPlatform, services: IosApp
                     }
                     ToolType.WINDOW -> CreationPropertyTools(listOf(label("width"))) { creation = "window" }
                     ToolType.DIMENSION, ToolType.PAN, ToolType.ROOM -> Unit
+                    ToolType.LINE -> CeilingShapeTools(editor.placement.ceilingShape,
+                        listOf(label("board_rectangle"), label("board_polygon"), label("board_circle"))) { shape ->
+                        editor.cancelPointer()
+                        editor.placement = editor.placement.copy(ceilingShape = shape)
+                        update()
+                    }
                     else -> SketchEditTools(editor.state.wallEditSession?.operation == WallEditOperation.TRIM,
                         editor.state.wallEditSession?.operation == WallEditOperation.EXTEND, label("trim"), label("extend"),
                         { editor.startWallEdit(WallEditOperation.TRIM); update() }, { editor.startWallEdit(WallEditOperation.EXTEND); update() },
@@ -280,11 +288,11 @@ internal fun IosSketch(project: Project, platform: IosPlatform, services: IosApp
                             (selectedRoom != null && editor.state.tool == ToolType.SELECT)) IconButton(onClick = ::delete,
                             modifier = Modifier.semantics { contentDescription = label("delete") }) { DrawingIcon("delete") }
                         if (editor.state.tool != ToolType.SELECT || editor.state.wallEditSession != null) IconButton(onClick = {
-                            val result = editor.finishBoardPlacement()
+                            val result = if (editor.state.tool == ToolType.LINE) editor.finishLinePlacement() else editor.finishBoardPlacement()
                             if (result.failure != null) apply(result) else tool(ToolType.SELECT)
                         },
                             modifier = Modifier.semantics { contentDescription = label("finish") }) { DrawingIcon("confirm") }
-                        IconButton(onClick = { services.run { platform.savePhoto(sketchPng(editor.document, style, measurer, lighting)) { notice = label(if (it) "photo_saved" else "photo_error") } } },
+                        IconButton(onClick = { services.run { platform.savePhoto(sketchPng(editor.document, style, measurer, lighting, ceilingShadow)) { notice = label(if (it) "photo_saved" else "photo_error") } } },
                             modifier = Modifier.semantics { contentDescription = label("save_album") }) { DrawingIcon("save") }
                     }
                 }
@@ -298,6 +306,12 @@ internal fun IosSketch(project: Project, platform: IosPlatform, services: IosApp
                 BoardVertexAction(editor.state.tool == ToolType.SELECT && board?.shape == BoardShape.POLYGON && vertex != null,
                     vertex?.let { board?.removedVertex(it) != null } == true, label("board_delete_vertex"),
                     { if (editor.deleteSelectedBoardVertex()) update() }, { DrawingIcon("delete") })
+                val selectedLine = (selected as? Selection.Line)?.let { editor.document.lines[it.id] }
+                val lineVertex = editor.state.selectedLineVertex
+                BoardVertexAction(editor.state.tool == ToolType.SELECT && selectedLine?.shape == LineShape.POLYGON &&
+                        selectedLine.closed && lineVertex != null,
+                    lineVertex?.let { selectedLine?.removedVertex(it) != null } == true, label("board_delete_vertex"),
+                    { if (editor.deleteSelectedLineVertex()) update() }, { DrawingIcon("delete") })
                 val actionTarget = when {
                     wall != null -> SelectionActionTarget.WALL
                     stair != null -> SelectionActionTarget.STAIR
@@ -319,7 +333,11 @@ internal fun IosSketch(project: Project, platform: IosPlatform, services: IosApp
                 if (selectedRoom != null) {
                     RoomPropertiesPanel(selectedRoom, roomLabels,
                         { name, unit -> editor.saveRoom(selectedRoom, name, unit).also { if (it) update() } })
-                } else SketchPropertySheet(properties, editor.state.selection.hashCode(), true, if (editor.state.selection is Selection.Wall) label("wall_properties") else label("properties"),
+                } else SketchPropertySheet(properties, editor.state.selection.hashCode(), true, when (editor.state.selection) {
+                        is Selection.Wall -> label("wall_properties")
+                        is Selection.Line -> label("line_properties")
+                        else -> label("properties")
+                    },
                     SketchPropertySheetStyle(colors.surface, colors.onSurface, 16.sp, 12.dp, 12.dp, 12.dp, 8.dp, 56.dp),
                     LocalViewConfiguration.current.touchSlop, { properties = false; focus.clearFocus() }, { propertyPresent = it },
                     headerAccessory = {
@@ -335,7 +353,7 @@ internal fun IosSketch(project: Project, platform: IosPlatform, services: IosApp
                     },
                     content = { IosSketchProperties(editor, ::accept, ::update) })
             }, guidance = {
-                Text(boxGuidance ?: notice ?: label(if (editor.state.wallEditSession != null) "wall_edit_hint" else if (editor.state.tool == ToolType.PAN) "pan_hint" else if (editor.state.tool == ToolType.STAIR) "stair_hint" else if (editor.state.tool == ToolType.ROOM) "room_hint" else if (editor.state.tool == ToolType.BOARD && editor.placement.boardFloor) "floor_hint" else if (editor.state.tool == ToolType.BOARD) "board_hint" else if (editor.state.tool == ToolType.DIMENSION) "dimension_hint" else if (editor.state.tool == ToolType.NOTE) "note_hint" else "sketch_hint"),
+                Text(boxGuidance ?: notice ?: label(if (editor.state.wallEditSession != null) "wall_edit_hint" else if (editor.state.tool == ToolType.PAN) "pan_hint" else if (editor.state.tool == ToolType.STAIR) "stair_hint" else if (editor.state.tool == ToolType.ROOM) "room_hint" else if (editor.state.tool == ToolType.BOARD && editor.placement.boardFloor) "floor_hint" else if (editor.state.tool == ToolType.BOARD) "board_hint" else if (editor.state.tool == ToolType.DIMENSION) "dimension_hint" else if (editor.state.tool == ToolType.NOTE) "note_hint" else if (editor.state.tool == ToolType.LINE) "line_hint" else "sketch_hint"),
                     style = MaterialTheme.typography.bodySmall, maxLines = 1)
                 Text(label("sketch_counts").replace("%w", editor.document.walls.size.toString())
                     .replace("%o", editor.document.openings.size.toString()).replace("%c", editor.document.columns.size.toString()),
@@ -354,7 +372,7 @@ internal fun IosSketch(project: Project, platform: IosPlatform, services: IosApp
                         label("settings_drawing_scale"), label("settings_annotation_heights"),
                         label("settings_dimension_text_height"), label("settings_note_text_height"),
                         label("settings_room_name_height"), label("settings_room_area_height"),
-                        label("settings_paper_height_invalid"), label("show_annotations")),
+                        label("settings_paper_height_invalid"), label("show_annotations"), label("ceiling_shadow")),
                     { g, z, a, visible ->
                         editor.annotationsVisible = visible
                         defaults.setBool(visible, "showAnnotations")
@@ -364,7 +382,9 @@ internal fun IosSketch(project: Project, platform: IosPlatform, services: IosApp
                     }, { settings = false }, initialShowAnnotations = editor.annotationsVisible, initialLighting = lighting, onLighting = {
                         lighting = it; defaults.setBool(it.enabled, "planShadow"); defaults.setDouble(it.azimuth, "lightDirection"); defaults.setDouble(it.altitude, "lightAltitude"); defaults.setDouble(it.cutHeight, "cutHeight")
                     }, initialDrawingScale = editor.document.drawingScale, initialAnnotationStyle = editor.document.annotationStyle,
-                    onAnnotationSettings = { scale, style -> accept(UpdateDrawingSettingsCommand(scale, style)) })
+                    onAnnotationSettings = { scale, style -> accept(UpdateDrawingSettingsCommand(scale, style)) },
+                    initialCeilingShadow = ceilingShadow,
+                    onCeilingShadow = { value -> ceilingShadow = value; defaults.setBool(value, "showCeilingShadow"); update() })
                 creation?.let { kind ->
                     val initial = when (kind) {
                         "wall" -> listOf("wall_thickness" to editor.placement.wallThickness)

@@ -116,6 +116,23 @@ internal fun IosSketchProperties(editor: SketchEditor, accept: (SketchCommand) -
             is Selection.Opening -> document.openings[selection.id]?.let { opening ->
                 if (opening.type != OpeningType.DOOR) IosOpeningProperties(opening, accept)
             }
+            is Selection.Line -> document.lines[selection.id]?.let { line ->
+                LinePropertiesPanel(line,
+                    LinePropertyLabels(label("element_height"), label("invalid_value"),
+                        label("apply"), label("cancel")),
+                    formatHeight = ::millimeters,
+                    onUpdateHeight = { heightMm ->
+                        if (heightMm == line.heightMm) true
+                        else editor.updateLineHeight(line.id, heightMm).also { if (it) update() }
+                    },
+                    shapeLabels = listOf(label("board_rectangle"), label("board_polygon"), label("board_circle")),
+                    onUpdateShape = { shape ->
+                        if (shape == line.shape) true else accept(UpdateLineShapeCommand(line.id, shape))
+                    })
+                if (line.shape == LineShape.POLYGON && line.closed) {
+                    Text(label("board_vertex_hint"))
+                }
+            }
             is Selection.Note -> document.notes[selection.id]?.let { note ->
                 NotePropertiesPanel(note,
                     NotePropertyLabels(label("note_properties"), label("note_text"), label("apply"),

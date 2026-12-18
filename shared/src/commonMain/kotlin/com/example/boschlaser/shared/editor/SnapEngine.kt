@@ -1,10 +1,12 @@
 package com.example.boschlaser.shared.editor
 
 import com.example.boschlaser.shared.geometry.Geometry
+import com.example.boschlaser.shared.geometry.LineworkGeometry
 import com.example.boschlaser.shared.geometry.Segment2
 import com.example.boschlaser.shared.geometry.Vec2
 import com.example.boschlaser.shared.geometry.WallGeometry
 import com.example.boschlaser.shared.model.Column
+import com.example.boschlaser.shared.model.LinePurpose
 import com.example.boschlaser.shared.model.RectColumn
 import com.example.boschlaser.shared.model.SketchDocument
 import kotlin.math.PI
@@ -89,6 +91,33 @@ class SnapEngine {
             }
         }
         return result
+    }
+
+    /**
+     * Free linework snap: visible plan geometry and visible ceiling projections provide
+     * coordinate references only. No wall topology or shared node is created by snapping.
+     */
+    fun snapLinework(document: SketchDocument, input: Vec2, context: SnapContext,
+        includeCeiling: Boolean = true): SnapResult {
+        val base = snap(document, input, context.copy(objectEdges = false))
+        val lines = document.lines.values.filter { includeCeiling || it.purpose != LinePurpose.CEILING_PROJECTION }
+        val endpoints = lines.flatMap { line -> line.vertices.map { line.id to it } }
+            .map { (id, point) -> Triple(id, point, Geometry.distance(point, input)) }
+            .filter { it.third <= context.tolerance }
+            .minByOrNull { it.third }
+        val projected = lines.mapNotNull { line ->
+            LineworkGeometry.nearestPoint(line, input, context.tolerance)?.let { point ->
+                Triple(line.id, point, Geometry.distance(point, input))
+            }
+        }.minByOrNull { it.third }
+        val baseUseful = base.type != SnapType.GRID && base.type != SnapType.NONE
+        val baseDistance = if (baseUseful) Geometry.distance(base.point, input) else Double.POSITIVE_INFINITY
+        if (endpoints != null && endpoints.third <= baseDistance + 1e-9) {
+            return SnapResult(endpoints.second, SnapType.ENDPOINT, endpoints.first)
+        }
+        if (baseUseful) return base
+        if (projected != null) return SnapResult(projected.second, SnapType.OBJECT_EDGE, projected.first)
+        return base
     }
 
     private fun nearBounds(line: Segment2, point: Vec2, tolerance: Double): Boolean {

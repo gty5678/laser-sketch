@@ -15,12 +15,28 @@ data class PlanLighting(val enabled: Boolean = false, val azimuth: Double = 225.
 
 object PlanShadowGeometry {
     const val CUT_HEIGHT = 1200.0
+    const val DEFAULT_CEILING_HEIGHT = SketchLine.DEFAULT_CEILING_HEIGHT
     /** Horizontal solid sections. Window/door apertures remove only their actual vertical span. */
     fun sections(wall: Wall, openings: Collection<Opening>, cutHeight: Double = CUT_HEIGHT): List<Pair<Double, Double>> =
         (listOf(0.0, min(wall.height, cutHeight)) + openings.filter { it.hostWallId == wall.id }
             .flatMap { listOf(it.sillHeight, it.sillHeight + it.height) }
             .filter { it > 0.0 && it < min(wall.height, cutHeight) })
             .distinct().sorted().zipWithNext()
+
+    /**
+     * Closed ceiling-projection contours always cast the same pale floor shadow as wall solids:
+     * each contour uses its own [SketchLine.ceilingHeightMm] (explicit property or the
+     * [DEFAULT_CEILING_HEIGHT] default) and is translated by the light offset at that height.
+     * Ceiling shadows do not depend on the wall pale-shadow switch. Open polylines and plain
+     * plan lines cast nothing; ceiling elements sit above the wall cut plane and are never
+     * clipped by it.
+     */
+    fun ceilingShadowPolygons(lines: Collection<SketchLine>, lighting: PlanLighting): List<List<Vec2>> =
+        lines.mapNotNull { line ->
+            if (line.purpose != LinePurpose.CEILING_PROJECTION || !line.closed) return@mapNotNull null
+            val offset = lighting.offset(line.ceilingHeightMm)
+            line.vertices.map { it + offset }
+        }
 }
 
 /** Clip a polygon to a slab along the host center line, preserving wall end miters. */

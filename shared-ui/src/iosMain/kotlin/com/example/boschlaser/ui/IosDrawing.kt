@@ -66,7 +66,20 @@ internal fun iosSketchStyle(): SketchSceneStyle {
                 background = colors.surface, border = colors.outline, leader = colors.onSurface, selected = colors.primary,
                 selectedWidthPx = 2.5f * density,
                 hitPaddingPx = 6f * density, leaderHitPx = 14f * density, tipHitPx = 18f * density,
-            ))
+            ),
+            linework = LineworkDrawingStyle(
+                planColor = colors.onSurface,
+                ceilingColor = colors.primary.copy(alpha = 0.85f),
+                planWidthPx = 2f,
+                ceilingWidthPx = 1.5f,
+                selectedWidthPx = 4f,
+                dashOnPx = 9f,
+                dashOffPx = 6f,
+                dashDotOnPx = 10f,
+                dashDotGapPx = 4f,
+                dashDotLengthPx = 2f,
+            ),
+        )
     }
 }
 
@@ -102,13 +115,14 @@ internal fun IosProjectThumbnail(project: Project, store: IosProjectStore) {
 }
 
 internal fun sketchPng(document: SketchDocument, style: SketchSceneStyle, measurer: TextMeasurer,
-    lighting: com.example.boschlaser.shared.geometry.PlanLighting = com.example.boschlaser.shared.geometry.PlanLighting()): ByteArray {
+    lighting: com.example.boschlaser.shared.geometry.PlanLighting = com.example.boschlaser.shared.geometry.PlanLighting(),
+    showCeilingShadow: Boolean = true): ByteArray {
     val bitmap = ImageBitmap(2000, 2000)
     CanvasDrawScope().draw(Density(1f), LayoutDirection.Ltr, Canvas(bitmap), Size(2000f, 2000f)) {
         val sizePx = Vec2(2000.0, 2000.0)
-        drawSketchScene(document, EditorState(), PlacementSettings(), sketchExportViewport(document, sizePx, lighting), sizePx, style,
+        drawSketchScene(document, EditorState(), PlacementSettings(), sketchExportViewport(document, sizePx, lighting, showCeilingShadow), sizePx, style,
             SketchSceneOptions(100.0, showGrid = false, showSelection = false, rotationHandleOffsetPx = 0.0, lighting = lighting,
-                cullSmallText = false, showScaleBar = false), measurer, ::millimeters)
+                cullSmallText = false, showScaleBar = false, showCeilingShadow = showCeilingShadow), measurer, ::millimeters)
     }
     return png(bitmap)
 }

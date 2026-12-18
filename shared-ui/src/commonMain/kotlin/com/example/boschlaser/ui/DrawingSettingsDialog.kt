@@ -35,7 +35,8 @@ data class DrawingSettingsLabels(val title: String, val grid: String, val gridHi
     val drawingScale: String = "", val annotationHeights: String = "",
     val dimensionTextHeight: String = "", val noteTextHeight: String = "",
     val roomNameHeight: String = "", val roomAreaHeight: String = "",
-    val paperHeightInvalid: String = "", val showAnnotations: String)
+    val paperHeightInvalid: String = "", val showAnnotations: String,
+    val ceilingShadow: String = "")
 
 private fun paperSizeText(value: Double): String =
     if (value == value.toLong().toDouble()) value.toLong().toString() else value.toString()
@@ -49,7 +50,9 @@ fun DrawingSettingsDialog(initialGrid: String, initialMagnifier: String, initial
     onLighting: (com.example.boschlaser.shared.geometry.PlanLighting) -> Unit = {},
     initialDrawingScale: Double = AnnotationStyle.DEFAULT_DRAWING_SCALE,
     initialAnnotationStyle: AnnotationStyle = AnnotationStyle(),
-    onAnnotationSettings: (Double, AnnotationStyle) -> Unit = { _, _ -> }) {
+    onAnnotationSettings: (Double, AnnotationStyle) -> Unit = { _, _ -> },
+    initialCeilingShadow: Boolean = true,
+    onCeilingShadow: (Boolean) -> Unit = {}) {
     var cutHeight by remember { mutableStateOf(initialLighting.cutHeight.toString().removeSuffix(".0")) }
     val cutFocus = remember { FocusRequester() }
     val cutInvalid = cutHeight.toDoubleOrNull()?.let { !it.isFinite() || it <= 0.0 || it > 100000.0 } ?: true
@@ -64,6 +67,7 @@ fun DrawingSettingsDialog(initialGrid: String, initialMagnifier: String, initial
     val gridInvalid = grid.text.toDoubleOrNull()?.let { !it.isFinite() || it !in 10.0..2000.0 } ?: true
     val magnifierInvalid = magnifier.text.toDoubleOrNull()?.let { !it.isFinite() || it !in 1.0..8.0 } ?: true
     var showAnnotations by remember { mutableStateOf(initialShowAnnotations) }
+    var ceilingShadow by remember { mutableStateOf(initialCeilingShadow) }
     var automaticDimensions by remember { mutableStateOf(initialAutomaticDimensions) }
     var drawingScale by remember { mutableStateOf(initialDrawingScale) }
     var dimensionTextHeight by remember { mutableStateOf(paperSizeText(initialAnnotationStyle.dimensionTextHeightMm)) }
@@ -142,6 +146,13 @@ fun DrawingSettingsDialog(initialGrid: String, initialMagnifier: String, initial
                 Text(labels.shadow, Modifier.weight(1f))
                 Switch(shadow, { shadow = it })
             }
+            if (labels.ceilingShadow.isNotBlank()) {
+                Row(Modifier.fillMaxWidth().toggleable(value = ceilingShadow, role = Role.Switch,
+                    onValueChange = { ceilingShadow = it }), verticalAlignment = Alignment.CenterVertically) {
+                    Text(labels.ceilingShadow, modifier = Modifier.weight(1f))
+                    Switch(checked = ceilingShadow, onCheckedChange = null)
+                }
+            }
             Text("${labels.lightDirection} ${direction.toInt()}°")
             androidx.compose.material3.Slider(direction, { direction = it }, valueRange = 0f..360f)
             Text("${labels.lightAltitude} ${altitude.toInt()}°")
@@ -178,6 +189,7 @@ fun DrawingSettingsDialog(initialGrid: String, initialMagnifier: String, initial
                     roomAreaHeightMm = roomAreaHeightValue!!,
                 )
                 onAnnotationSettings(drawingScale, style)
+                onCeilingShadow(ceilingShadow)
                 onApply(grid.text, magnifier.text, automaticDimensions, showAnnotations)
             }
         }

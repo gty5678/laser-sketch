@@ -3,9 +3,12 @@ package com.example.boschlaser.shared.editor
 import com.example.boschlaser.shared.geometry.Segment2
 import com.example.boschlaser.shared.geometry.Vec2
 import com.example.boschlaser.shared.model.Column as SketchColumn
+import com.example.boschlaser.shared.model.LinePurpose
+import com.example.boschlaser.shared.model.LineShape
+import com.example.boschlaser.shared.model.LineStyle
 import com.example.boschlaser.shared.model.WallAlignment
 
-enum class ToolType { SELECT, PAN, WALL, RECT_COLUMN, CIRCLE_COLUMN, DOOR, WINDOW, MEASURE, SPLIT, DIMENSION, BOARD, STAIR, DECORATION, ROOM, NOTE }
+enum class ToolType { SELECT, PAN, WALL, RECT_COLUMN, CIRCLE_COLUMN, DOOR, WINDOW, MEASURE, SPLIT, DIMENSION, BOARD, STAIR, DECORATION, ROOM, NOTE, LINE }
 sealed interface Selection {
     val id: String
     data class Wall(override val id: String) : Selection
@@ -17,6 +20,7 @@ sealed interface Selection {
     data class Board(override val id: String) : Selection
     data class Floor(override val id: String) : Selection
     data class Note(override val id: String) : Selection
+    data class Line(override val id: String) : Selection
 }
 sealed interface SketchPreview {
     data class Decoration(val decoration: com.example.boschlaser.shared.model.Decoration) : SketchPreview
@@ -27,6 +31,10 @@ sealed interface SketchPreview {
     data class Column(val column: SketchColumn) : SketchPreview
     data class Dimension(val dimension: com.example.boschlaser.shared.model.WallDimension) : SketchPreview
     data class Note(val anchor: Vec2, val leader: Vec2? = null) : SketchPreview
+    data class Line(val vertices: List<Vec2>, val closed: Boolean = false,
+        val purpose: LinePurpose = LinePurpose.PLAN,
+        val lineStyle: LineStyle = purpose.defaultLineStyle,
+        val shape: LineShape = LineShape.POLYGON) : SketchPreview
 }
 sealed interface SelectionGestureTarget {
     data object Pan : SelectionGestureTarget
@@ -46,6 +54,9 @@ sealed interface SelectionGestureTarget {
     data class Board(val id: String) : SelectionGestureTarget
     data class Note(val id: String) : SelectionGestureTarget
     data class NoteLeader(val id: String) : SelectionGestureTarget
+    data class Line(val id: String) : SelectionGestureTarget
+    data class LineVertex(val id: String, val index: Int) : SelectionGestureTarget
+    data class LineEdge(val id: String, val index: Int) : SelectionGestureTarget
     data class FaceDimension(val dimension: com.example.boschlaser.shared.model.WallDimension) : SelectionGestureTarget
 }
 
@@ -73,6 +84,9 @@ data class EditorState(
     val stairAnchor: Vec2? = null,
     val boardPoints: List<Vec2> = emptyList(),
     val selectedBoardVertex: Int? = null,
+    val linePoints: List<Vec2> = emptyList(),
+    val linePending: Vec2? = null,
+    val selectedLineVertex: Int? = null,
     val magnifierTarget: Vec2? = null,
     val dragging: Boolean = false,
     val selectionGesture: SelectionGesture? = null,
@@ -106,6 +120,7 @@ data class PlacementSettings(
     val boardFloor: Boolean = false,
     val boardFill: com.example.boschlaser.shared.model.BoardFill = com.example.boschlaser.shared.model.BoardFill.WHITE,
     val floorFill: com.example.boschlaser.shared.model.BoardFill = com.example.boschlaser.shared.model.BoardFill.WOOD,
+    val ceilingShape: LineShape = LineShape.POLYGON,
 ) {
     init {
         require(columnWidth.isFinite() && columnWidth >= 50.0)

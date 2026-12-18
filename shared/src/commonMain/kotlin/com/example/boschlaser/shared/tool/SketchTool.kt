@@ -29,7 +29,7 @@ data class PointerContext(
         require(gridStep == null || gridStep.isFinite() && gridStep > 0.0)
     }
 }
-enum class ToolFailure { INVALID_SPLIT, INVALID_DIMENSION, INVALID_BOARD, ROOM_NOT_ENCLOSED, FLOOR_NOT_ENCLOSED }
+enum class ToolFailure { INVALID_SPLIT, INVALID_DIMENSION, INVALID_BOARD, ROOM_NOT_ENCLOSED, FLOOR_NOT_ENCLOSED, INVALID_LINE }
 
 /** Hosts collect the note text; the editor owns validation and the single atomic commit. */
 data class NoteDraft(val anchor: Vec2, val leader: Vec2? = null)

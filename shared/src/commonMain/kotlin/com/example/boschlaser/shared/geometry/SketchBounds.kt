@@ -29,6 +29,7 @@ fun sketchContentBounds(document: SketchDocument): Rect2 {
     for (item in document.decorations.values) item.corners.forEach(::include)
     for (stair in document.stairs.values) stair.corners.forEach(::include)
     for (board in document.boards.values) board.vertices.forEach(::include)
+    for (line in document.lines.values) line.vertices.forEach(::include)
     for (column in document.columns.values) include(column.center)
     for (dimension in document.dimensions.values) {
         val line = WallDimensionGeometry.layout(document, dimension)?.line

@@ -60,5 +60,17 @@ internal fun androidSketchDrawingStyle(context: Context, density: Density, rotat
             leaderHitPx = dimension(R.dimen.sketch_note_leader_hit),
             tipHitPx = dimension(R.dimen.sketch_note_tip_hit),
         ),
+        linework = LineworkDrawingStyle(
+            planColor = color(R.color.sketch_linework),
+            ceilingColor = color(R.color.sketch_ceiling_line),
+            planWidthPx = dimension(R.dimen.sketch_linework_stroke),
+            ceilingWidthPx = dimension(R.dimen.sketch_ceiling_stroke),
+            selectedWidthPx = selectedWidth,
+            dashOnPx = dimension(R.dimen.sketch_linework_dash_on),
+            dashOffPx = dimension(R.dimen.sketch_linework_dash_off),
+            dashDotOnPx = dimension(R.dimen.sketch_linework_dashdot_on),
+            dashDotGapPx = dimension(R.dimen.sketch_linework_dashdot_gap),
+            dashDotLengthPx = dimension(R.dimen.sketch_linework_dashdot_dot),
+        ),
     )
 }

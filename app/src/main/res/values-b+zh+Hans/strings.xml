@@ -471,4 +471,9 @@
     <string name="sketch_note_height">文字高度（纸面 mm）</string>
     <string name="sketch_note_height_hint">使用默认值</string>
     <string name="sketch_note_height_invalid">请输入大于 0 的高度</string>
+    <string name="sketch_tool_line">天棚投影</string>
+    <string name="sketch_line_properties">线条属性</string>
+    <string name="sketch_line_hint">长方形点对角两点；圆形点圆心与边缘；多边形逐点并点首点闭合；完成提交开放折线</string>
+    <string name="sketch_line_invalid">请输入有效的线条顶点</string>
+    <string name="sketch_settings_ceiling_shadow">天棚淡阴影</string>
 </resources>

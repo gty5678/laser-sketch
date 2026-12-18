@@ -4,7 +4,8 @@ import com.example.boschlaser.shared.geometry.*
 import com.example.boschlaser.shared.model.*
 import kotlin.math.*
 
-internal fun selectInWindow(document: SketchDocument, window: SelectionWindow, includeDimensions: Boolean = true): Set<Selection> {
+internal fun selectInWindow(document: SketchDocument, window: SelectionWindow, includeDimensions: Boolean = true,
+    includeCeiling: Boolean = true): Set<Selection> {
     val bounds = window.bounds
     if (bounds.min.x == bounds.max.x || bounds.min.y == bounds.max.y) return emptySet()
     val corners = listOf(bounds.min, Vec2(bounds.max.x, bounds.min.y), bounds.max, Vec2(bounds.min.x, bounds.max.y))
@@ -81,6 +82,11 @@ internal fun selectInWindow(document: SketchDocument, window: SelectionWindow, i
             if (hit) add(Selection.Opening(opening.id))
         }
         document.boards.values.forEach { if (polygon(it.vertices) { point -> it.contains(point) }) add(Selection.Board(it.id)) }
+        document.lines.values.forEach { line ->
+            if (!includeCeiling && line.isCeilingProjection) return@forEach
+            val segments = LineworkGeometry.segments(line)
+            if (matches(line.vertices, segments)) add(Selection.Line(line.id))
+        }
         document.stairs.values.forEach { if (polygon(it.corners) { point -> it.contains(point) }) add(Selection.Stair(it.id)) }
         document.decorations.values.forEach {
             val lines = DecorationGeometry.lines(it)

@@ -2,6 +2,7 @@ package com.example.boschlaser.shared.editor
 
 import com.example.boschlaser.shared.geometry.ColumnGeometry
 import com.example.boschlaser.shared.geometry.Geometry
+import com.example.boschlaser.shared.geometry.LineworkGeometry
 import com.example.boschlaser.shared.geometry.NoteGeometry
 import com.example.boschlaser.shared.geometry.OpeningGeometry
 import com.example.boschlaser.shared.geometry.RoomPlan
@@ -11,6 +12,7 @@ import com.example.boschlaser.shared.model.Column
 import com.example.boschlaser.shared.model.Opening
 import com.example.boschlaser.shared.model.OpeningType
 import com.example.boschlaser.shared.model.DoorStyle
+import com.example.boschlaser.shared.model.LinePurpose
 import com.example.boschlaser.shared.model.SketchDocument
 import com.example.boschlaser.shared.model.Wall
 import com.example.boschlaser.shared.topology.WallEndpoint
@@ -25,6 +27,7 @@ sealed interface HitResult {
     data class Opening(val openingId: String) : HitResult
     data class Column(val columnId: String) : HitResult
     data class Note(val noteId: String) : HitResult
+    data class Line(val lineId: String) : HitResult
 }
 
 data class HitTestContext(
@@ -33,6 +36,8 @@ data class HitTestContext(
     val columnTolerance: Double,
     val wallTolerance: Double,
     val selectedWallId: String? = null,
+    val includeCeiling: Boolean = true,
+    val linePriority: LinePurpose? = null,
 ) {
     init {
         require(listOf(endpointTolerance, openingTolerance, columnTolerance, wallTolerance)
@@ -45,6 +50,10 @@ class HitTestEngine {
     fun hitTest(document: SketchDocument, point: Vec2, context: HitTestContext, roomPlan: RoomPlan? = null): List<HitResult> = buildList {
         val selected = context.selectedWallId?.let(document.walls::get)
         val walls = listOfNotNull(selected) + document.walls.values.toList().asReversed().filter { it.id != selected?.id }
+        val ceilingLines = lineHits(document, point, context.wallTolerance, ceiling = true, include = context.includeCeiling)
+        val planLines = lineHits(document, point, context.wallTolerance, ceiling = false, include = true)
+        val ceilingFirst = context.includeCeiling && context.linePriority == LinePurpose.CEILING_PROJECTION
+        if (ceilingFirst) addAll(ceilingLines)
         walls.forEach { wall ->
             val endpoint = when {
                 Geometry.distance(point, wall.start) <= context.endpointTolerance -> WallEndpoint.START
@@ -63,9 +72,11 @@ class HitTestEngine {
         document.walls.values.toList().asReversed().forEach { wall ->
             if (hitsWall(wall, point, context.wallTolerance)) add(HitResult.Wall(wall.id))
         }
+        addAll(planLines)
         document.decorations.values.toList().asReversed().forEach { if (it.contains(point)) add(HitResult.Decoration(it.id)) }
         document.stairs.values.toList().asReversed().forEach { if (it.contains(point)) add(HitResult.Stair(it.id)) }
         document.boards.values.toList().asReversed().forEach { if (it.contains(point)) add(HitResult.Board(it.id)) }
+        if (context.includeCeiling && !ceilingFirst) addAll(ceilingLines)
         document.notes.values.toList().asReversed().forEach { if (NoteGeometry.hitsLeader(it, point, context.wallTolerance)) add(HitResult.Note(it.id)) }
         if (document.floors.isNotEmpty()) {
             val plan = roomPlan ?: RoomPlan.from(document.walls.values)
@@ -98,6 +109,13 @@ class HitTestEngine {
         return OpeningGeometry.symbolSegments(opening, wall).any { Geometry.distanceToSegment(point, it) <= tolerance }
     }
     fun hitsColumn(column: Column, point: Vec2, tolerance: Double) = ColumnGeometry.contains(column, point, tolerance)
+    private fun lineHits(document: SketchDocument, point: Vec2, tolerance: Double, ceiling: Boolean, include: Boolean): List<HitResult> {
+        if (!include) return emptyList()
+        return document.lines.values.toList().asReversed()
+            .filter { it.isCeilingProjection == ceiling && LineworkGeometry.hit(it, point, tolerance) }
+            .map { HitResult.Line(it.id) }
+    }
+
     /** Body-only query for callers that do not display endpoint controls. */
     fun hitTest(document: SketchDocument, point: Vec2, tolerance: Double): List<HitResult> = buildList {
         document.openings.values.toList().asReversed().forEach { opening ->
@@ -113,6 +131,7 @@ class HitTestEngine {
         document.decorations.values.toList().asReversed().forEach { if (it.contains(point)) add(HitResult.Decoration(it.id)) }
         document.stairs.values.toList().asReversed().forEach { if (it.contains(point)) add(HitResult.Stair(it.id)) }
         document.boards.values.toList().asReversed().forEach { if (it.contains(point)) add(HitResult.Board(it.id)) }
+        document.lines.values.toList().asReversed().forEach { if (LineworkGeometry.hit(it, point, tolerance)) add(HitResult.Line(it.id)) }
         document.notes.values.toList().asReversed().forEach { if (NoteGeometry.hitsLeader(it, point, tolerance)) add(HitResult.Note(it.id)) }
         if (document.floors.isNotEmpty()) {
             val plan = RoomPlan.from(document.walls.values)

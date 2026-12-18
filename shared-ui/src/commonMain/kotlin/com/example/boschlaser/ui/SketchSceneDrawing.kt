@@ -49,6 +49,7 @@ data class SketchSceneStyle(
     val duplicateRoomLabel: String = "",
     val note: NoteDrawingStyle = NoteDrawingStyle(),
     val drawingScaleLabel: String = "",
+    val linework: LineworkDrawingStyle = LineworkDrawingStyle(),
 )
 
 data class SketchSceneOptions(
@@ -68,6 +69,8 @@ data class SketchSceneOptions(
     val scaleBarBounds: ScaleBarBounds? = null,
     val showDimensions: Boolean = true,
     val showStairArrows: Boolean = true,
+    /** Ceiling pale-shadow toggle; independent of wall pale shadows. Ceiling geometry is always visible. */
+    val showCeilingShadow: Boolean = true,
 ) {
     fun withAnnotationVisibility(visible: Boolean): SketchSceneOptions = if (visible) this else copy(
         showDimensions = false, showAutomaticDimensions = false, showRoomLabels = false,
@@ -103,7 +106,7 @@ internal fun DrawScope.drawSketchScene(document: SketchDocument, state: EditorSt
     document.boards.values.forEach { drawSketchBoard(it.vertices, it.fill, viewport,
         if (highlighted(Selection.Board(it.id))) style.selectedControls.line else style.controls.line, highlighted(Selection.Board(it.id)), it.shape, state.selectedBoardVertex.takeIf { _ -> selection == Selection.Board(it.id) },
         showControls = false) }
-    drawPlanShadow(document, viewport, options.lighting, geometryCache?.shadows)
+    drawPlanShadow(document, viewport, options.lighting, geometryCache?.shadows, options.showCeilingShadow)
     document.decorations.values.forEach { item ->
         drawSketchDecoration(item, viewport, if (highlighted(Selection.Decoration(item.id))) style.selectedControls.line else style.wall.outline,
             if (highlighted(Selection.Decoration(item.id))) style.selectedControls.widthPx else style.wall.outlineWidthPx)
@@ -111,6 +114,11 @@ internal fun DrawScope.drawSketchScene(document: SketchDocument, state: EditorSt
     document.stairs.values.forEach { stair -> drawSketchStair(stair, viewport,
         if (highlighted(Selection.Stair(stair.id))) style.selectedControls.line else style.wall.outline,
         if (highlighted(Selection.Stair(stair.id))) style.selectedControls.widthPx else style.wall.outlineWidthPx, measurer, style.label, if (!options.showStairDirectionLabels) "" else if (stair.direction == com.example.boschlaser.shared.model.StairDirection.UP) style.stairUpLabel else style.stairDownLabel, options.lighting.cutHeight, options.showStairArrows) }
+    document.lines.values.forEach { line ->
+        if (highlighted(Selection.Line(line.id))) return@forEach
+        drawSketchLinework(line, viewport, lineworkColor(style.linework, line.purpose, null),
+            lineworkStrokeWidth(style.linework, line.purpose, false), style.linework)
+    }
     drawSketchWallNetwork(document, viewport, style.wall, geometryCache)
     if (box != null) document.walls.values.forEach { wall ->
         if (highlighted(Selection.Wall(wall.id))) {
@@ -140,6 +148,11 @@ internal fun DrawScope.drawSketchScene(document: SketchDocument, state: EditorSt
                 if (highlighted(Selection.Opening(opening.id))) style.selectedOpening else style.opening)
         }
     }
+    document.lines.values.forEach { line ->
+        if (!highlighted(Selection.Line(line.id))) return@forEach
+        drawSketchLinework(line, viewport, style.selectedControls.line,
+            lineworkStrokeWidth(style.linework, line.purpose, true), style.linework)
+    }
     if (options.showRoomLabels && document.rooms.isNotEmpty()) {
         val rooms = roomPlan?.quantities(document.rooms.values) ?: RoomPlan.from(document.walls.values).quantities(document.rooms.values)
         rooms.forEach { quantity ->
@@ -158,6 +171,9 @@ internal fun DrawScope.drawSketchScene(document: SketchDocument, state: EditorSt
         drawSketchNote(note, document, viewport, options.showSelection && selection == Selection.Note(note.id), measurer, style,
             options.cullSmallText)
     }
+    (selection as? Selection.Line)?.let { document.lines[it.id] }
+        ?.let { drawSketchLineControls(it, viewport, state.selectedLineVertex, style,
+            showEdgeControls = state.tool == ToolType.SELECT) }
     if (state.tool == ToolType.SELECT) {
         (selection as? Selection.Decoration)?.let { document.decorations[it.id] }?.let {
             drawDecorationControls(it, viewport, style.selectedControls)
@@ -263,6 +279,7 @@ internal fun DrawScope.drawSketchScene(document: SketchDocument, state: EditorSt
             drawSketchControlPoint(preview.column.center, viewport, style.controls.point)
         }
         is SketchPreview.Note -> drawSketchNotePreview(preview, document, viewport, style)
+        is SketchPreview.Line -> drawSketchLineworkPreview(preview, viewport, style)
         null -> Unit
     }
     if (state.tool == ToolType.DIMENSION || (state.tool == ToolType.MEASURE && state.preview == null)) {

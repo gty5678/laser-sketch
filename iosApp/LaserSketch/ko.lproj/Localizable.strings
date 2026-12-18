@@ -302,3 +302,8 @@
 "note_height" = "문자 높이(도면 mm)";
 "note_height_hint" = "기본값 사용";
 "note_height_invalid" = "0보다 큰 높이를 입력하세요";
+"line" = "천장 투영";
+"line_properties" = "선 속성";
+"line_hint" = "직사각형은 대각 두 점, 원형은 중심과 가장자리, 다각형은 꼭짓점을 탭하고 첫 점으로 닫기, 완료로 열린 폴리라인 확정";
+"line_invalid" = "올바른 선 꼭짓점을 입력하세요";
+"ceiling_shadow" = "천장 옅은 그림자";

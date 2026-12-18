@@ -110,4 +110,23 @@ class SketchExportLayoutTest {
         assertFailsWith<IllegalArgumentException> { sketchExportViewport(document, Vec2(0.0, 100.0)) }
         assertFailsWith<IllegalArgumentException> { sketchExportViewport(document, Vec2(100.0, -1.0)) }
     }
+
+    @Test fun exportFramingIncludesCeilingContourShadowEvenWhenWallShadowIsOff() {
+        val contour = SketchLine("c", listOf(Vec2(0.0, 0.0), Vec2(1000.0, 0.0), Vec2(1000.0, 1000.0), Vec2(0.0, 1000.0)),
+            closed = true, purpose = LinePurpose.CEILING_PROJECTION, heightMm = 2000.0)
+        val document = SketchDocument(lines = mapOf("c" to contour))
+        val size = Vec2(1600.0, 1200.0)
+        val lighting = com.example.boschlaser.shared.geometry.PlanLighting(false, 0.0, 45.0)
+        val viewport = sketchExportViewport(document, size, lighting)
+        val shadowPoint = Vec2(-2000.0, 500.0)
+        val screen = viewport.worldToScreen(shadowPoint)
+        assertTrue(screen.x >= 0.0 && screen.x <= size.x && screen.y >= 0.0 && screen.y <= size.y)
+        // An unset height uses the 3000 mm default, so framing must include that longer shadow too.
+        val defaultViewport = sketchExportViewport(document.copy(lines = mapOf("c" to contour.copy(heightMm = null))), size, lighting)
+        val defaultShadow = defaultViewport.worldToScreen(Vec2(-3000.0, 500.0))
+        assertTrue(defaultShadow.x >= 0.0 && defaultShadow.x <= size.x)
+        // Turning the separate ceiling shadow toggle off drops its shadow from export framing.
+        val withoutShadow = sketchExportViewport(document, size, lighting, showCeilingShadow = false)
+        assertTrue(withoutShadow.worldToScreen(shadowPoint).x < 0.0)
+    }
 }

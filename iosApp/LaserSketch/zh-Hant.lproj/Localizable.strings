@@ -302,3 +302,8 @@
 "note_height" = "文字高度（紙面 mm）";
 "note_height_hint" = "使用預設值";
 "note_height_invalid" = "請輸入大於 0 的高度";
+"line" = "天棚投影";
+"line_properties" = "線條屬性";
+"line_hint" = "長方形點對角兩點；圓形點圓心與邊緣；多邊形逐點並點首點閉合；完成提交開放折線";
+"line_invalid" = "請輸入有效的線條頂點";
+"ceiling_shadow" = "天棚淡陰影";

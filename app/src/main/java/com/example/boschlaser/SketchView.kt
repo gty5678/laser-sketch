@@ -67,7 +67,7 @@ import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 
-enum class SketchMode { SELECT, PAN, WALL, RECT_COLUMN, CIRCLE_COLUMN, DOOR, WINDOW, MEASURE, SPLIT, DIMENSION, BOARD, STAIR, DECORATION, ROOM, NOTE }
+enum class SketchMode { SELECT, PAN, WALL, RECT_COLUMN, CIRCLE_COLUMN, DOOR, WINDOW, MEASURE, SPLIT, DIMENSION, BOARD, STAIR, DECORATION, ROOM, NOTE, LINE }
 
 enum class WallJoinResult { SUCCESS, SAME_WALL, WALL_NOT_FOUND, PARALLEL, OPENING_CONFLICT }
 
@@ -83,6 +83,7 @@ sealed class SketchSelection {
     data class Opening(val opening: SketchOpening) : SketchSelection()
     data class Dimension(val id: String) : SketchSelection()
     data class Note(val id: String) : SketchSelection()
+    data class Line(val id: String) : SketchSelection()
 }
 
 class SketchView @JvmOverloads constructor(
@@ -212,6 +213,45 @@ class SketchView @JvmOverloads constructor(
         editor.setBoxSelectionEnabled(enabled)
         requestRender()
         notifySelection()
+    }
+
+    var ceilingShadowVisible: Boolean = true
+        set(value) {
+            if (value == field) return
+            field = value
+            requestRender()
+        }
+
+    fun finishLinePlacement(): Boolean {
+        val result = editor.finishLinePlacement()
+        if (result.failure != null) {
+            android.widget.Toast.makeText(context, R.string.sketch_line_invalid, android.widget.Toast.LENGTH_SHORT).show()
+            return false
+        }
+        if (result.documentChanged) onStateChanged?.invoke()
+        requestRender()
+        notifySelection()
+        return true
+    }
+
+    fun updateLineHeight(id: String, heightText: String): Boolean {
+        val value = heightText.trim().toDoubleOrNull() ?: return false
+        if (!com.example.boschlaser.shared.model.SketchLine.validHeight(value)) return false
+        val changed = editor.updateLineHeight(id, value)
+        if (changed) { requestRender(); onStateChanged?.invoke(); notifySelection() }
+        return changed
+    }
+
+    fun setLineShape(id: String, shape: com.example.boschlaser.shared.model.LineShape): Boolean {
+        val changed = editor.updateLineShape(id, shape)
+        if (changed) { requestRender(); onStateChanged?.invoke(); notifySelection() }
+        return changed
+    }
+
+    fun deleteSelectedLineVertex(): Boolean {
+        val changed = editor.deleteSelectedLineVertex()
+        if (changed) { requestRender(); onStateChanged?.invoke(); notifySelection() }
+        return changed
     }
 
     fun startWallEdit(operation: WallEditOperation) {
@@ -398,7 +438,7 @@ class SketchView @JvmOverloads constructor(
     }
 
     fun undoPlacement(): Boolean {
-        if (mode != SketchMode.STAIR && mode != SketchMode.BOARD && mode != SketchMode.WALL && mode != SketchMode.MEASURE && mode != SketchMode.DIMENSION && mode != SketchMode.NOTE) return undo()
+        if (mode != SketchMode.STAIR && mode != SketchMode.BOARD && mode != SketchMode.WALL && mode != SketchMode.MEASURE && mode != SketchMode.DIMENSION && mode != SketchMode.NOTE && mode != SketchMode.LINE) return undo()
         val previous = editor.document
         if (!editor.undoPlacement()) return false
 
@@ -650,7 +690,8 @@ class SketchView @JvmOverloads constructor(
         val bitmap = Bitmap.createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         if (!transparent) canvas.drawColor(Color.WHITE)
-        val viewport = sketchExportViewport(editor.renderDocument, Vec2(widthPx.toDouble(), heightPx.toDouble()), planLighting)
+        val viewport = sketchExportViewport(editor.renderDocument, Vec2(widthPx.toDouble(), heightPx.toDouble()),
+            planLighting, ceilingShadowVisible)
         drawScene(canvas, viewport, false, false, cullSmallText = false)
         return bitmap
     }
@@ -684,7 +725,7 @@ class SketchView @JvmOverloads constructor(
                 SketchSceneOptions(gridDisplayStepMm.toDouble(), showColumnCenter = dragging && !rotatingColumn,
                     rotationHandleOffsetPx = (COLUMN_ROTATION_HANDLE_OFFSET_DP * density.density).toDouble(),
                     showAutomaticDimensions = automaticDimensionsVisible, lighting = planLighting,
-                    scaleBarBounds = scaleBarBounds).withAnnotationVisibility(annotationsVisible),
+                    scaleBarBounds = scaleBarBounds, showCeilingShadow = ceilingShadowVisible).withAnnotationVisibility(annotationsVisible),
                 androidx.compose.ui.graphics.Color(context.getColor(R.color.white)),
                 MagnifierDrawingStyle(androidx.compose.ui.graphics.Color(context.getColor(R.color.white)),
                     androidx.compose.ui.graphics.Color(context.getColor(R.color.sketch_magnifier_shadow)),
@@ -701,7 +742,7 @@ class SketchView @JvmOverloads constructor(
         val options = SketchSceneOptions(gridDisplayStepMm.toDouble(), grid, selection, true,
             dragging && !rotatingColumn, (COLUMN_ROTATION_HANDLE_OFFSET_DP * density.density).toDouble(),
             showAutomaticDimensions = automaticDimensionsVisible, lighting = planLighting, cullSmallText = cullSmallText,
-            showScaleBar = grid)
+            showScaleBar = grid, showCeilingShadow = ceilingShadowVisible)
         sharedDrawing.draw(canvas, density) {
             drawSketchScene(editor.renderDocument, state, placementSettings(),
                 viewport, Vec2(width.toDouble(), height.toDouble()),
@@ -740,6 +781,8 @@ class SketchView @JvmOverloads constructor(
     }
     var boardShape = com.example.boschlaser.shared.model.BoardShape.RECTANGLE
         set(value) { editor.cancelPointer(); field = value; editor.placement = placementSettings(); requestRender() }
+    var ceilingShape = com.example.boschlaser.shared.model.LineShape.POLYGON
+        set(value) { if (field == value) return; editor.cancelPointer(); field = value; editor.placement = placementSettings(); requestRender() }
     var boardFloor = false
         set(value) { editor.cancelPointer(); field = value; editor.placement = placementSettings(); requestRender() }
     var boardFill = com.example.boschlaser.shared.model.BoardFill.WHITE
@@ -783,7 +826,7 @@ class SketchView @JvmOverloads constructor(
         SketchWallControlLine.INNER -> WallAlignment.LEFT
         SketchWallControlLine.OUTER -> WallAlignment.RIGHT
     }, defaultDoorWidth.toDouble(), defaultWindowWidth.toDouble(), placementDoorStyle,
-        placementColumnWidth, placementColumnDepth, placementColumnRotation, columnFill = drawingColumnFill, wallFill = drawingWallFill, boardShape = boardShape, boardFloor = boardFloor, boardFill = boardFill, floorFill = floorFill, stair = placementStair, decoration = placementDecoration)
+        placementColumnWidth, placementColumnDepth, placementColumnRotation, columnFill = drawingColumnFill, wallFill = drawingWallFill, boardShape = boardShape, boardFloor = boardFloor, boardFill = boardFill, floorFill = floorFill, stair = placementStair, decoration = placementDecoration, ceilingShape = ceilingShape)
 
     private fun sceneDrawingStyle(density: Density): SketchSceneStyle =
         androidSketchDrawingStyle(context, density, COLUMN_ROTATION_HANDLE_RADIUS_DP * density.density).copy(
@@ -831,7 +874,7 @@ class SketchView @JvmOverloads constructor(
         val world = Viewport(scale.toDouble(), Vec2(offsetX.toDouble(), offsetY.toDouble()))
             .screenToWorld(Vec2(event.x.toDouble(), event.y.toDouble()))
         when (mode) {
-            SketchMode.ROOM, SketchMode.NOTE, SketchMode.DECORATION, SketchMode.STAIR, SketchMode.BOARD -> handlePlacement(event, world)
+            SketchMode.ROOM, SketchMode.NOTE, SketchMode.DECORATION, SketchMode.STAIR, SketchMode.BOARD, SketchMode.LINE -> handlePlacement(event, world)
             SketchMode.WALL -> handlePlacement(event, world)
             SketchMode.RECT_COLUMN, SketchMode.CIRCLE_COLUMN -> handlePlacement(event, world)
             SketchMode.DOOR, SketchMode.WINDOW, SketchMode.MEASURE, SketchMode.SPLIT, SketchMode.DIMENSION -> handlePlacement(event, world)
@@ -899,6 +942,9 @@ class SketchView @JvmOverloads constructor(
         if (update?.failure == com.example.boschlaser.shared.tool.ToolFailure.INVALID_DIMENSION) {
             android.widget.Toast.makeText(this.context, R.string.sketch_dimension_invalid_faces, android.widget.Toast.LENGTH_SHORT).show()
         }
+        if (update?.failure == com.example.boschlaser.shared.tool.ToolFailure.INVALID_LINE) {
+            android.widget.Toast.makeText(this.context, R.string.sketch_line_invalid, android.widget.Toast.LENGTH_SHORT).show()
+        }
         if (mode == SketchMode.DIMENSION && event.actionMasked == MotionEvent.ACTION_UP && update?.failure == null && update?.documentChanged != true) {
             val hint = when {
                 previousDimensionFirst == null && editor.state.dimensionFirst != null -> R.string.sketch_dimension_pick_second
@@ -919,6 +965,7 @@ class SketchView @JvmOverloads constructor(
                 is Selection.Opening -> selectOpening(selection.id)
                 is Selection.Dimension -> selectEntity(selection)
                 is Selection.Note -> selectEntity(selection)
+                is Selection.Line -> selectEntity(selection)
                 null -> clearSelection()
             }
             onStateChanged?.invoke()
@@ -1078,6 +1125,7 @@ class SketchView @JvmOverloads constructor(
             editor.state.selection is Selection.Floor -> SketchSelection.Floor(editor.state.selection!!.id)
             editor.state.selection is Selection.Dimension -> SketchSelection.Dimension(editor.state.selection!!.id)
             editor.state.selection is Selection.Note -> SketchSelection.Note(editor.state.selection!!.id)
+            editor.state.selection is Selection.Line -> SketchSelection.Line(editor.state.selection!!.id)
             selectedWallId != null -> selectedWall()?.let(SketchSelection::Wall)
             selectedColumnId != null -> columns.firstOrNull { it.id == selectedColumnId }?.let(SketchSelection::Column)
             selectedOpeningId != null -> openings.firstOrNull { it.id == selectedOpeningId }?.let(SketchSelection::Opening)

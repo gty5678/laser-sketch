@@ -56,6 +56,9 @@ import com.example.boschlaser.ui.NumberProperty
 import com.example.boschlaser.ui.NotePropertiesPanel
 import com.example.boschlaser.ui.NotePropertyLabels
 import com.example.boschlaser.ui.NoteTextDialog
+import com.example.boschlaser.ui.LinePropertiesPanel
+import com.example.boschlaser.ui.LinePropertyLabels
+import com.example.boschlaser.ui.CeilingShapeTools
 import com.example.boschlaser.ui.ColumnSizeProperty
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
@@ -85,11 +88,13 @@ class SketchActivity : AppCompatActivity() {
         private const val PREF_MAGNIFIER_ZOOM = "magnifier_zoom"
         private const val PREF_ANNOTATIONS = "show_annotations"
         private const val PREF_AUTOMATIC_DIMENSIONS = "show_automatic_dimensions"
+        private const val PREF_CEILING_SHADOW = "show_ceiling_shadow"
     }
 
     private lateinit var sketchView: SketchView
     private var propertyPanelPresent by mutableStateOf(false)
     private var selectedBoardVertex by mutableStateOf<Int?>(null)
+    private var selectedLineVertex by mutableStateOf<Int?>(null)
     private var propertyPanelResetKey by mutableIntStateOf(0)
     private var animatePropertyDismiss by mutableStateOf(false)
     private var propertySelection by mutableStateOf<SketchSelection?>(null)
@@ -104,6 +109,7 @@ class SketchActivity : AppCompatActivity() {
     private var settingsVisible by mutableStateOf(false)
     private var roomEdit by mutableStateOf<com.example.boschlaser.shared.geometry.RoomEdit?>(null)
     private var noteDraft by mutableStateOf<com.example.boschlaser.shared.tool.NoteDraft?>(null)
+    private var ceilingShadowVisible by mutableStateOf(true)
     private var selectedRoom by mutableStateOf<RoomEdit?>(null)
     private var editingFaceDimension by mutableStateOf<com.example.boschlaser.shared.model.WallDimension?>(null)
     private var settingsGrid = ""
@@ -194,8 +200,10 @@ class SketchActivity : AppCompatActivity() {
                 boxSelectionCount = box?.selected?.size ?: 0
                 boxDependentCount = box?.dependent?.size ?: 0
                 selectedBoardVertex = editorState().selectedBoardVertex
+                selectedLineVertex = editorState().selectedLineVertex
                 drawingControlLine = wallControlLine()
                 drawingThickness = drawingWallThickness()
+                ceilingShadowVisible = sketchView.ceilingShadowVisible
                 if (!joinWallsActive && !extendWallActive) showSelection(it)
             }
             onStateChanged = {
@@ -207,6 +215,7 @@ class SketchActivity : AppCompatActivity() {
                     com.example.boschlaser.shared.geometry.hasEditedOpeningOverlap(previous, document)) {
                     this@SketchActivity.toast(getString(R.string.sketch_openings_overlap_warning))
                 }
+                ceilingShadowVisible = sketchView.ceilingShadowVisible
                 if (!this@SketchActivity.saveProject()) {
                     this@SketchActivity.toast(getString(R.string.sketch_auto_save_failed))
                 }
@@ -239,8 +248,15 @@ class SketchActivity : AppCompatActivity() {
                             getString(R.string.sketch_settings_drawing_scale), getString(R.string.sketch_settings_annotation_heights),
                             getString(R.string.sketch_settings_dimension_text_height), getString(R.string.sketch_settings_note_text_height),
                             getString(R.string.sketch_settings_room_name_height), getString(R.string.sketch_settings_room_area_height),
-                            getString(R.string.sketch_settings_paper_height_invalid), getString(R.string.sketch_settings_show_annotations)),
+                            getString(R.string.sketch_settings_paper_height_invalid), getString(R.string.sketch_settings_show_annotations),
+                            getString(R.string.sketch_settings_ceiling_shadow)),
                         initialShowAnnotations = sketchView.annotationsVisible,
+                        initialCeilingShadow = ceilingShadowVisible,
+                        onCeilingShadow = { enabled ->
+                            ceilingShadowVisible = enabled
+                            sketchView.ceilingShadowVisible = enabled
+                            getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit().putBoolean(PREF_CEILING_SHADOW, enabled).apply()
+                        },
                         onApply = ::applyDrawingSettings, onDismiss = { settingsVisible = false },
                         initialLighting = sketchView.planLighting, onLighting = { lighting ->
                             sketchView.planLighting = lighting
@@ -266,6 +282,7 @@ class SketchActivity : AppCompatActivity() {
                     SketchToolItem(ToolType.STAIR, getString(R.string.sketch_tool_stair)),
                     SketchToolItem(ToolType.DIMENSION, getString(R.string.sketch_tool_dimension)),
                     SketchToolItem(ToolType.NOTE, getString(R.string.sketch_tool_note)),
+                    SketchToolItem(ToolType.LINE, getString(R.string.sketch_tool_line)),
                     SketchToolItem(ToolType.ROOM, getString(R.string.room_tool))),
                     getString(R.string.sketch_back), getString(R.string.sketch_settings),
                     onBack = { finish() }, onSettings = ::showDrawingSettings,
@@ -290,6 +307,7 @@ class SketchActivity : AppCompatActivity() {
                         ToolType.SPLIT -> R.drawable.ic_split
                         ToolType.DIMENSION -> R.drawable.ic_dimension
                         ToolType.NOTE -> R.drawable.ic_note
+                        ToolType.LINE -> R.drawable.ic_ceiling
                     }), contentDescription = null) })
             }
         }
@@ -354,6 +372,8 @@ class SketchActivity : AppCompatActivity() {
                                 }
                             })
                     }
+                } else if (currentMode == SketchMode.LINE) {
+                    CeilingControls()
                 } else if (currentMode == SketchMode.STAIR) {
                     StairControls()
                 } else if (currentMode == SketchMode.BOARD) {
@@ -418,7 +438,11 @@ class SketchActivity : AppCompatActivity() {
                     confirmLabel = getString(R.string.sketch_action_confirm),
                     onUndo = { if (!sketchView.undoPlacement()) toast(getString(R.string.sketch_undo_empty)) },
                     onDelete = { if (!sketchView.deleteSelected()) toast(getString(R.string.sketch_selection_required)) },
-                    onConfirm = { if (currentMode != SketchMode.BOARD || sketchView.finishBoardPlacement()) setMode(SketchMode.SELECT) },
+                    onConfirm = {
+                        if (currentMode == SketchMode.LINE) {
+                            if (sketchView.finishLinePlacement()) setMode(SketchMode.SELECT)
+                        } else if (currentMode != SketchMode.BOARD || sketchView.finishBoardPlacement()) setMode(SketchMode.SELECT)
+                    },
                     undoIcon = { Icon(painterResource(R.drawable.ic_undo), null) },
                     deleteIcon = { Icon(painterResource(R.drawable.ic_delete), null) },
                     confirmIcon = { Icon(painterResource(R.drawable.ic_confirm), null) },
@@ -432,10 +456,17 @@ class SketchActivity : AppCompatActivity() {
                 onPrimary = colorResource(R.color.white),
             )) {
                 val board = (propertySelection as? SketchSelection.Board)?.let { sketchView.renderDocument().boards[it.id] }
+                val selectedLine = (propertySelection as? SketchSelection.Line)?.let { sketchView.renderDocument().lines[it.id] }
                 com.example.boschlaser.ui.BoardVertexAction(
                     visible = currentMode == SketchMode.SELECT && board?.shape == com.example.boschlaser.shared.model.BoardShape.POLYGON && selectedBoardVertex != null,
                     enabled = selectedBoardVertex?.let { board?.removedVertex(it) != null } == true,
                     label = getString(R.string.board_delete_vertex), onDelete = { sketchView.deleteSelectedBoardVertex() },
+                    icon = { Icon(painterResource(R.drawable.ic_delete), null) })
+                com.example.boschlaser.ui.BoardVertexAction(
+                    visible = currentMode == SketchMode.SELECT && selectedLine?.shape == com.example.boschlaser.shared.model.LineShape.POLYGON &&
+                        selectedLine.closed && selectedLineVertex != null,
+                    enabled = selectedLineVertex?.let { selectedLine?.removedVertex(it) != null } == true,
+                    label = getString(R.string.board_delete_vertex), onDelete = { sketchView.deleteSelectedLineVertex() },
                     icon = { Icon(painterResource(R.drawable.ic_delete), null) })
                 SelectionActions(
                     target = selectionActionTarget,
@@ -469,6 +500,8 @@ class SketchActivity : AppCompatActivity() {
                 .let { sketchView.setMagnifierZoom(it) }
             sketchView.annotationsVisible = preferences.getBoolean(PREF_ANNOTATIONS, true)
             sketchView.setShowAutomaticDimensions(preferences.getBoolean(PREF_AUTOMATIC_DIMENSIONS, true))
+            ceilingShadowVisible = preferences.getBoolean(PREF_CEILING_SHADOW, true)
+            sketchView.ceilingShadowVisible = ceilingShadowVisible
         }
         val root = FrameLayout(this)
         root.addView(ComposeView(this).apply {
@@ -497,6 +530,7 @@ class SketchActivity : AppCompatActivity() {
                                 currentMode == SketchMode.STAIR -> R.string.stair_hint
                                 currentMode == SketchMode.ROOM -> R.string.room_hint
                                 currentMode == SketchMode.NOTE -> R.string.sketch_note_hint
+                                currentMode == SketchMode.LINE -> R.string.sketch_line_hint
                                 currentMode == SketchMode.BOARD -> if (sketchView.boardFloor) R.string.floor_hint else R.string.board_hint
                                 currentMode == SketchMode.WALL -> R.string.sketch_wall_chain_hint
                                 else -> R.string.sketch_selection_gestures_hint
@@ -531,7 +565,8 @@ class SketchActivity : AppCompatActivity() {
     @Composable
     private fun screenStyle() = SketchScreenStyle(
         colorResource(R.color.sketch_toolbar_background), dimensionResource(R.dimen.sketch_toolbar_elevation),
-        dimensionResource(R.dimen.sketch_edit_toolbar_height), dimensionResource(R.dimen.sketch_actions_top),
+        dimensionResource(R.dimen.sketch_edit_toolbar_height),
+        dimensionResource(R.dimen.sketch_actions_top),
         dimensionResource(R.dimen.sketch_actions_end), dimensionResource(R.dimen.sketch_actions_height),
         dimensionResource(R.dimen.sketch_selection_actions_end), dimensionResource(R.dimen.sketch_selection_actions_width),
         dimensionResource(R.dimen.sketch_bottom_margin), dimensionResource(R.dimen.sketch_properties_horizontal_margin),
@@ -548,6 +583,7 @@ class SketchActivity : AppCompatActivity() {
         sketchView.setMode(mode)
         drawingControlLine = sketchView.wallControlLine()
         drawingThickness = sketchView.drawingWallThickness()
+        ceilingShadowVisible = sketchView.ceilingShadowVisible
         when (mode) {
             SketchMode.MEASURE -> toast(getString(R.string.sketch_measure_hint))
             SketchMode.SPLIT -> toast(getString(R.string.sketch_split_hint))
@@ -708,6 +744,17 @@ class SketchActivity : AppCompatActivity() {
         }
     }
     @Composable
+    private fun CeilingControls() {
+        var revision by remember { mutableStateOf(0) }
+        key(revision) {
+            CeilingShapeTools(sketchView.ceilingShape,
+                listOf(getString(R.string.board_rectangle), getString(R.string.board_polygon), getString(R.string.board_circle))) { shape ->
+                sketchView.ceilingShape = shape
+                revision++
+            }
+        }
+    }
+    @Composable
     private fun FloorControls(id: String? = null) {
         var revision by remember { mutableStateOf(0) }
         val fill = id?.let { sketchView.renderDocument().floors[it]?.fill } ?: sketchView.floorFill
@@ -735,6 +782,7 @@ class SketchActivity : AppCompatActivity() {
             is SketchSelection.Floor -> getString(R.string.sketch_tool_floor)
             is SketchSelection.Dimension -> getString(R.string.sketch_dimension_properties)
             is SketchSelection.Note -> getString(R.string.sketch_note_properties)
+            is SketchSelection.Line -> getString(R.string.sketch_line_properties)
             is SketchSelection.Wall -> getString(R.string.sketch_wall_properties)
             is SketchSelection.Column -> getString(if (selection.column.type == SketchColumnType.CIRCLE)
                 R.string.sketch_circle_properties else R.string.sketch_rectangle_properties)
@@ -762,6 +810,7 @@ class SketchActivity : AppCompatActivity() {
                     is SketchSelection.Floor -> FloorControls(selection.id)
                     is SketchSelection.Dimension -> Unit
                     is SketchSelection.Note -> NoteProperties(selection.id)
+                    is SketchSelection.Line -> LineProperties(selection.id)
                     is SketchSelection.Wall -> WallProperties(selection.wall.id)
                     is SketchSelection.Column -> ColumnProperties(selection.column.id)
                     is SketchSelection.Opening -> if (selection.opening.type != SketchOpeningType.DOOR) {
@@ -803,6 +852,28 @@ class SketchActivity : AppCompatActivity() {
         getString(R.string.sketch_note_height), getString(R.string.sketch_note_height_hint),
         getString(R.string.sketch_note_height_invalid),
     )
+
+    @Composable
+    private fun LineProperties(id: String) {
+        var revision by remember { mutableStateOf(0) }
+        val line = sketchView.renderDocument().lines[id] ?: return
+        key(revision) {
+            androidx.compose.foundation.layout.Column {
+                LinePropertiesPanel(line,
+                    LinePropertyLabels(getString(R.string.element_height), getString(R.string.element_height_invalid),
+                        getString(R.string.sketch_property_apply), getString(R.string.sketch_settings_cancel)),
+                    formatHeight = { value -> getString(R.string.measurement_distance, formatSketchMillimeters(value)) },
+                    onUpdateHeight = { heightMm ->
+                        sketchView.updateLineHeight(id, heightMm.toString()).also { if (it) revision++ }
+                    },
+                    shapeLabels = listOf(getString(R.string.board_rectangle), getString(R.string.board_polygon), getString(R.string.board_circle)),
+                    onUpdateShape = { shape -> sketchView.setLineShape(id, shape).also { if (it) revision++ } })
+                if (line.shape == com.example.boschlaser.shared.model.LineShape.POLYGON && line.closed) {
+                    Text(getString(R.string.board_vertex_hint))
+                }
+            }
+        }
+    }
 
     @Composable
     private fun NoteProperties(id: String) {
@@ -1155,6 +1226,7 @@ class SketchActivity : AppCompatActivity() {
         settingsGrid = sketchView.gridDisplayStepMm().toString()
         settingsMagnifier = sketchView.magnifierZoom().toString()
         settingsAutomaticDimensions = sketchView.showAutomaticDimensions()
+        ceilingShadowVisible = sketchView.ceilingShadowVisible
         settingsVisible = true
     }
 

@@ -14,6 +14,8 @@ def android(path):
     result = {}
     for node in ET.parse(path).getroot():
         key = node.attrib['name']
+        if node.attrib.get('translatable') == 'false':
+            continue
         assert key not in result, f'Duplicate Android key: {path}: {key}'
         result[key] = [item.text or '' for item in node] if node.tag == 'string-array' else [node.text or '']
     return result

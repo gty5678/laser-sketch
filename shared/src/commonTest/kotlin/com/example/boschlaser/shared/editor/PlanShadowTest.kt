@@ -79,4 +79,40 @@ class PlanShadowTest {
         assertEquals(2800.0, loaded.sketch.walls.getValue("w").height)
         assertEquals(800.0, loaded.sketch.openings.getValue("o").height)
     }
+
+    @Test fun closedCeilingContoursCastPaleShadowAtConfiguredHeightOrDefault() {
+        val lighting = PlanLighting(true, 0.0, 45.0)
+        val contour = SketchLine("c", listOf(Vec2(100.0, 0.0), Vec2(300.0, 0.0), Vec2(300.0, 100.0), Vec2(100.0, 100.0)),
+            closed = true, purpose = LinePurpose.CEILING_PROJECTION, heightMm = 1000.0)
+        val open = contour.copy(id = "open", closed = false, shape = LineShape.POLYGON,
+            vertices = listOf(Vec2(0.0, 0.0), Vec2(10.0, 0.0), Vec2(10.0, 10.0)))
+        val plan = contour.copy(id = "plan", purpose = LinePurpose.PLAN, heightMm = null)
+
+        val polygons = PlanShadowGeometry.ceilingShadowPolygons(listOf(contour, open, plan), lighting)
+        assertEquals(1, polygons.size)
+        val offset = lighting.offset(1000.0)
+        val expected = contour.vertices.map { it + offset }
+        assertEquals(expected.size, polygons.single().size)
+        expected.zip(polygons.single()).forEach { (a, b) ->
+            assertEquals(a.x, b.x, 1e-9)
+            assertEquals(a.y, b.y, 1e-9)
+        }
+        assertTrue(polygons.single().all { it.x in (100.0 - 1000.0 - 1e-6)..(300.0 - 1000.0 + 1e-6) })
+
+        // A ceiling line without a height property falls back to the 3000 mm default.
+        val fallback = PlanShadowGeometry.ceilingShadowPolygons(listOf(contour.copy(heightMm = null)), lighting).single()
+        val defaultOffset = lighting.offset(PlanShadowGeometry.DEFAULT_CEILING_HEIGHT)
+        assertEquals(3000.0, PlanShadowGeometry.DEFAULT_CEILING_HEIGHT)
+        contour.vertices.zip(fallback).forEach { (a, b) ->
+            assertEquals(a.x + defaultOffset.x, b.x, 1e-9)
+            assertEquals(a.y + defaultOffset.y, b.y, 1e-9)
+        }
+        // Ceiling shadows appear even while the wall pale-shadow switch is off.
+        val disabled = PlanShadowGeometry.ceilingShadowPolygons(listOf(contour),
+            PlanLighting(false, 0.0, 45.0))
+        assertEquals(1, disabled.size)
+        // Ceiling elements sit above the wall cut plane and are never clipped by it.
+        val lowCut = PlanLighting(true, 0.0, 45.0, cutHeight = 100.0)
+        assertEquals(1, PlanShadowGeometry.ceilingShadowPolygons(listOf(contour), lowCut).size)
+    }
 }

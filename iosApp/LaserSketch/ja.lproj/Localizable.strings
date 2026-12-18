@@ -302,3 +302,8 @@
 "note_height" = "文字の高さ（紙面 mm）";
 "note_height_hint" = "デフォルトを使用";
 "note_height_invalid" = "0 より大きい高さを入力してください";
+"line" = "天井投影";
+"line_properties" = "線のプロパティ";
+"line_hint" = "長方形は対角の2点、円形は中心と縁、多角形は頂点をタップし始点で閉じる、完了で開いた折れ線を確定";
+"line_invalid" = "有効な線の頂点を入力してください";
+"ceiling_shadow" = "天井の淡い影";

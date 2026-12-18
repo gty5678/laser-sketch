@@ -55,4 +55,11 @@
     <dimen name="sketch_control_dash">10px</dimen>
     <dimen name="sketch_control_gap">7px</dimen>
     <dimen name="sketch_measurement_label_offset">16dp</dimen>
+    <dimen name="sketch_linework_stroke">2px</dimen>
+    <dimen name="sketch_ceiling_stroke">1.5px</dimen>
+    <dimen name="sketch_linework_dash_on">9px</dimen>
+    <dimen name="sketch_linework_dash_off">6px</dimen>
+    <dimen name="sketch_linework_dashdot_on">10px</dimen>
+    <dimen name="sketch_linework_dashdot_gap">4px</dimen>
+    <dimen name="sketch_linework_dashdot_dot">2px</dimen>
 </resources>

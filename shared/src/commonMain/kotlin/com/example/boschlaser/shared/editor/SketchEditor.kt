@@ -1,13 +1,23 @@
 package com.example.boschlaser.shared.editor
 
+import com.example.boschlaser.shared.command.AddLineCommand
 import com.example.boschlaser.shared.command.AddNoteCommand
 import com.example.boschlaser.shared.command.CommandManager
+import com.example.boschlaser.shared.command.ConvertLinePurposeCommand
+import com.example.boschlaser.shared.command.DeleteLineCommand
 import com.example.boschlaser.shared.command.DeleteNoteCommand
 import com.example.boschlaser.shared.command.SketchCommand
+import com.example.boschlaser.shared.command.UpdateLineHeightCommand
+import com.example.boschlaser.shared.command.UpdateLineShapeCommand
+import com.example.boschlaser.shared.command.UpdateLineStyleCommand
 import com.example.boschlaser.shared.command.UpdateNoteCommand
 import com.example.boschlaser.shared.model.AnnotationStyle
+import com.example.boschlaser.shared.model.LinePurpose
+import com.example.boschlaser.shared.model.LineShape
+import com.example.boschlaser.shared.model.LineStyle
 import com.example.boschlaser.shared.model.Note
 import com.example.boschlaser.shared.model.SketchDocument
+import com.example.boschlaser.shared.model.SketchLine
 import com.example.boschlaser.shared.geometry.Vec2
 import com.example.boschlaser.shared.geometry.Geometry
 import com.example.boschlaser.shared.geometry.RoomEdit
@@ -64,6 +74,7 @@ class SketchEditor(initial: SketchDocument = SketchDocument(), private val histo
     var placement = PlacementSettings()
         set(value) {
             if (state.tool == ToolType.BOARD && value.boardFloor != field.boardFloor) cancelPointer()
+            if (state.tool == ToolType.LINE && value.ceilingShape != field.ceilingShape) cancelPointer()
             val previous = field.stair
             field = value
             if (state.tool == ToolType.STAIR && previous != value.stair) {
@@ -73,6 +84,7 @@ class SketchEditor(initial: SketchDocument = SketchDocument(), private val histo
     var continuousWallDrawing: Boolean = true
     private val wallTool = WallTool()
     private val floorTool = com.example.boschlaser.shared.tool.FloorTool()
+    private val lineTool = com.example.boschlaser.shared.tool.LineTool()
     private val tools: Map<ToolType, SketchTool> = mapOf(
         ToolType.ROOM to RoomTool(roomDefaultName),
         ToolType.DECORATION to com.example.boschlaser.shared.tool.DecorationTool(),
@@ -84,6 +96,7 @@ class SketchEditor(initial: SketchDocument = SketchDocument(), private val histo
         ToolType.MEASURE to MeasureTool(), ToolType.SPLIT to SplitTool(),
         ToolType.DIMENSION to com.example.boschlaser.shared.tool.DimensionTool(),
         ToolType.NOTE to NoteTool(),
+        ToolType.LINE to lineTool,
     )
     internal fun nextId() = idFactory()
 
@@ -188,6 +201,45 @@ class SketchEditor(initial: SketchDocument = SketchDocument(), private val histo
     }
 
     fun deleteNote(id: String): Boolean = execute(DeleteNoteCommand(id))
+
+    fun addLine(vertices: List<Vec2>, closed: Boolean = false): Boolean {
+        if (!SketchLine.valid(vertices, closed)) return false
+        if (closed && !SketchLine.validSimplePolygon(vertices)) return false
+        val id = nextId()
+        if (id in document.lines) return false
+        return execute(AddLineCommand(SketchLine(id, vertices, closed, LinePurpose.CEILING_PROJECTION,
+            LineStyle.DASHED, shape = LineShape.POLYGON)))
+    }
+
+    /** Finish commits the current polygon outline; rectangle/circle drafts need their second tap. */
+    fun finishLinePlacement(): com.example.boschlaser.shared.tool.ToolUpdate {
+        if (state.tool != ToolType.LINE) return com.example.boschlaser.shared.tool.ToolUpdate()
+        if (placement.ceilingShape != LineShape.POLYGON) {
+            cancelPointer()
+            return com.example.boschlaser.shared.tool.ToolUpdate()
+        }
+        val points = state.linePoints
+        if (points.size < 2) {
+            cancelPointer()
+            return com.example.boschlaser.shared.tool.ToolUpdate()
+        }
+        if (!SketchLine.valid(points, false)) return com.example.boschlaser.shared.tool.ToolUpdate(
+            failure = com.example.boschlaser.shared.tool.ToolFailure.INVALID_LINE)
+        val line = SketchLine(nextId(), points, false, LinePurpose.CEILING_PROJECTION, LineStyle.DASHED,
+            shape = LineShape.POLYGON)
+        val changed = execute(AddLineCommand(line))
+        cancelPointer()
+        return com.example.boschlaser.shared.tool.ToolUpdate(changed)
+    }
+
+    fun updateLineStyle(id: String, style: LineStyle): Boolean = execute(UpdateLineStyleCommand(id, style))
+    /** Sets the ceiling projection height in millimetres; null returns to the 3000 mm default. */
+    fun updateLineHeight(id: String, heightMm: Double?): Boolean = execute(UpdateLineHeightCommand(id, heightMm))
+    /** Converts a ceiling contour between rectangle, polygon and circle. */
+    fun updateLineShape(id: String, shape: LineShape): Boolean = execute(UpdateLineShapeCommand(id, shape))
+    fun convertLinePurpose(id: String, purpose: LinePurpose): Boolean = execute(ConvertLinePurposeCommand(id, purpose))
+    fun deleteLine(id: String): Boolean = execute(DeleteLineCommand(id))
+
     fun setAngularDimension(enabled: Boolean) {
         cancelPointer()
         state = state.copy(angularDimension = enabled)
@@ -200,11 +252,17 @@ class SketchEditor(initial: SketchDocument = SketchDocument(), private val histo
         else -> tools.getValue(state.tool)
     }
 
+    private fun isHiddenByVisibility(selection: Selection?): Boolean = when (selection) {
+        is Selection.Dimension, is Selection.Note -> !annotationsVisible
+        else -> false
+    }
+
     var annotationsVisible = true
         set(value) {
             field = value
             if (value) return
-            if (state.selection is Selection.Dimension || state.selection is Selection.Note || state.selectedRoomId != null) {
+            if (state.selection is Selection.Dimension || state.selection is Selection.Note ||
+                state.selectedRoomId != null) {
                 select(null)
             }
             state.boxSelection?.selected?.let { selected ->
@@ -237,12 +295,13 @@ class SketchEditor(initial: SketchDocument = SketchDocument(), private val histo
 
     internal fun updateState(updated: EditorState) { state = updated }
     fun select(selection: Selection?) {
-        val valid = SelectionManager.valid(renderDocument, selection)?.takeUnless {
-            !annotationsVisible && (it is Selection.Dimension || it is Selection.Note)
-        }
+        val valid = SelectionManager.valid(renderDocument, selection)?.takeUnless(::isHiddenByVisibility)
         val board = (valid as? Selection.Board)?.let { renderDocument.boards[it.id] }
+        val line = (valid as? Selection.Line)?.let { renderDocument.lines[it.id] }
         state = state.copy(selection = valid, selectedRoomId = null, selectedBoardVertex = state.selectedBoardVertex?.takeIf {
             valid == state.selection && board?.shape == com.example.boschlaser.shared.model.BoardShape.POLYGON && it in board.vertices.indices
+        }, selectedLineVertex = state.selectedLineVertex?.takeIf {
+            valid == state.selection && line != null && it in line.controls.indices
         })
     }
     /** OK closes the confirmed polygon; incomplete one/two-point drafts are discarded. */
@@ -268,10 +327,21 @@ class SketchEditor(initial: SketchDocument = SketchDocument(), private val histo
         if (changed) state = state.copy(selectedBoardVertex = null)
         return changed
     }
+    fun deleteSelectedLineVertex(): Boolean {
+        val selected = state.selection as? Selection.Line ?: return false
+        val index = state.selectedLineVertex ?: return false
+        val line = document.lines[selected.id] ?: return false
+        val updated = line.removedVertex(index) ?: return false
+        val changed = execute(com.example.boschlaser.shared.command.UpdateLineGeometryCommand(
+            updated.id, updated.vertices, updated.closed))
+        if (changed) state = state.copy(selectedLineVertex = null)
+        return changed
+    }
     fun setTool(tool: ToolType) {
         cancelPointer()
         wallTool.resetChain(this)
-        state = state.copy(tool = tool, selectedRoomId = null, selectedBoardVertex = null, selection = if (tool == ToolType.SELECT) state.selection else null,
+        state = state.copy(tool = tool, selectedRoomId = null, selectedBoardVertex = null, selectedLineVertex = null,
+            linePoints = emptyList(), linePending = null, selection = if (tool == ToolType.SELECT) state.selection else null,
             preview = null, snap = null, wallAnchor = null, wallEditSession = null, boxSelection = null)
     }
     fun startWallEdit(operation: WallEditOperation) {
@@ -348,6 +418,15 @@ class SketchEditor(initial: SketchDocument = SketchDocument(), private val histo
         }
         ToolType.DIMENSION -> if (state.dimensionFirst != null) { cancelPointer(); true } else undo()
         ToolType.NOTE -> if (state.preview is SketchPreview.Note) { cancelPointer(); true } else undo()
+        ToolType.LINE -> if (state.linePoints.isNotEmpty()) {
+            val points = state.linePoints.dropLast(1)
+            state = state.copy(linePoints = points, linePending = null,
+                preview = points.takeIf { it.isNotEmpty() }?.let {
+                    SketchPreview.Line(it, purpose = LinePurpose.CEILING_PROJECTION,
+                        lineStyle = LineStyle.DASHED, shape = placement.ceilingShape)
+                })
+            true
+        } else if (state.linePending != null) { cancelPointer(); true } else undo()
         else -> undo()
     }
 
@@ -498,6 +577,7 @@ class SketchEditor(initial: SketchDocument = SketchDocument(), private val histo
         lastMovedWallEndpoints.clear()
         wallTool.resetChain(this)
         state = state.copy(failedFloorTap = null, removedFloorAnchors = emptyList(),
-            selection = null, selectedRoomId = null, preview = null, wallAnchor = null, wallEditSession = null, boxSelection = null)
+            selection = null, selectedRoomId = null, preview = null, wallAnchor = null, wallEditSession = null, boxSelection = null,
+            linePoints = emptyList(), linePending = null, selectedLineVertex = null)
     }
 }

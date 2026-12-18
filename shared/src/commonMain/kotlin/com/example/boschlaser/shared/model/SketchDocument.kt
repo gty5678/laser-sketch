@@ -17,10 +17,12 @@ data class SketchDocument(
     val floors: Map<String, Floor> = emptyMap(),
     val rooms: Map<String, RoomLabel> = emptyMap(),
     val notes: Map<String, Note> = emptyMap(),
+    val lines: Map<String, SketchLine> = emptyMap(),
 ) {
     val hasGeometry: Boolean
         get() = walls.isNotEmpty() || columns.isNotEmpty() || decorations.isNotEmpty() ||
-            stairs.isNotEmpty() || boards.isNotEmpty() || floors.isNotEmpty()
+            stairs.isNotEmpty() || boards.isNotEmpty() || floors.isNotEmpty() ||
+            lines.isNotEmpty()
 
     init {
         require(formatVersion == 1)
@@ -36,5 +38,6 @@ data class SketchDocument(
         require(columns.all { (id, column) -> id == column.id })
         require(dimensions.all { (id, dimension) -> id == dimension.id &&
             dimension.first.exists(walls, openings, columns) && dimension.second.exists(walls, openings, columns) })
+        require(lines.all { (id, line) -> id == line.id })
     }
 }

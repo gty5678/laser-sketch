@@ -1,5 +1,6 @@
 package com.example.boschlaser.shared.tool
 
+import com.example.boschlaser.shared.model.LinePurpose
 import com.example.boschlaser.shared.editor.*
 import com.example.boschlaser.shared.geometry.Geometry
 import com.example.boschlaser.shared.geometry.Vec2
@@ -18,7 +19,8 @@ internal class BoxSelectTool : SketchTool {
         val box = editor.state.boxSelection ?: return ToolUpdate()
         val window = window(box, point, context) ?: return ToolUpdate()
         editor.updateState(editor.state.copy(boxSelection = box.copy(
-            window = window, candidates = selectInWindow(editor.document, window, editor.annotationsVisible),
+            window = window, candidates = selectInWindow(editor.document, window, editor.annotationsVisible,
+                includeCeiling = true),
         )))
         return ToolUpdate()
     }
@@ -28,7 +30,8 @@ internal class BoxSelectTool : SketchTool {
         if (box.startWorld == null) return ToolUpdate()
         val window = window(box, point, context)
         val selected = if (window != null) {
-            box.selected + selectInWindow(editor.document, window, editor.annotationsVisible)
+            box.selected + selectInWindow(editor.document, window, editor.annotationsVisible,
+                includeCeiling = true)
         } else {
             val target = tappedEntity(editor, point, context)
             when {
@@ -60,6 +63,7 @@ internal class BoxSelectTool : SketchTool {
         if (dimension != null) return Selection.Dimension(dimension.id)
         val hit = editor.hitTestEngine.hitTest(document, point, HitTestContext(
             context.endpointTolerance, context.openingTolerance, context.columnTolerance, context.wallTolerance,
+            linePriority = LinePurpose.CEILING_PROJECTION,
         ), editor.roomPlan()).firstOrNull { editor.annotationsVisible || it !is HitResult.Note }
         return when (hit) {
             is HitResult.Wall -> Selection.Wall(hit.wallId)
@@ -70,6 +74,7 @@ internal class BoxSelectTool : SketchTool {
             is HitResult.Stair -> Selection.Stair(hit.stairId)
             is HitResult.Board -> Selection.Board(hit.boardId)
             is HitResult.Floor -> Selection.Floor(hit.floorId)
+            is HitResult.Line -> Selection.Line(hit.lineId)
             is HitResult.Note -> null
             null -> null
         }

@@ -302,3 +302,8 @@
 "note_height" = "Text height (paper mm)";
 "note_height_hint" = "Use default";
 "note_height_invalid" = "Enter a height greater than 0";
+"line" = "Ceiling projection";
+"line_properties" = "Line properties";
+"line_hint" = "Rectangle: tap opposite corners; Circle: tap center then edge; Polygon: tap vertices and tap the first point to close; Finish ends an open polyline";
+"line_invalid" = "Enter valid line vertices";
+"ceiling_shadow" = "Ceiling pale shadow";

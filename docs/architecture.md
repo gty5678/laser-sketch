@@ -8,6 +8,14 @@ Android 已接入下述模块和数据路径，当前分层边界检查、构建
 
 行为细节分别以 [绘图规范](DRAWING_BEHAVIOR_SPEC.md)、[照片标注规范](ANNOTATION_BEHAVIOR_SPEC.md) 和 [工程格式](project-format.md) 为准。
 
+## 二维天棚投影与高度属性（P0）
+
+2026-12-18 在现有二维草图中加入轻量线条/折线与天棚高度属性，不引入三维模型、独立图层系统或第二套文档。共享模型新增 `SketchLine`（`vertices`、`closed`、`purpose = PLAN/CEILING_PROJECTION`、`lineStyle = SOLID/DASHED/DASH_DOT`、`shape = RECTANGLE/POLYGON/CIRCLE`、可选 `heightMm`，默认 3000 mm 且仅天棚投影可设置）；`SketchDocument`、`CommandManager` 差量历史及 `ProjectSerializer` 的可选 `lines` 字段统一承载，不改变格式版本和既有字段。命令覆盖新增、移动、顶点/线型修改、形状转换（`UpdateLineShapeCommand`）、高度设置（`UpdateLineHeightCommand`）、显式用途转换（转回平面时清除高度）与删除；线条不进入 `RoomPlan`、墙体连接或地板逻辑，拓扑天然隔离。形状规则与 `Board` 对齐：长方形保持轴对齐四顶点，圆形以圆心和半径生成 64 个采样顶点但以真实圆计算绘制/命中/长度，多边形为逐顶点轮廓并校验简单多边形；旧工程缺失 `shape` 时按几何推断。
+
+共享编辑器新增 `LineTool`（独立天棚投影工具，固定创建 `CEILING_PROJECTION` + `DASHED` 线条，不提供平面/线型切换与长度设置；第二排形状开关提供长方形两次点按对角、圆形圆心加圆周点、多边形逐点并点首点闭合，以及完成提交开放折线）、始终显示的天棚几何、重叠线条天棚优先且重复轻触可循环的命中顺序、完整逻辑几何的命中与捕捉（`SnapEngine.snapLinework`）以及线条选择手势。选中线条显示可编辑控制点：长方形/多边形顶点、圆形四向切点；闭合多边形边中点显示“＋”插入顶点并可直接拖动，顶点选中后右侧显示删除按钮并至少保留三个顶点、拒绝自交或退化候选。天棚不再有高度标注对象或画布文字，高度改为选中天棚投影线后在属性面板的数值弹窗中设置；`PlanShadowGeometry.ceilingShadowPolygons` 直接读取线条高度属性。共享 UI 新增 `SketchLineworkDrawing`（单一屏幕路径绘制、屏幕像素虚线相位与线宽、圆形真实路径与控制点/边中点标记）、线条属性面板（形状开关与高度属性，复用 `BoardSwitch` 分段开关与形状图标）以及绘图设置中的独立“天棚淡阴影”开关（不再提供天棚显示开关）；Android 宿主保存 `show_ceiling_shadow` 偏好并复用场景绘制导出 PNG，iOS 宿主保存 `showCeilingShadow` 并接入相同面板。旧工程中的 `PLAN`/其它 `lineStyle`/缺失 `shape` 继续兼容读取与绘制；DXF 按独立 `LINES`/`CEILING` 图层导出，不再输出高度文字。
+
+本次验证：`python3 scripts/check-localizations.py`（453 个 Android 键、五语言资源一致）；`:shared:checkSharedBoundaries`、`:shared-ui:checkSharedUiBoundaries`；`:shared:jvmTest` 471 项、`:shared-ui:jvmTest` 114 项、`:app:testDebugUnitTest` 63 项全部通过（0 失败/错误/跳过）；`:app:assembleDebug`、`:app:compileDebugAndroidTestKotlin` 及 `:shared-ui:compileKotlinIosSimulatorArm64` 通过。`adb devices` 无已连接设备，因此未执行 Android 仪器测试与真机触控验收；未执行 iOS XCTest 界面测试，也未在真机验证蓝牙测距回归。行为契约与格式细节见 [绘图规范](DRAWING_BEHAVIOR_SPEC.md) 与 [工程格式](project-format.md)。
+
 ## 关联尺寸与尺寸驱动
 
 2026-10-24 墙长编辑统一改为尺寸驱动：移除墙属性的长度输入、移动起终点切换及近期测量直接改墙长入口，保留定位线和墙厚；取消仅为该入口服务的测量记录订阅，拉平沿用固定起点的默认行为。`canDimensionWith` 在模型、参考线选择和旧标注端点吸附中一致开放同一墙的 START/END 配对，其他同对象组合继续拒绝。驱动同墙两端时保持 first 端截面不动，调用已有 `ChangeWallLengthCommand` 沿墙原方向移动 second 端及共享节点，门窗维持到固定端的毫米距离；墙段最短 100 mm，连接墙过短/反转、缩短越过内部 T 接点或门窗不容纳时原子失败。引用顺序、尺寸位置和格式字段保持，适用现有保存、导出与撤销。操作提示明确先选端固定、后选端移动。新增回归在修复前复现无法选择同墙两端；修复后 277 项共享核心 JVM、49 项共享 UI JVM、46 项 Android JVM、两个边界检查、debug 构建及 37 项相关 Android 16 真机测试通过（0 失败/错误/跳过）。覆盖两种选择顺序、旋转/非中心定位墙、固定端门窗距离、共享节点、T 接点、原子失败、旧尺寸端点吸附、序列化、实际画布创建/输入及页面重建；原属性草稿测试改验保留的墙厚，原墙长属性测试改走图上尺寸输入。未重跑完整仪器套件。执行：

@@ -44,7 +44,7 @@ object ProjectSerializer {
             val metadata = ProjectManifest(manifest.string("projectId"), manifest.string("name"), manifest.long("updatedAt"))
             val assets = unique(manifest.array("assets").map { asset(it.obj()) }) { it.id }
             val sketch = parseMetadata(files.getValue("sketch.json")).obj()
-            sketch.keys("formatVersion", "drawingScale", "annotationStyle", "walls", "openings", "columns", "bindings", "dimensions", "boards", "floors", "stairs", "decorations", "rooms", "notes")
+            sketch.keys("formatVersion", "drawingScale", "annotationStyle", "walls", "openings", "columns", "bindings", "dimensions", "boards", "floors", "stairs", "decorations", "rooms", "notes", "lines")
             if (sketch.int("formatVersion") != 1) fail(ProjectFormatFailure.UNSUPPORTED_VERSION)
             val drawingScale = sketch.optionalDouble("drawingScale")?.also {
                 if (!AnnotationStyle.validDrawingScale(it)) fail(ProjectFormatFailure.INVALID_DATA)
@@ -52,13 +52,14 @@ object ProjectSerializer {
             val styleElement = sketch["annotationStyle"]
             val annotationStyle = if (styleElement == null || styleElement == JsonNull) AnnotationStyle() else annotationStyle(styleElement.obj())
             val notes = sketch["notes"]?.array()?.map { note(it.obj()) }.orEmpty()
+            val lines = sketch["lines"]?.array()?.map { line(it.obj()) }.orEmpty()
             val rooms = sketch["rooms"]?.array()?.map { item ->
                 val data = item.obj()
                 data.keys("id", "name", "anchor", "unit")
                 val unit = data.optionalString("unit")?.let { RoomUnit.valueOf(it) } ?: RoomUnit.METERS
                 RoomLabel(data.string("id"), data.string("name"), data.vector("anchor"), unit)
             }.orEmpty()
-            val document = SketchDocument(formatVersion = 1, drawingScale = drawingScale, annotationStyle = annotationStyle, rooms = unique(rooms) { it.id }, notes = unique(notes) { it.id }, decorations = unique(sketch["decorations"]?.array()?.map { decoration(it.obj()) }.orEmpty()) { it.id }, stairs = unique(sketch["stairs"]?.array()?.map { stair(it.obj()) }.orEmpty()) { it.id }, boards = unique(sketch["boards"]?.array()?.map { board(it.obj()) }.orEmpty()) { it.id }, floors = unique(sketch["floors"]?.array()?.map { floor(it.obj()) }.orEmpty()) { it.id }, walls = unique(sketch.array("walls").map { wall(it.obj()) }) { it.id },
+            val document = SketchDocument(formatVersion = 1, drawingScale = drawingScale, annotationStyle = annotationStyle, rooms = unique(rooms) { it.id }, notes = unique(notes) { it.id }, lines = unique(lines) { it.id }, decorations = unique(sketch["decorations"]?.array()?.map { decoration(it.obj()) }.orEmpty()) { it.id }, stairs = unique(sketch["stairs"]?.array()?.map { stair(it.obj()) }.orEmpty()) { it.id }, boards = unique(sketch["boards"]?.array()?.map { board(it.obj()) }.orEmpty()) { it.id }, floors = unique(sketch["floors"]?.array()?.map { floor(it.obj()) }.orEmpty()) { it.id }, walls = unique(sketch.array("walls").map { wall(it.obj()) }) { it.id },
                 openings = unique(sketch.array("openings").map { opening(it.obj()) }) { it.id },
                 columns = unique(sketch.array("columns").map { column(it.obj()) }) { it.id },
                 dimensions = unique(sketch["dimensions"]?.array()?.map { dimension(it.obj()) }.orEmpty()) { it.id })
@@ -98,6 +99,15 @@ object ProjectSerializer {
             put("id", note.id); put("text", note.text); put("anchor", point(note.anchor.x, note.anchor.y))
             note.leader?.let { put("leader", point(it.x, it.y)) }
             note.heightMm?.let { put("heightMm", it) }
+        } }))
+        if (project.sketch.lines.isNotEmpty()) put("lines", JsonArray(project.sketch.lines.values.map { line -> buildJsonObject {
+            put("id", line.id)
+            put("vertices", JsonArray(line.vertices.map { point(it.x, it.y) }))
+            put("closed", line.closed)
+            put("purpose", line.purpose.name)
+            put("lineStyle", line.lineStyle.name)
+            line.heightMm?.let { put("heightMm", it) }
+            put("shape", line.shape.name)
         } }))
         if (project.sketch.decorations.isNotEmpty()) put("decorations", JsonArray(project.sketch.decorations.values.map { item -> buildJsonObject {
             put("id", item.id); put("kind", item.kind.name); put("center", point(item.center.x,item.center.y))
@@ -207,6 +217,18 @@ object ProjectSerializer {
             if (!AnnotationStyle.validPaperSize(it)) fail(ProjectFormatFailure.INVALID_DATA)
         }
         return Note(data.string("id"), data.string("text"), data.vector("anchor"), leader, heightMm)
+    }
+    private fun line(data: JsonObject): SketchLine {
+        data.keys("id", "vertices", "closed", "purpose", "lineStyle", "heightMm", "shape")
+        val vertices = data.array("vertices").map { val p = it.coordinates(); Vec2(p.first, p.second) }
+        val purpose = data.optionalString("purpose")?.let { LinePurpose.valueOf(it) } ?: LinePurpose.PLAN
+        val style = data.optionalString("lineStyle")?.let { LineStyle.valueOf(it) } ?: purpose.defaultLineStyle
+        val closed = if (data["closed"] == null || data["closed"] == JsonNull) false else data.boolean("closed")
+        val heightMm = data.optionalDouble("heightMm")?.also {
+            if (purpose != LinePurpose.CEILING_PROJECTION || !SketchLine.validHeight(it)) fail(ProjectFormatFailure.INVALID_DATA)
+        }
+        val shape = data.optionalString("shape")?.let { LineShape.valueOf(it) } ?: SketchLine.inferShape(vertices, closed)
+        return SketchLine(data.string("id"), vertices, closed, purpose, style, heightMm, shape)
     }
     private fun dimension(data: JsonObject): WallDimension {
         data.keys("id", "first", "second", "position", "angular")
