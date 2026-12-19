@@ -205,6 +205,34 @@ class SketchSceneDrawingInstrumentedTest {
         }
     }
 
+    @Test fun connectedWallControlsRenderAsDashesWithGapsWhileSelectedStaySolid() {
+        val a = Wall("A", Vec2(0.0, 0.0), Vec2(3000.0, 0.0), 240.0)
+        val b = Wall("B", a.end, Vec2(3000.0, 1500.0), 240.0)
+        val c = Wall("C", Vec2(0.0, 2000.0), Vec2(3000.0, 2000.0), 240.0)
+        val document = SketchDocument(walls = linkedMapOf(a.id to a, b.id to b, c.id to c))
+        val dashedStyle = style.copy(controls = style.controls.copy(
+            pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(6f, 4f))))
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.runOnMainSync {
+            val bitmap = Bitmap.createBitmap(400, 300, Bitmap.Config.ARGB_8888)
+            try {
+                val measurer = TextMeasurer(createFontFamilyResolver(instrumentation.targetContext), Density(1f), LayoutDirection.Ltr)
+                AndroidCanvasDrawing().draw(Canvas(bitmap).apply { drawColor(Color.WHITE) }, Density(1f)) {
+                    drawSketchScene(document, EditorState(tool = ToolType.SELECT, selection = Selection.Wall(a.id)),
+                        PlacementSettings(), Viewport(.1, Vec2(20.0, 50.0)), Vec2(400.0, 300.0), dashedStyle,
+                        SketchSceneOptions(100.0, rotationHandleOffsetPx = 32.0), measurer) { "${it.toInt()} mm" }
+                }
+                fun green(x: Int, y: Int) = bitmap.getPixel(x, y).let { Color.green(it) > Color.red(it) + 20 }
+                val selectedRun = (30..310).map { green(it, 50) }
+                assertTrue(selectedRun.all { it })
+                val connectedRun = (55..195).map { green(320, it) }
+                assertTrue("Connected wall B needs at least one dash", connectedRun.any { it })
+                assertTrue("Connected wall B needs at least one gap", connectedRun.any { !it })
+                assertFalse("Independent wall C has no control helper", (30..310).any { green(it, 250) })
+            } finally { bitmap.recycle() }
+        }
+    }
+
     @Test fun pendingMeasurementStartDrawsOnlyMovingPointWithoutDistanceAndIsAbsentFromExport() {
         val point = Vec2(1500.0, 1000.0)
         val state = EditorState(tool = ToolType.MEASURE, snap = SnapResult(point, SnapType.NONE), magnifierTarget = point)

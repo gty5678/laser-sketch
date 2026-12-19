@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -27,7 +26,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -126,14 +125,29 @@ fun SketchScreen(
     val topGapPx = with(density) { 8.dp.roundToPx() }
     val bottomPaddingPx = with(density) { (bottomInset + style.bottomMargin).roundToPx() }
     val gapPx = with(density) { style.propertyGap.roundToPx() }
-    val propertyLimitPx = if (bounds.rootHeightPx > 0 && bounds.gridHeightPx > 0) {
-        sketchPropertyMaxHeightPx(bounds.rootHeightPx, bottomPaddingPx, gapPx, bounds.gridHeightPx,
-            bounds.toolbarBottomPx, topGapPx)
-    } else null
-    val propertyMaxHeight: Dp? = propertyLimitPx?.let { with(density) { it.toDp() } }
-    var selectionHeightPx by remember { mutableIntStateOf(0) }
     val actionsEndPx = with(density) { style.actionsEnd.roundToPx() }
     val selectionEndPx = with(density) { style.selectionActionsEnd.roundToPx() }
+    var actionsWidthPx by remember { mutableIntStateOf(0) }
+    var actionsHeightPx by remember { mutableIntStateOf(0) }
+    var selectionWidthPx by remember { mutableIntStateOf(0) }
+    var selectionHeightPx by remember { mutableIntStateOf(0) }
+    var topBaseHeightPx by remember { mutableIntStateOf(0) }
+    val topInsetPx = with(density) { topInset.roundToPx() }
+    val minPropertyHeightPx = if (showProperties) with(density) { 120.dp.roundToPx() } else 0
+    val guidanceBudgetPx = if (bounds.rootHeightPx > 0 && bounds.gridHeightPx > 0 && topBaseHeightPx > 0) {
+        val available = bounds.rootHeightPx - bottomPaddingPx
+        val nonGuidanceNeeded = topGapPx + actionsHeightPx + topGapPx + selectionHeightPx +
+            topGapPx + bounds.gridHeightPx + gapPx + minPropertyHeightPx
+        (available - (topInsetPx + topBaseHeightPx) - nonGuidanceNeeded).coerceAtLeast(0)
+    } else Int.MAX_VALUE
+    val guidanceModifier = if (guidanceBudgetPx < bounds.rootHeightPx) {
+        Modifier.heightIn(max = with(density) { guidanceBudgetPx.toDp() })
+    } else Modifier
+    val propertyLimitPx = if (bounds.rootHeightPx > 0 && bounds.gridHeightPx > 0) {
+        sketchPropertyMaxHeightPx(bounds.rootHeightPx, bottomPaddingPx, gapPx, bounds.gridHeightPx,
+            bounds.toolbarBottomPx, topGapPx, actionsHeightPx, selectionHeightPx)
+    } else null
+    val propertyMaxHeight: Dp? = propertyLimitPx?.let { with(density) { it.toDp() } }
     Box(modifier.fillMaxSize()
         .onGloballyPositioned {
             val position = it.positionInRoot()
@@ -141,24 +155,33 @@ fun SketchScreen(
         }
         .onSizeChanged { bounds.updateRoot(it.width, it.height) }) {
         Box(Modifier.fillMaxSize()) { canvas(bounds) }
-        Surface(Modifier.align(Alignment.TopCenter).fillMaxWidth()
-            .onGloballyPositioned { bounds.updateTopBottom(it.boundsInRoot().bottom.roundToInt()) },
+        Surface(Modifier.align(Alignment.TopCenter).fillMaxWidth().testTag("sketch-top-overlay")
+            .onGloballyPositioned { bounds.updateTopBottom(it.boundsInRoot().bottom.roundToInt()) }
+            .consumeSketchOverlayPointer(),
             color = style.toolbarBackground, shadowElevation = style.toolbarElevation) {
             Column(Modifier.padding(top = topInset)) {
-                toolbar()
-                if (showEditToolbar) {
-                    Box(Modifier.fillMaxWidth().height(style.editToolbarHeight)) { editToolbar() }
+                Box(Modifier.fillMaxWidth().onSizeChanged {
+                    if (topBaseHeightPx != it.height) topBaseHeightPx = it.height
+                }) {
+                    Column {
+                        toolbar()
+                        if (showEditToolbar) {
+                            Box(Modifier.fillMaxWidth().height(style.editToolbarHeight)) { editToolbar() }
+                        }
+                    }
                 }
-                guidance()
+                Box(Modifier.fillMaxWidth().then(guidanceModifier).testTag("sketch-guidance")) { guidance() }
             }
         }
         Layout(modifier = Modifier.fillMaxSize().padding(bottom = bottomInset + style.bottomMargin),
             content = {
-                Box(Modifier.onGloballyPositioned { bounds.updateGrid(it.boundsInRoot()) }) { gridSnap() }
+                Box(Modifier.onGloballyPositioned { bounds.updateGrid(it.boundsInRoot()) }
+                    .consumeSketchOverlayPointer()) { gridSnap() }
                 if (showProperties) {
                     CompositionLocalProvider(LocalSketchPropertyMaxHeight provides propertyMaxHeight) {
                         Box(Modifier.fillMaxWidth().padding(horizontal = style.propertyHorizontalMargin).then(
-                            if (propertyMaxHeight != null) Modifier.heightIn(max = propertyMaxHeight) else Modifier)) { properties() }
+                            if (propertyMaxHeight != null) Modifier.heightIn(max = propertyMaxHeight) else Modifier)
+                            .consumeSketchOverlayPointer()) { properties() }
                     }
                 }
             }) { measurables, constraints ->
@@ -174,18 +197,31 @@ fun SketchScreen(
                 grid.placeRelative((constraints.maxWidth - grid.width) / 2, gridTop)
             }
         }
-        Box(Modifier.align(Alignment.TopEnd)
-            .offset { IntOffset(-actionsEndPx, bounds.toolbarBottomPx + topGapPx) }
-            .onGloballyPositioned { bounds.updateActions(it.boundsInRoot()) }) { actions() }
-        Box(Modifier.align(Alignment.TopEnd)
+        Box(Modifier.align(Alignment.TopStart)
             .offset {
-                val top = bounds.toolbarBottomPx
-                val bottom = bounds.bottomOverlayTopPx.takeIf { it > 0 } ?: bounds.rootHeightPx
-                val y = top + ((bottom - top - selectionHeightPx) / 2).coerceAtLeast(0)
-                IntOffset(-selectionEndPx, y)
+                val (x, y) = sketchActionsOffset(bounds.rootWidthPx, bounds.toolbarBottomPx,
+                    actionsWidthPx, actionsEndPx, topGapPx)
+                IntOffset(x, y)
             }
-            .onSizeChanged { selectionHeightPx = it.height }
-            .onGloballyPositioned { bounds.updateSelectionActions(it.boundsInRoot()) }) { selectionActions() }
+            .onSizeChanged {
+                if (actionsWidthPx != it.width) actionsWidthPx = it.width
+                if (actionsHeightPx != it.height) actionsHeightPx = it.height
+            }
+            .onGloballyPositioned { bounds.updateActions(it.boundsInRoot()) }
+            .consumeSketchOverlayPointer()) { actions() }
+        Box(Modifier.align(Alignment.TopStart)
+            .offset {
+                val (x, y) = sketchSelectionActionsOffset(bounds.rootWidthPx, bounds.rootHeightPx,
+                    bounds.toolbarBottomPx, bounds.bottomOverlayTopPx, selectionWidthPx, selectionHeightPx,
+                    selectionEndPx, bounds.actions, topGapPx)
+                IntOffset(x, y)
+            }
+            .onSizeChanged {
+                if (selectionWidthPx != it.width) selectionWidthPx = it.width
+                if (selectionHeightPx != it.height) selectionHeightPx = it.height
+            }
+            .onGloballyPositioned { bounds.updateSelectionActions(it.boundsInRoot()) }
+            .consumeSketchOverlayPointer()) { selectionActions() }
         dialogs()
     }
 }

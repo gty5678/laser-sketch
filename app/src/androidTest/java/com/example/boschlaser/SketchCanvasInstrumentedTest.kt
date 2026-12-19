@@ -57,9 +57,15 @@ class SketchCanvasInstrumentedTest {
         compose.runOnIdle { snapshot.value = initial.copy(document = document) }
         assertEquals(Color.Gray, pixel(120, 150))
         compose.runOnIdle { snapshot.value = snapshot.value.copy(magnifier = SketchMagnifier(column.center, 2.6)) }
-        assertEquals(Color.Gray, pixel(88, 84))
+        val lens = magnifierDrawingLayout(initial.viewport, SketchMagnifier(column.center, 2.6), 1.0,
+            MagnifierPlacementArea(androidx.compose.ui.geometry.Rect(0f, 0f, 400f, 300f)))!!
+        val lensX = lens.center.x.toInt()
+        val lensY = lens.center.y.toInt()
+        // The lens moved away from the target screen point, so the target itself stays visible.
+        assertEquals(Color.Gray, pixel(120, 150))
+        assertEquals(Color.Gray, pixel(lensX, lensY))
         // Sample empty lens background between grid lines, away from the circular column.
-        assertEquals(Color.White, pixel(84, 20))
+        assertEquals(Color.White, pixel(lensX - 4, lensY - 64))
         assertEquals(Color.Yellow, pixel(20, 20))
         compose.runOnIdle { snapshot.value = snapshot.value.copy(magnifier = null) }
         assertEquals(Color.Yellow, pixel(88, 20))

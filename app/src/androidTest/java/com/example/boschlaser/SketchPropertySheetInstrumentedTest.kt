@@ -123,7 +123,8 @@ class SketchPropertySheetInstrumentedTest {
         } finally { compose.mainClock.autoAdvance = true }
     }
 
-    @Test fun sameIdentityRefreshKeepsDraftWhileNewIdentityRebuildsIt() {
+    @Test fun sameIdentityRefreshKeepsDraftAndFocusWhileNewIdentityClearsThem() {
+        val siblingRefresh = mutableStateOf(0)
         compose.setContent {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
                 SketchPropertySheet(visible.value, resetKey.value, animateDismiss.value, "Properties fixture",
@@ -131,25 +132,51 @@ class SketchPropertySheetInstrumentedTest {
                     with(LocalDensity.current) { 8.dp.toPx() },
                     onDismiss = { dismissals++; animateDismiss.value = true; visible.value = false },
                     onPresenceChanged = { present.value = it }, modifier = Modifier.width(260.dp)) {
+                    Text("Refresh ${siblingRefresh.value}")
                     key(resetKey.value) {
-                        var draft by remember { mutableStateOf(0) }
-                        Button(onClick = { draft++ }, modifier = Modifier.testTag("draft")) { Text("Draft $draft") }
+                        var draft by remember { mutableStateOf("") }
+                        androidx.compose.material3.OutlinedTextField(
+                            value = draft,
+                            onValueChange = { draft = it },
+                            label = { Text("Draft") },
+                            modifier = Modifier.testTag("draft-input"),
+                            singleLine = true,
+                        )
+                        Text("Draft value: $draft", modifier = Modifier.testTag("draft-value"))
                     }
                 }
             }
         }
-        compose.onNodeWithTag("draft").performClick()
-        compose.onNodeWithText("Draft 1").assertIsDisplayed()
-        compose.runOnIdle { visible.value = true }
-        compose.onNodeWithText("Draft 1").assertIsDisplayed()
+        compose.onNodeWithTag("draft-input").performClick()
+        compose.onNodeWithTag("draft-input").performTextInput("uncommitted")
+        compose.onNodeWithText("Draft value: uncommitted").assertIsDisplayed()
+        compose.onNodeWithTag("draft-input").assertIsFocused()
+        // Same object identity refresh: keep the uncommitted draft and keyboard focus.
+        compose.runOnIdle { siblingRefresh.value++; resetKey.value = resetKey.value }
+        compose.waitForIdle()
+        compose.onNodeWithText("Draft value: uncommitted").assertIsDisplayed()
+        compose.onNodeWithTag("draft-input").assertIsFocused()
+        // New object identity (or deletion/clear) rebuilds and clears draft/focus.
         compose.mainClock.autoAdvance = false
         try {
-            compose.runOnIdle { animateDismiss.value = true; visible.value = false }
+            compose.runOnIdle { animateDismiss.value = true; visible.value = false; resetKey.value++ }
             compose.mainClock.advanceTimeBy(80)
-            compose.runOnIdle { resetKey.value++; animateDismiss.value = false; visible.value = true }
+            compose.runOnIdle { animateDismiss.value = false; visible.value = true }
             compose.mainClock.advanceTimeByFrame()
-            compose.onNodeWithText("Draft 0").assertIsDisplayed()
+            compose.onNodeWithText("Draft value: ").assertIsDisplayed()
+            compose.onNodeWithTag("draft-input").assertIsNotFocused()
             compose.runOnIdle { assertTrue(present.value) }
         } finally { compose.mainClock.autoAdvance = true }
+    }
+
+    @Test fun sameIdentityCollapsedStateIsNotReopenedUntilExplicitAction() {
+        showSheet()
+        compose.runOnIdle { animateDismiss.value = true; visible.value = false }
+        compose.waitForIdle()
+        sheet().assertDoesNotExist()
+        // A same-object refresh updates content but must not force the collapsed panel visible.
+        compose.runOnIdle { visible.value = false; resetKey.value = resetKey.value }
+        compose.waitForIdle()
+        sheet().assertDoesNotExist()
     }
 }

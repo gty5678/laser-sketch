@@ -947,7 +947,9 @@ class SketchView @JvmOverloads constructor(
             com.example.boschlaser.shared.tool.ToolFailure.FLOOR_NOT_ENCLOSED -> R.string.floor_not_enclosed
             com.example.boschlaser.shared.tool.ToolFailure.INVALID_BOARD -> R.string.board_invalid
             com.example.boschlaser.shared.tool.ToolFailure.INVALID_SPLIT -> R.string.sketch_split_invalid
-            com.example.boschlaser.shared.tool.ToolFailure.INVALID_DIMENSION -> R.string.sketch_dimension_invalid_faces
+            com.example.boschlaser.shared.tool.ToolFailure.INVALID_DIMENSION ->
+                if (editor.state.angularDimension) R.string.sketch_angle_invalid_references
+                else R.string.sketch_dimension_invalid_faces
             com.example.boschlaser.shared.tool.ToolFailure.INVALID_LINE -> R.string.sketch_line_invalid
             null -> null
         }

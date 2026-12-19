@@ -133,7 +133,9 @@ class SketchActivity : AppCompatActivity() {
     private val perpendicularWallActive get() = wallEditSession?.operation == WallEditOperation.PERPENDICULAR
     private var systemBottomInset by mutableIntStateOf(0)
     private var systemTopInset by mutableIntStateOf(0)
-    private var guidanceNotice by mutableStateOf<String?>(null)
+    private enum class GuidanceNoticeKind { SAVE_FAILURE, TOOL_FAILURE, WALL_EDIT_FAILURE }
+    private data class GuidanceNotice(val kind: GuidanceNoticeKind, val message: String)
+    private var guidanceNotice by mutableStateOf<GuidanceNotice?>(null)
     private var guidanceRevision by mutableIntStateOf(0)
     private var helpVisible by mutableStateOf(false)
 
@@ -223,12 +225,14 @@ class SketchActivity : AppCompatActivity() {
                 if (!this@SketchActivity.saveProject()) {
                     val message = getString(R.string.sketch_auto_save_failed)
                     this@SketchActivity.toast(message)
-                    guidanceNotice = message
-                } else if (guidanceNotice == getString(R.string.sketch_auto_save_failed)) {
+                    guidanceNotice = GuidanceNotice(GuidanceNoticeKind.SAVE_FAILURE, message)
+                } else if (guidanceNotice?.kind == GuidanceNoticeKind.SAVE_FAILURE) {
                     guidanceNotice = null
                 }
             }
-            onToolFailure = { message -> guidanceNotice = message }
+            onToolFailure = { message ->
+                guidanceNotice = message?.let { GuidanceNotice(GuidanceNoticeKind.TOOL_FAILURE, it) }
+            }
             onGuidanceChanged = { guidanceRevision++ }
             onWallEditSessionChanged = { wallEditSession = it }
             onWallEditUpdated = { handleWallEditUpdate(it) }
@@ -485,6 +489,7 @@ class SketchActivity : AppCompatActivity() {
                     objectMenuLabel = getString(R.string.sketch_object_menu),
                     objectMenuIdentity = com.example.boschlaser.ui.sketchActionMenuIdentity(projectId, sketchView.editorState()),
                     moreIcon = { Icon(painterResource(R.drawable.ic_more_vert), null) },
+                    onDeleteForTarget = { target -> deleteWholeFromMenu(target) },
                 )
             }
         }
@@ -497,6 +502,8 @@ class SketchActivity : AppCompatActivity() {
                 propertyRefreshTick
                 val controls = deletionControls()
                 val selectionState = sketchView.editorState().selection
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalAlignment = androidx.compose.ui.Alignment.End) {
                 com.example.boschlaser.ui.BoardVertexAction(
                     visible = controls.showVertexDelete,
                     enabled = controls.vertexDeleteEnabled,
@@ -539,6 +546,7 @@ class SketchActivity : AppCompatActivity() {
                     onShowProperties = { animatePropertyDismiss = false; propertyPanelVisible = true },
                     propertiesIcon = { Icon(painterResource(R.drawable.ic_settings), null) },
                 )
+                }
             }
         }
 
@@ -571,7 +579,7 @@ class SketchActivity : AppCompatActivity() {
                     gridSnap = { GridSnap() },
                     guidance = {
                         guidanceRevision
-                        val guidanceText = guidanceNotice ?: guidanceTextFor(
+                        val guidanceText = guidanceNotice?.message ?: guidanceTextFor(
                             com.example.boschlaser.ui.sketchGuidance(sketchView.editorState(), sketchView.boardFloor))
                         if (guidanceText != null) Text(guidanceText)
                     },
@@ -722,7 +730,20 @@ class SketchActivity : AppCompatActivity() {
         }
         val text = getString(message)
         toast(text)
-        guidanceNotice = if (update.status == WallEditStatus.SUCCESS) null else text
+        guidanceNotice = if (update.status == WallEditStatus.SUCCESS) null else
+            GuidanceNotice(GuidanceNoticeKind.WALL_EDIT_FAILURE, text)
+    }
+
+    private fun deleteWholeFromMenu(target: Any?) {
+        val opened = target as? String ?: return
+        val state = sketchView.editorState()
+        val currentIdentity = com.example.boschlaser.ui.sketchActionMenuIdentity(projectId, state)
+        val liveControls = com.example.boschlaser.ui.sketchDeleteControls(sketchView.renderDocument(),
+            state.selection, state.selectedBoardVertex, state.selectedLineVertex,
+            state.boxSelection != null, state.boxSelection?.selected?.size ?: 0, state.selectedRoomId, state.tool)
+        if (!com.example.boschlaser.ui.sketchMenuWholeDeleteAllowed(opened, currentIdentity, liveControls)) return
+        guidanceNotice = null
+        if (!sketchView.deleteSelected()) toast(getString(R.string.sketch_selection_required))
     }
 
     private fun deletionControls(): com.example.boschlaser.ui.SketchDeleteControls {

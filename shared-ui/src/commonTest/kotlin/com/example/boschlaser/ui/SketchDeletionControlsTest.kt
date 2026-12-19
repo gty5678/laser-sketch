@@ -16,10 +16,13 @@ class SketchDeletionControlsTest {
     private val triangleBoard = board.copy(id = "triangle", vertices = triangle)
     private val ceiling = SketchLine("ceiling", quad, closed = true, purpose = LinePurpose.CEILING_PROJECTION, shape = LineShape.POLYGON)
     private val openLine = SketchLine("open", triangle, closed = false, purpose = LinePurpose.CEILING_PROJECTION, shape = LineShape.POLYGON)
+    private val closedPlanLine = SketchLine("plan-closed", quad, closed = true, purpose = LinePurpose.PLAN, shape = LineShape.POLYGON)
+    private val openPlanLine = SketchLine("plan-open", triangle, closed = false, purpose = LinePurpose.PLAN, shape = LineShape.POLYGON)
     private val document = SketchDocument(
         walls = mapOf("wall" to Wall("wall", Vec2(0.0, 0.0), Vec2(3000.0, 0.0))),
         boards = mapOf(board.id to board, triangleBoard.id to triangleBoard),
-        lines = mapOf(ceiling.id to ceiling, openLine.id to openLine),
+        lines = mapOf(ceiling.id to ceiling, openLine.id to openLine,
+            closedPlanLine.id to closedPlanLine, openPlanLine.id to openPlanLine),
     )
 
     @Test fun sixScenariosRouteWholeAndVertexDeletionSemantics() {
@@ -61,6 +64,48 @@ class SketchDeletionControlsTest {
         assertFalse(open.wholeInObjectMenu)
         assertEquals(WholeDeleteKind.GENERIC, open.wholeDeleteKind)
         assertTrue(open.showWholeDelete)
+    }
+
+    @Test fun closedPlanLineUsesGenericWholeDeleteLabelWhileCeilingUsesCeilingLabel() {
+        val planVertex = sketchDeleteControls(document, Selection.Line(closedPlanLine.id), null, 2, false, 0, null, ToolType.SELECT)
+        assertTrue(planVertex.showWholeDelete && planVertex.wholeInObjectMenu)
+        assertEquals(WholeDeleteKind.GENERIC, planVertex.wholeDeleteKind)
+        assertTrue(planVertex.showVertexDelete && planVertex.vertexDeleteEnabled)
+
+        val openPlan = sketchDeleteControls(document, Selection.Line(openPlanLine.id), null, 0, false, 0, null, ToolType.SELECT)
+        assertFalse(openPlan.showVertexDelete)
+        assertFalse(openPlan.wholeInObjectMenu)
+        assertEquals(WholeDeleteKind.GENERIC, openPlan.wholeDeleteKind)
+    }
+
+    @Test fun menuDeleteRequiresCapturedIdentityAndLiveWholeDeleteTarget() {
+        val id = "p|SELECT|board:b|1|null|0"
+        val controls = sketchDeleteControls(document, Selection.Board(board.id), 1, null, false, 0, null, ToolType.SELECT)
+        assertTrue(sketchMenuWholeDeleteAllowed(id, id, controls))
+        assertFalse(sketchMenuWholeDeleteAllowed(null, id, controls))
+        assertFalse(sketchMenuWholeDeleteAllowed(id, "p|SELECT|board:b|null|null|0", controls))
+        assertFalse(sketchMenuWholeDeleteAllowed(id, "p|SELECT|board:b|1|null|board:c", controls))
+        assertFalse(sketchMenuWholeDeleteAllowed(id, "q|SELECT|board:b|1|null|0", controls))
+        assertFalse(sketchMenuWholeDeleteAllowed(id, "p|SELECT|board:c|1|null|0", controls))
+        assertFalse(sketchMenuWholeDeleteAllowed(id, id, SketchDeleteControls(showWholeDelete = false)))
+    }
+
+    @Test fun legacyArchiveClosedPlanAndCeilingLinesKeepTheirPurposeSpecificDeleteLabels() {
+        val files = linkedMapOf(
+            "manifest.json" to """{"format":"LaserSketch","formatVersion":1,"projectId":"legacy","name":"Legacy","updatedAt":1,"unit":"mm","assets":[]}""",
+            "sketch.json" to """{"formatVersion":1,"walls":[],"openings":[],"columns":[],"bindings":[],"lines":[
+                {"id":"plan-closed","vertices":[[0,0],[1200,0],[1000,1000],[0,1000]],"closed":true,"lineStyle":"SOLID"},
+                {"id":"ceiling-closed","vertices":[[0,0],[1200,0],[1000,1000],[0,1000]],"closed":true,"purpose":"CEILING_PROJECTION","lineStyle":"DASHED"}
+            ]}""",
+            "measurements.json" to "[]", "annotations.json" to "[]",
+        )
+        val restored = com.example.boschlaser.shared.storage.ProjectSerializer.decode(files).sketch
+        val plan = sketchDeleteControls(restored, Selection.Line("plan-closed"), null, 2, false, 0, null, ToolType.SELECT)
+        val ceiling = sketchDeleteControls(restored, Selection.Line("ceiling-closed"), null, 2, false, 0, null, ToolType.SELECT)
+        assertTrue(plan.showVertexDelete && plan.vertexDeleteEnabled)
+        assertEquals(WholeDeleteKind.GENERIC, plan.wholeDeleteKind)
+        assertTrue(ceiling.showVertexDelete && ceiling.vertexDeleteEnabled)
+        assertEquals(WholeDeleteKind.CEILING, ceiling.wholeDeleteKind)
     }
 
     @Test fun boardWithoutSelectedVertexKeepsTheOrdinaryDeleteAndLeavingSelectHidesDelete() {

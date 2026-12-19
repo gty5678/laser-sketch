@@ -498,4 +498,5 @@
     <string name="sketch_measure_next_hint">測距しました。タップして次の測距を開始、完了で終了</string>
     <string name="sketch_place_column_hint">柱を配置 · キャンバスをタップ</string>
     <string name="sketch_help">ヘルプ</string>
+    <string name="sketch_angle_invalid_references">2つの異なる壁の制御線を選択してください</string>
 </resources>

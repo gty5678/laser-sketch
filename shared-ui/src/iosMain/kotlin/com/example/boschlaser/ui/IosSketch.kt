@@ -61,6 +61,33 @@ private fun iosGuidanceText(guidance: SketchGuidance): String? = when (guidance.
     SketchGuidanceKind.LINE -> label("line_hint")
 }
 
+internal fun iosToolFailureKey(failure: ToolFailure): String = when (failure) {
+    ToolFailure.INVALID_BOARD -> "board_invalid"
+    ToolFailure.ROOM_NOT_ENCLOSED -> "room_not_enclosed"
+    ToolFailure.FLOOR_NOT_ENCLOSED -> "floor_not_enclosed"
+    ToolFailure.INVALID_LINE -> "line_invalid"
+    ToolFailure.INVALID_SPLIT -> "split_invalid"
+    ToolFailure.INVALID_DIMENSION -> "dimension_invalid_faces"
+}
+
+internal fun iosWallEditFailureKey(status: WallEditStatus, operation: WallEditOperation): String? = when (status) {
+    WallEditStatus.SUCCESS -> null
+    WallEditStatus.SAME_WALL -> "edit_different_walls"
+    WallEditStatus.WALL_NOT_FOUND -> "edit_wall_changed"
+    WallEditStatus.PARALLEL -> when (operation) {
+        WallEditOperation.TRIM -> "trim_parallel"
+        WallEditOperation.EXTEND -> "extend_parallel"
+        WallEditOperation.PERPENDICULAR -> "perpendicular_parallel"
+    }
+    WallEditStatus.ALREADY_REACHES -> "extend_already_reaches"
+    WallEditStatus.TARGET_MISSED -> "extend_target_missed"
+    WallEditStatus.OPENING_CONFLICT, WallEditStatus.INVALID_LENGTH -> when (operation) {
+        WallEditOperation.TRIM -> "trim_opening_conflict"
+        WallEditOperation.EXTEND -> "extend_opening_conflict"
+        WallEditOperation.PERPENDICULAR -> "perpendicular_conflict"
+    }
+}
+
 @Composable
 internal fun IosSketch(project: Project, platform: IosPlatform, services: IosAppServices,
     save: (SketchDocument, Boolean) -> Unit) {
@@ -121,13 +148,8 @@ internal fun IosSketch(project: Project, platform: IosPlatform, services: IosApp
         }
         if (result.documentChanged && editor.state.tool == ToolType.ROOM) notice = null
         result.failure?.let {
-            notice = label(when (it) {
-                com.example.boschlaser.shared.tool.ToolFailure.INVALID_BOARD -> "board_invalid"
-                com.example.boschlaser.shared.tool.ToolFailure.ROOM_NOT_ENCLOSED -> "room_not_enclosed"
-                com.example.boschlaser.shared.tool.ToolFailure.FLOOR_NOT_ENCLOSED -> "floor_not_enclosed"
-                com.example.boschlaser.shared.tool.ToolFailure.INVALID_LINE -> "line_invalid"
-                else -> "invalid_value"
-            })
+            notice = if (it == ToolFailure.INVALID_DIMENSION && editor.state.angularDimension)
+                label("angle_invalid_references") else label(iosToolFailureKey(it))
         }
         update()
     }
@@ -179,7 +201,6 @@ internal fun IosSketch(project: Project, platform: IosPlatform, services: IosApp
                 }, formatWallLength = ::millimeters, modifier = Modifier.fillMaxSize().pointerInput(editor, snap) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
-                        focus.clearFocus()
                         notice = null
                         var navigating = false
                         fun point(change: PointerInputChange) = Vec2(change.position.x.toDouble(), change.position.y.toDouble())
@@ -231,7 +252,9 @@ internal fun IosSketch(project: Project, platform: IosPlatform, services: IosApp
                                         if (change.changedToUpIgnoreConsumed()) {
                                             if (wallEdit) {
                                                 val result = editor.pickWallEdit(world, 14 * density / viewport.scale)
-                                                if (result?.status != null && result.status != WallEditStatus.SUCCESS) notice = label("invalid_value")
+                                                val failureKey = result?.status?.takeIf { it != WallEditStatus.SUCCESS }
+                                                    ?.let { iosWallEditFailureKey(it, result.operation) }
+                                                if (failureKey != null) notice = label(failureKey)
                                                 update()
                                             } else apply(editor.pointerUp(world, context(screen, up = true)))
                                             committed = true
@@ -342,8 +365,13 @@ internal fun IosSketch(project: Project, platform: IosPlatform, services: IosApp
                     editor.state.selectedBoardVertex, editor.state.selectedLineVertex,
                     editor.state.boxSelection != null, editor.state.boxSelection?.selected?.size ?: 0,
                     editor.state.selectedRoomId, editor.state.tool, allowWholeDeleteWhilePlacing = true)
+                val menuIdentity = sketchActionMenuIdentity(project.manifest.projectId, editor.state)
                 var objectMenuOpen by remember { mutableStateOf(false) }
-                LaunchedEffect(sketchActionMenuIdentity(project.manifest.projectId, editor.state)) { objectMenuOpen = false }
+                var objectMenuTarget by remember { mutableStateOf<String?>(null) }
+                LaunchedEffect(menuIdentity) {
+                    objectMenuOpen = false
+                    objectMenuTarget = null
+                }
                 val wholeDeleteLabel = label(when (deleteControls.wholeDeleteKind) {
                     WholeDeleteKind.BOARD -> "delete_whole_board"
                     WholeDeleteKind.CEILING -> "delete_whole_ceiling"
@@ -358,12 +386,27 @@ internal fun IosSketch(project: Project, platform: IosPlatform, services: IosApp
                         if (deleteControls.showWholeDelete) {
                             if (deleteControls.wholeInObjectMenu) {
                                 Box {
-                                    IconButton(onClick = { objectMenuOpen = true },
-                                        modifier = Modifier.semantics { contentDescription = label("object_menu") }) { DrawingIcon("more_vert") }
-                                    DropdownMenu(expanded = objectMenuOpen, onDismissRequest = { objectMenuOpen = false }) {
+                                    IconButton(onClick = {
+                                        objectMenuTarget = menuIdentity
+                                        objectMenuOpen = true
+                                    }, modifier = Modifier.semantics { contentDescription = label("object_menu") }) { DrawingIcon("more_vert") }
+                                    DropdownMenu(expanded = objectMenuOpen, onDismissRequest = {
+                                        objectMenuOpen = false
+                                        objectMenuTarget = null
+                                    }) {
                                         DropdownMenuItem(text = { Text(wholeDeleteLabel) }, onClick = {
+                                            val opened = objectMenuTarget
                                             objectMenuOpen = false
-                                            delete()
+                                            objectMenuTarget = null
+                                            if (opened != null) {
+                                                val live = editor.state
+                                                val liveIdentity = sketchActionMenuIdentity(project.manifest.projectId, live)
+                                                val liveControls = sketchDeleteControls(editor.document, live.selection,
+                                                    live.selectedBoardVertex, live.selectedLineVertex, live.boxSelection != null,
+                                                    live.boxSelection?.selected?.size ?: 0, live.selectedRoomId, live.tool,
+                                                    allowWholeDeleteWhilePlacing = true)
+                                                if (sketchMenuWholeDeleteAllowed(opened, liveIdentity, liveControls)) delete()
+                                            }
                                         })
                                     }
                                 }
@@ -390,6 +433,8 @@ internal fun IosSketch(project: Project, platform: IosPlatform, services: IosApp
                     editor.state.selectedBoardVertex, editor.state.selectedLineVertex,
                     editor.state.boxSelection != null, editor.state.boxSelection?.selected?.size ?: 0,
                     editor.state.selectedRoomId, editor.state.tool, allowWholeDeleteWhilePlacing = true)
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalAlignment = androidx.compose.ui.Alignment.End) {
                 BoardVertexAction(deleteControls.showVertexDelete, deleteControls.vertexDeleteEnabled,
                     label("board_delete_vertex"), {
                         val changed = if (selected is Selection.Board) editor.deleteSelectedBoardVertex()
@@ -420,6 +465,7 @@ internal fun IosSketch(project: Project, platform: IosPlatform, services: IosApp
                     propertiesLabel = label("properties"),
                     onShowProperties = { properties = true },
                     propertiesIcon = { DrawingIcon("settings") })
+                }
             }, gridSnap = {
                 SketchBottomControls(snap, label("grid_snap"), together, label("move_together"),
                     { snap = it; defaults.setBool(it, "gridSnap") }, { together = it; defaults.setBool(it, "moveTogether"); update() })
@@ -448,7 +494,9 @@ internal fun IosSketch(project: Project, platform: IosPlatform, services: IosApp
                     content = { key(propertyResetKey) { IosSketchProperties(editor, ::accept, ::update) } })
             }, guidance = {
                 val guidanceText = notice ?: iosGuidanceText(sketchGuidance(editor.state, editor.placement.boardFloor))
-                if (guidanceText != null) Text(guidanceText, style = MaterialTheme.typography.bodySmall, maxLines = 1)
+                if (guidanceText != null) Text(guidanceText, style = MaterialTheme.typography.bodySmall,
+                    maxLines = if (notice != null) 8 else 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             }, dialogs = {
                 if (helpVisible) AlertDialog(onDismissRequest = { helpVisible = false }, confirmButton = {},
                     dismissButton = { TextButton(onClick = { helpVisible = false }) { Text(label("cancel")) } },
@@ -520,7 +568,8 @@ internal fun IosSketch(project: Project, platform: IosPlatform, services: IosApp
                 }
                 dimension?.let { mark ->
                     val value = WallDimensionGeometry.layout(editor.document, mark)?.valueMm ?: 0.0
-                    WallFaceDistanceDialog(decimal(value), label("dimension"), label("dimension_hint"), label("length_mm_input"), label("apply"), label("cancel"), label("invalid_value"),
+                    WallFaceDistanceDialog(decimal(value), label("dimension"), label("dimension_hint"), label("length_mm_input"), label("apply"), label("cancel"),
+                        label(if (mark.angular) "angle_drive_failed" else "dimension_drive_failed"),
                         { input -> input.toDoubleOrNull()?.let { amount ->
                             val result = accept(if (mark.id in editor.document.dimensions) DriveWallDimensionCommand(mark.id, amount) else DriveWallFaceDistanceCommand(mark, amount))
                             if (result) dimension = null

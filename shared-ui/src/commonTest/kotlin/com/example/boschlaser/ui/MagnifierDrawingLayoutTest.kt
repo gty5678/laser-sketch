@@ -56,6 +56,38 @@ class MagnifierDrawingLayoutTest {
             MagnifierPlacementArea(Rect(0f, 100f, 300f, 220f))))
         assertNull(magnifierDrawingLayout(Viewport(.12, Vec2(0.0, 0.0)), SketchMagnifier(Vec2(0.0, 0.0), 2.6), 2.0,
             MagnifierPlacementArea(Rect(0f, 0f, 290f, 800f))))
+        assertNull(magnifierDrawingLayout(Viewport(.12, Vec2(0.0, 0.0)), SketchMagnifier(Vec2(0.0, 0.0), 2.6), 1.0,
+            MagnifierPlacementArea(Rect(0f, 0f, 0f, 0f))))
+    }
+
+    @Test fun lensMovesAwayWhenTheRealTargetScreenPointIsInThePreferredLensBounds() {
+        for (density in listOf(1.0, 2.2, 3.0)) {
+            val viewport = Viewport(.12, Vec2(0.0, 0.0))
+            // Target maps to the center of the preferred top-left lens position.
+            val targetScreen = Vec2(90.0 * density, 85.0 * density)
+            val target = (targetScreen - viewport.offset) * (1.0 / viewport.scale)
+            val area = MagnifierPlacementArea(Rect(0f, 0f, 420f * density.toFloat(), 520f * density.toFloat()))
+            val layout = magnifierDrawingLayout(viewport, SketchMagnifier(target, 2.6), density, area)!!
+            val outer = layout.outerBounds()
+            assertFalse(outer.contains(androidx.compose.ui.geometry.Offset(targetScreen.x.toFloat(), targetScreen.y.toFloat())),
+                "The lens and shadow must not cover the real target screen point")
+            assertEquals(layout.center.x, layout.viewport.worldToScreen(target).x, 1e-9)
+            assertEquals(layout.center.y, layout.viewport.worldToScreen(target).y, 1e-9)
+        }
+    }
+
+    @Test fun lensHidesWhenEveryCandidateWouldCoverTheTargetOrBeBlocked() {
+        val density = 1.0
+        val viewport = Viewport(.12, Vec2(0.0, 0.0))
+        // Available area exactly one lens wide/high; target at its center leaves no valid candidate.
+        val targetScreen = Vec2(92.0, 88.0)
+        val target = (targetScreen - viewport.offset) * (1.0 / viewport.scale)
+        assertNull(magnifierDrawingLayout(viewport, SketchMagnifier(target, 2.6), density,
+            MagnifierPlacementArea(Rect(16f, 15f, 168f, 167f))))
+        // Blocked by an obstacle even when the target is elsewhere.
+        val clearTarget = (Vec2(0.0, 0.0) - viewport.offset) * (1.0 / viewport.scale)
+        assertNull(magnifierDrawingLayout(viewport, SketchMagnifier(clearTarget, 2.6), density,
+            MagnifierPlacementArea(Rect(0f, 0f, 160f, 160f), listOf(Rect(0f, 0f, 160f, 160f)))))
     }
 
     @Test fun screenPanDoesNotMoveTheLensOrItsTarget() {

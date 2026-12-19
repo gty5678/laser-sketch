@@ -499,4 +499,5 @@
     <string name="sketch_measure_next_hint">已测距。点击开始下一次测量；完成退出</string>
     <string name="sketch_place_column_hint">放置柱 · 点击画布</string>
     <string name="sketch_help">帮助</string>
+    <string name="sketch_angle_invalid_references">请选择两堵不同墙的控制线</string>
 </resources>

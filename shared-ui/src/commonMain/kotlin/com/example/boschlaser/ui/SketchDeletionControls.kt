@@ -3,6 +3,7 @@ package com.example.boschlaser.ui
 import com.example.boschlaser.shared.editor.Selection
 import com.example.boschlaser.shared.editor.ToolType
 import com.example.boschlaser.shared.model.BoardShape
+import com.example.boschlaser.shared.model.LinePurpose
 import com.example.boschlaser.shared.model.LineShape
 import com.example.boschlaser.shared.model.SketchDocument
 
@@ -71,7 +72,8 @@ fun sketchDeleteControls(
             return SketchDeleteControls(
                 showWholeDelete = true,
                 wholeInObjectMenu = true,
-                wholeDeleteKind = WholeDeleteKind.CEILING,
+                wholeDeleteKind = if (line.purpose == LinePurpose.CEILING_PROJECTION)
+                    WholeDeleteKind.CEILING else WholeDeleteKind.GENERIC,
                 showVertexDelete = true,
                 vertexDeleteEnabled = enabled,
                 vertexDeleteBlock = when {
@@ -84,3 +86,9 @@ fun sketchDeleteControls(
     }
     return SketchDeleteControls(showWholeDelete = true, wholeDeleteKind = WholeDeleteKind.GENERIC)
 }
+
+/** A menu item may delete only the object/selection captured when that menu was opened. */
+fun sketchMenuWholeDeleteAllowed(openedIdentity: String?, currentIdentity: String?,
+    controls: SketchDeleteControls): Boolean =
+    openedIdentity != null && openedIdentity == currentIdentity &&
+        controls.showWholeDelete && controls.wholeInObjectMenu

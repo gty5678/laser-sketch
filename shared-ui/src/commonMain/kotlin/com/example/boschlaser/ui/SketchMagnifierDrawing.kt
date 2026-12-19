@@ -42,10 +42,15 @@ fun magnifierDrawingLayout(viewport: Viewport, magnifier: SketchMagnifier, densi
     val available = area.available
     if (available.width + 1e-3 < width || available.height + 1e-3 < height) return null
     val epsilon = 0.01
+    val targetScreen = viewport.worldToScreen(magnifier.target)
+    val targetOffset = if (targetScreen.x.isFinite() && targetScreen.y.isFinite()) {
+        Offset(targetScreen.x.toFloat(), targetScreen.y.toFloat())
+    } else null
     fun fits(left: Double, top: Double): Boolean {
         if (left < available.left - epsilon || top < available.top - epsilon ||
             left + width > available.right + epsilon || top + height > available.bottom + epsilon) return false
         val bounds = Rect(left.toFloat(), top.toFloat(), (left + width).toFloat(), (top + height).toFloat())
+        if (targetOffset != null && bounds.contains(targetOffset)) return false
         return area.obstacles.none { it.width > 0f && it.height > 0f && bounds.overlaps(it) }
     }
     val preferredLeft = available.left + 16.0 * density
@@ -93,8 +98,9 @@ fun DrawScope.drawSketchMagnifier(layout: MagnifierDrawingLayout, style: Magnifi
 
 /** Bounds used to record the drawn lens for layout checks and tests. */
 internal fun MagnifierDrawingLayout.outerBounds(): Rect {
-    val x = center.x - (shadowRadius - 2.0) // shadow left edge
-    val y = center.y - (shadowRadius - 3.0)
+    val density = radius / 72.0
+    val x = center.x - (shadowRadius - 2.0 * density) // shadow left edge
+    val y = center.y - (shadowRadius - 3.0 * density)
     val size = shadowRadius * 2.0
     return Rect(x.toFloat(), y.toFloat(), (x + size).toFloat(), (y + size).toFloat())
 }

@@ -498,4 +498,5 @@
     <string name="sketch_measure_next_hint">Measured. Tap to start the next measurement; Finish to exit.</string>
     <string name="sketch_place_column_hint">Place column · tap the canvas</string>
     <string name="sketch_help">Help</string>
+    <string name="sketch_angle_invalid_references">Select two different wall control lines</string>
 </resources>

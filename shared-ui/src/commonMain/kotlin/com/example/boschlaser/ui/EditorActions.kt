@@ -40,9 +40,14 @@ fun EditorActions(
     objectMenuLabel: String = "",
     objectMenuIdentity: Any? = null,
     moreIcon: @Composable () -> Unit = {},
+    onDeleteForTarget: ((Any?) -> Unit)? = null,
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
-    LaunchedEffect(objectMenuIdentity) { menuExpanded = false }
+    var menuTarget by remember { mutableStateOf<Any?>(null) }
+    LaunchedEffect(objectMenuIdentity) {
+        menuExpanded = false
+        menuTarget = null
+    }
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         FloatingActionButton(onClick = onUndo, shape = CircleShape,
             modifier = Modifier.size(56.dp).semantics { contentDescription = undoLabel },
@@ -51,14 +56,24 @@ fun EditorActions(
         if (showDelete) {
             if (deleteInObjectMenu) {
                 Box {
-                    FloatingActionButton(onClick = { menuExpanded = true }, shape = CircleShape,
+                    FloatingActionButton(onClick = {
+                        menuTarget = objectMenuIdentity
+                        menuExpanded = true
+                    }, shape = CircleShape,
                         modifier = Modifier.size(56.dp).semantics { contentDescription = objectMenuLabel },
                         containerColor = MaterialTheme.colorScheme.secondary,
                         contentColor = MaterialTheme.colorScheme.onSecondary, content = moreIcon)
-                    DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+                    DropdownMenu(expanded = menuExpanded, onDismissRequest = {
+                        menuExpanded = false
+                        menuTarget = null
+                    }) {
                         DropdownMenuItem(text = { Text(deleteLabel) }, onClick = {
+                            val opened = menuTarget
                             menuExpanded = false
-                            onDelete()
+                            menuTarget = null
+                            if (opened != null && opened == objectMenuIdentity) {
+                                if (onDeleteForTarget != null) onDeleteForTarget(opened) else onDelete()
+                            }
                         })
                     }
                 }

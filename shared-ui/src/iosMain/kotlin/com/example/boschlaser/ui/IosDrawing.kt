@@ -43,19 +43,27 @@ private fun formatNumber(value: Double, maximum: Int, minimum: Int): String {
     return checkNotNull(formatter.stringFromNumber(NSNumber(double = value)))
 }
 
+internal fun iosWallControlStyles(colors: androidx.compose.material3.ColorScheme, density: Float):
+    Pair<WallControlDrawingStyle, WallControlDrawingStyle> {
+    val controls = ControlDrawingStyle(colors.primary, colors.primary.copy(alpha = .2f))
+    val dashed = PathEffect.dashPathEffect(floatArrayOf(8f * density, 5f * density))
+    return WallControlDrawingStyle(colors.outline, 1f, dashed, controls) to
+        WallControlDrawingStyle(colors.primary, 2f, null, controls)
+}
+
 @Composable
 internal fun iosSketchStyle(): SketchSceneStyle {
     val colors = MaterialTheme.colorScheme
     val density = LocalDensity.current.density
     return remember(colors, density) {
-        val controls = ControlDrawingStyle(colors.primary, colors.primary.copy(alpha = .2f))
+        val (normalControls, selectedControls) = iosWallControlStyles(colors, density)
         SketchSceneStyle(GridDrawingStyle(colors.outlineVariant, 1f, colors.outline, 1f),
             WallDrawingStyle(androidx.compose.ui.graphics.Color(0xFF555555), colors.onSurface, 2f),
             WallDrawingStyle(colors.primaryContainer, colors.primary, 2f),
             OpeningDrawingStyle(colors.onSurface, 2f, colors.onSurface, 2f),
             OpeningDrawingStyle(colors.primary, 3f, colors.primary, 2f),
             ColumnDrawingStyle(colors.secondaryContainer, colors.primary, 2f, colors.primary, colors.primaryContainer, 8f),
-            WallControlDrawingStyle(colors.outline, 1f, null, controls), WallControlDrawingStyle(colors.primary, 2f, null, controls),
+            normalControls, selectedControls,
             TextStyle(color = colors.onSurface, fontSize = 12.sp), colors.primary, 2f, 20.0,
             invalidDimensionLabel = label("invalid_dimension"), stairUpLabel = label("stair_up"), stairDownLabel = label("stair_down"),
             fixedReferenceLabel = label("fixed_reference"), movingReferenceLabel = label("moving_reference"),
