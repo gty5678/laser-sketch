@@ -30,15 +30,10 @@ class SketchActivityDoorPropertiesInstrumentedTest {
     fun doorFlipActionsAreVerticalCircularButtonsOnTheCanvasRightSide() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
-        val wall = SketchWall(id = "wall", start = SketchPoint(0f, 0f), end = SketchPoint(3000f, 0f))
-        val door = SketchOpening(
-            id = "door",
-            type = SketchOpeningType.DOOR,
-            wallId = wall.id,
-            position = .5f,
-        )
-        val projectId = SketchProjectStore.create(context)
-        check(SketchProjectStore.save(context, projectId, SketchState(walls = listOf(wall), openings = listOf(door))))
+        val wallId = "wall"
+        val doorId = "door"
+        val projectId = java.util.UUID.randomUUID().toString()
+        val legacy = LegacyProjectFixture.writeSketch(context, projectId)
 
         val scenario = ActivityScenario.launch<SketchActivity>(
             Intent(context, SketchActivity::class.java).putExtra(SketchActivity.EXTRA_PROJECT_ID, projectId),
@@ -49,7 +44,7 @@ class SketchActivityDoorPropertiesInstrumentedTest {
             while (!loaded && SystemClock.uptimeMillis() < deadline) {
                 scenario.onActivity { activity ->
                     val view = SketchActivity::class.java.getDeclaredField("sketchView").apply { isAccessible = true }.get(activity) as SketchView
-                    loaded = wall.id in view.snapshotDocument().walls
+                    loaded = wallId in view.snapshotDocument().walls
                 }
                 if (!loaded) SystemClock.sleep(20)
             }
@@ -58,7 +53,7 @@ class SketchActivityDoorPropertiesInstrumentedTest {
                 val sketchView = SketchActivity::class.java.getDeclaredField("sketchView").apply {
                     isAccessible = true
                 }.get(activity) as SketchView
-                sketchView.selectEntity(Selection.Opening(door.id))
+                sketchView.selectEntity(Selection.Opening(doorId))
             }
             instrumentation.waitForIdleSync()
             compose.onNodeWithContentDescription(context.getString(R.string.sketch_tool_select)).assertExists()
@@ -108,9 +103,11 @@ class SketchActivityDoorPropertiesInstrumentedTest {
                 assertTrue(savedOpening?.flipped == true)
             }
             // Editing the migrated project must not rewrite the preserved original.
-            val originalOpening = SketchProjectStore.load(context, projectId)?.state?.openings?.single()
-            assertTrue(originalOpening?.hingeFlipped == false)
-            assertTrue(originalOpening?.flipped == false)
+            val original = org.json.JSONObject(java.io.File(legacy.directory, "project.json").readText(Charsets.UTF_8))
+                .getJSONArray("openings").getJSONObject(0)
+            assertTrue(original.getBoolean("hingeFlipped") == false)
+            assertTrue(original.getBoolean("flipped") == false)
+            legacy.assertUnchanged()
         } finally {
             finishAndCloseScenario(scenario)
             runBlocking {
@@ -118,7 +115,7 @@ class SketchActivityDoorPropertiesInstrumentedTest {
                 services.flush().await()
                 services.delete("sketch-$projectId").await()
             }
-            SketchProjectStore.delete(context, projectId)
+            legacy.delete()
         }
     }
 

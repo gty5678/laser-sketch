@@ -5,6 +5,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.boschlaser.shared.editor.Selection
 import com.example.boschlaser.shared.model.*
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -28,11 +29,19 @@ class SketchDecorationInstrumentedTest {
             view.selectEntity(Selection.Decoration(placed.id))
             val changed = placed.copy(rotation = 90.0,mirrorX = true,mirrorY = true)
             assertTrue(view.setDecoration(changed))
-            val id = SketchProjectStore.create(context)
+            val services = ProjectServices.get(context)
+            val project = runBlocking { services.createSketch("Decoration fixture").await() }
             try {
-                assertTrue(SketchProjectStore.save(context,id,view.snapshotState()))
-                assertEquals(changed,SketchProjectStore.load(context,id)!!.state.decorations.single())
-            } finally { SketchProjectStore.delete(context,id) }
+                val document = view.snapshotDocument()
+                runBlocking {
+                    services.saveSketch(project.manifest.projectId, document).await()
+                    services.flush().await()
+                    val restored = services.loadSketch(project.manifest.projectId).await()!!
+                    assertEquals(changed, restored.sketch.decorations.values.single())
+                }
+            } finally {
+                runBlocking { services.delete(project.manifest.projectId).await() }
+            }
             assertTrue(view.deleteSelected()); assertTrue(view.snapshotDocument().decorations.isEmpty())
             assertTrue(view.undo()); assertEquals(changed,view.snapshotDocument().decorations[placed.id])
             assertTrue(view.undo()); assertEquals(placed,view.snapshotDocument().decorations[placed.id])

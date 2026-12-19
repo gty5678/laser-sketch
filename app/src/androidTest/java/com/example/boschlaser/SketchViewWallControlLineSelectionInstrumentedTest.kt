@@ -5,6 +5,7 @@ import com.example.boschlaser.shared.editor.Selection
 import android.os.Looper
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -53,17 +54,26 @@ class SketchViewWallControlLineSelectionInstrumentedTest {
     @Test
     fun selectedControlLineSurvivesProjectRoundTrip() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val projectId = SketchProjectStore.create(context)
+        val services = ProjectServices.get(context)
+        val project = runBlocking { services.createSketch("Wall control line fixture").await() }
         try {
             val wall = SketchWall(
+                id = "outer-wall",
                 start = SketchPoint(100f, 200f),
                 end = SketchPoint(1100f, 200f),
                 controlLine = SketchWallControlLine.OUTER,
             )
-            assertTrue(SketchProjectStore.save(context, projectId, SketchState(walls = listOf(wall))))
-            assertEquals(SketchWallControlLine.OUTER, SketchProjectStore.load(context, projectId)?.state?.walls?.single()?.controlLine)
+            val document = SketchState(walls = listOf(wall)).toDocument()
+            val restored = runBlocking {
+                services.saveSketch(project.manifest.projectId, document).await()
+                services.flush().await()
+                services.loadSketch(project.manifest.projectId).await()!!.sketch
+            }
+            val restoredWall = restored.walls.getValue(wall.id)
+            assertEquals(com.example.boschlaser.shared.model.WallAlignment.RIGHT, restoredWall.alignment)
+            assertEquals(SketchWallControlLine.OUTER, restored.toSketchState().walls.single().controlLine)
         } finally {
-            SketchProjectStore.delete(context, projectId)
+            runBlocking { services.delete(project.manifest.projectId).await() }
         }
     }
 

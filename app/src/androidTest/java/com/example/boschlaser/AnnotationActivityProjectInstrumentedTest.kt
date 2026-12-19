@@ -204,11 +204,11 @@ class AnnotationActivityProjectInstrumentedTest {
     }
     @Test fun migratedPhotoPauseCancelsDragAndDoesNotRewriteLegacySource() {
         val services = ProjectServices.get(context)
-        val bitmap = Bitmap.createBitmap(400, 400, Bitmap.Config.ARGB_8888)
-        val id = AnnotationProjectStore.create(context, bitmap)
+        val bitmap = LegacyProjectFixture.legacyPhoto()
+        val id = java.util.UUID.randomUUID().toString()
+        val legacy = LegacyProjectFixture.writeAnnotation(context, id, bitmap)
         bitmap.recycle()
         val mark = DimensionMark(.25f, .5f, .75f, .5f, "Original")
-        AnnotationProjectStore.save(context, id, AnnotationState(dimensions = listOf(mark)))
         val scenario = ActivityScenario.launch<AnnotationActivity>(Intent(context, AnnotationActivity::class.java).putExtra(AnnotationActivity.EXTRA_PROJECT_ID, id))
         var scenarioClosed = false
         fun closeScenario() {
@@ -220,6 +220,10 @@ class AnnotationActivityProjectInstrumentedTest {
         try {
             awaitDocument(scenario, "dimension-0")
             val before = services.loadAnnotation("annotation-$id").awaitResult()!!
+            val migrated = before.project.annotations.values.single().annotations.getValue("dimension-0") as DimensionAnnotation
+            assertEquals("Original", migrated.label)
+            assertEquals(PhotoPoint(.25, .5), migrated.start)
+            assertEquals(PhotoPoint(.75, .5), migrated.end)
             compose.onNodeWithContentDescription(context.getString(R.string.annotation_tool_move)).performClick().assertIsOn()
             scenario.onActivity { activity ->
                 val view = view(activity)
@@ -233,14 +237,16 @@ class AnnotationActivityProjectInstrumentedTest {
             val after = services.loadAnnotation("annotation-$id").awaitResult()!!
             assertEquals(before.project.annotations, after.project.annotations)
             assertArrayEquals(before.bytes, after.bytes)
-            val original = AnnotationProjectStore.load(context, id)!!
-            assertEquals(mark, original.state.dimensions.single())
-            original.bitmap.recycle()
+            val original = org.json.JSONObject(java.io.File(legacy.directory, "project.json").readText(Charsets.UTF_8))
+                .getJSONArray("dimensions").getJSONObject(0)
+            assertEquals("Original", original.getString("label"))
+            assertEquals(0.25, original.getDouble("startX"), 0.0)
+            legacy.assertUnchanged()
         } finally {
             closeScenario()
             services.flush().awaitResult()
             services.delete("annotation-$id").awaitResult()
-            AnnotationProjectStore.delete(context, id)
+            legacy.delete()
         }
     }
     @Test fun sharedPlacementChoicesControlCreationAndSurviveRecreation() {

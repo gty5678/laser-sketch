@@ -2,6 +2,7 @@ package com.example.boschlaser
 
 import com.example.boschlaser.platform.*
 import com.example.boschlaser.shared.model.*
+import com.example.boschlaser.shared.storage.ProjectArchiveDefaults
 import com.example.boschlaser.shared.storage.ProjectSerializer
 import org.junit.Assert.*
 import org.junit.Test
@@ -53,6 +54,13 @@ class AndroidProjectArchiveTest {
         // Both names have the same encoded size; patch only this artificial fixture's names.
         val patched = String(data, Charsets.ISO_8859_1).replace("assets/other.png", "assets/photo.png").toByteArray(Charsets.ISO_8859_1)
         rejected(patched, ProjectArchiveFailure.DUPLICATE_ENTRY)
+    }
+    @Test fun defaultLimitsReadTheSharedInterchangeDefaults() {
+        val limits = ProjectArchiveLimits()
+        assertEquals(ProjectArchiveDefaults.METADATA_BYTES, limits.metadataBytes)
+        assertEquals(ProjectArchiveDefaults.ASSET_BYTES, limits.assetBytes)
+        assertEquals(ProjectArchiveDefaults.TOTAL_BYTES, limits.totalBytes)
+        assertEquals(ProjectArchiveDefaults.ENTRY_COUNT, limits.entryCount)
     }
     @Test fun metadataAssetsTotalSizeAndEntryCountAreBoundedOnReadAndWrite() {
         val archive = zip(entries())

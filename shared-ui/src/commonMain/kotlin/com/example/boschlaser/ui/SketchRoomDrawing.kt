@@ -29,11 +29,6 @@ internal fun roomLabelDetail(room: RoomQuantity, openLabel: String, duplicateLab
     }
 }
 
-internal fun roomLabelText(room: RoomQuantity, openLabel: String, duplicateLabel: String): String {
-    val detail = roomLabelDetail(room, openLabel, duplicateLabel)
-    return if (detail.isEmpty()) room.label.name else "${room.label.name} · $detail"
-}
-
 internal data class RoomLabelLayout(
     val center: Vec2,
     val bounds: Rect2,

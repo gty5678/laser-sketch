@@ -1,7 +1,6 @@
 package com.example.boschlaser.shared.model
 
 import com.example.boschlaser.shared.geometry.*
-import kotlin.math.*
 
 enum class BoardFill { WHITE, GRID, WOOD }
 enum class BoardShape { RECTANGLE, POLYGON, CIRCLE }
@@ -79,28 +78,8 @@ data class Board(val id: String, val vertices: List<Vec2>, val fill: BoardFill =
     companion object {
         fun inferShape(points: List<Vec2>): BoardShape = if (points.size == 4 &&
             points.indices.all { val a = points[it]; val b = points[(it+1)%4]; a.x == b.x || a.y == b.y }) BoardShape.RECTANGLE else BoardShape.POLYGON
-        fun circle(center: Vec2, radius: Double): List<Vec2> = (0 until 64).map {
-            val angle = it * 2 * PI / 64
-            center + Vec2(cos(angle)*radius,sin(angle)*radius)
-        }
+        fun circle(center: Vec2, radius: Double): List<Vec2> = ClosedOutline.circle(center, radius)
 
-        fun valid(points: List<Vec2>): Boolean {
-            if (points.size !in 3..4096 || points.any { !it.x.isFinite() || !it.y.isFinite() }) return false
-            fun cross(a: Vec2, b: Vec2, c: Vec2) = (b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x)
-            var area = 0.0
-            for (i in points.indices) {
-                val a = points[i]; val b = points[(i+1)%points.size]
-                if (Geometry.distance(a,b) < 1.0) return false
-                area += a.x*b.y-b.x*a.y
-                for (j in i+1 until points.size) {
-                    if (j == i+1 || (i == 0 && j == points.lastIndex)) continue
-                    val c = points[j]; val d = points[(j+1)%points.size]
-                    if (maxOf(minOf(a.x,b.x),minOf(c.x,d.x)) <= minOf(maxOf(a.x,b.x),maxOf(c.x,d.x)) &&
-                        maxOf(minOf(a.y,b.y),minOf(c.y,d.y)) <= minOf(maxOf(a.y,b.y),maxOf(c.y,d.y)) &&
-                        cross(a,b,c)*cross(a,b,d) <= 0 && cross(c,d,a)*cross(c,d,b) <= 0) return false
-                }
-            }
-            return area.isFinite() && abs(area) >= 2.0
-        }
+        fun valid(points: List<Vec2>): Boolean = ClosedOutline.isSimplePolygon(points)
     }
 }

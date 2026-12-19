@@ -3,9 +3,6 @@ package com.example.boschlaser
 import com.example.boschlaser.shared.geometry.WallGeometry
 
 // Compatibility boundary for the existing Android renderer and project format.
-internal fun wallEndpointAngle(normalizedDotProduct: Float): Float =
-    WallGeometry.endpointAngle(normalizedDotProduct.toDouble()).toFloat()
-
 internal fun usesExtendedWallJoin(normalizedDotProduct: Float): Boolean =
     WallGeometry.usesExtendedJoin(normalizedDotProduct.toDouble())
 

@@ -30,7 +30,7 @@ LaserSketch 的 Android 宿主使用 Kotlin、共享 Compose 项目列表、草�
 - `AnnotationActivity.kt` / `ImageAnnotationView.kt`：Android 图片标注页面、Compose 画布宿主、位图/字体和触控适配；共享 `AnnotationCanvas` 负责场景与放大镜绘制，集合为共享文档的只读投影。
 - `shared/.../annotation/`：独立照片标注文档、命令、差量历史与预览事务。
 - `docs/ANNOTATION_BEHAVIOR_SPEC.md`：照片标注行为契约与平台边界。
-- `SketchProjectStore.kt` / `AnnotationProjectStore.kt`：项目序列化及应用内部文件管理。
+- `SketchProjectStore.kt` / `AnnotationProjectStore.kt`：Android 兼容显示模型（`SketchState`、`SketchWall`、`AnnotationState` 等）；旧目录迁移由 `AndroidLegacyProjectMigration` 与共享 `ProjectMigration` 负责，正式项目读写走 `ProjectServices`/.lsk。
 - `docs/DRAWING_BEHAVIOR_SPEC.md`：平面绘图行为契约和验收场景。
 - `app/src/test/`：不依赖 Android 运行时的 JVM 单元测试。
 - `shared-ui/src/commonMain/`：共享 Compose 界面；仅依赖共享核心，平台图片、权限、文件和生命周期适配在 Android 宿主。

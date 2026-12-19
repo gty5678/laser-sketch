@@ -2,6 +2,7 @@ package com.example.boschlaser.platform
 
 import com.example.boschlaser.shared.model.Project
 import com.example.boschlaser.shared.model.ProjectAsset
+import com.example.boschlaser.shared.storage.ProjectArchiveDefaults
 import com.example.boschlaser.shared.storage.ProjectSerializer
 import java.io.ByteArrayOutputStream
 import java.io.FilterInputStream
@@ -21,9 +22,12 @@ import java.util.zip.ZipOutputStream
 enum class ProjectArchiveFailure { INVALID_ARCHIVE, INVALID_PATH, DUPLICATE_ENTRY, MISSING_ASSET, UNKNOWN_ASSET, SIZE_LIMIT, INVALID_TEXT }
 class ProjectArchiveException(val reason: ProjectArchiveFailure) : Exception(reason.name)
 
-data class ProjectArchiveLimits(val metadataBytes: Long = 32L * 1024 * 1024,
-    val assetBytes: Long = 128L * 1024 * 1024, val totalBytes: Long = 256L * 1024 * 1024,
-    val entryCount: Int = 4096) {
+data class ProjectArchiveLimits(
+    val metadataBytes: Long = ProjectArchiveDefaults.METADATA_BYTES,
+    val assetBytes: Long = ProjectArchiveDefaults.ASSET_BYTES,
+    val totalBytes: Long = ProjectArchiveDefaults.TOTAL_BYTES,
+    val entryCount: Int = ProjectArchiveDefaults.ENTRY_COUNT,
+) {
     init { require(metadataBytes > 0 && assetBytes > 0 && totalBytes > 0 && entryCount > 0) }
 }
 

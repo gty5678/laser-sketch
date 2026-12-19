@@ -131,6 +131,67 @@ class FloorToolTest {
         assertTrue(editor.document.floors.isEmpty())
     }
 
+    @Test fun tapPanThresholdCancelAndModeSwitchKeepFloorCommands() {
+        val threshold = 5.0
+        fun context(point: Vec2) = PointerContext(point, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, dragThreshold = threshold)
+        val editor = SketchEditor(SketchDocument(walls = rectangle().associateBy(Wall::id)), idFactory = { "floor-1" })
+        editor.setTool(ToolType.BOARD)
+        editor.placement = editor.placement.copy(boardFloor = true, floorFill = BoardFill.WOOD)
+        val original = editor.document
+
+        // Drag out past the threshold and back: both deltas pan, no floor is committed.
+        editor.pointerDown(click, context(click))
+        val out = click + Vec2(20.0, 0.0)
+        assertEquals(Vec2(20.0, 0.0), editor.pointerMove(out, context(out)).panBy)
+        assertEquals(Vec2(-20.0, 0.0), editor.pointerMove(click, context(click)).panBy)
+        assertFalse(editor.pointerUp(click, context(click)).documentChanged)
+        assertEquals(original, editor.document)
+        assertTrue(editor.state.openFloorAnchors.isEmpty())
+        assertFalse(editor.canUndo)
+
+        // First move beyond the threshold pans by the full displacement, later moves incrementally.
+        editor.pointerDown(click, context(click))
+        val crossed = click + Vec2(6.0, 0.0)
+        val further = click + Vec2(10.0, 0.0)
+        assertEquals(Vec2(6.0, 0.0), editor.pointerMove(crossed, context(crossed)).panBy)
+        assertEquals(Vec2(4.0, 0.0), editor.pointerMove(further, context(further)).panBy)
+        assertFalse(editor.pointerUp(further, context(further)).documentChanged)
+        assertEquals(original, editor.document)
+        assertFalse(editor.canUndo)
+
+        // Exactly at the threshold is still a tap and commits the original floor command.
+        editor.pointerDown(click, context(click))
+        val atThreshold = click + Vec2(threshold, 0.0)
+        assertEquals(Vec2(0.0, 0.0), editor.pointerMove(atThreshold, context(atThreshold)).panBy)
+        assertTrue(editor.pointerUp(atThreshold, context(atThreshold)).documentChanged)
+        assertEquals(click + Vec2(threshold, 0.0), editor.document.floors.getValue("floor-1").anchor)
+        assertTrue(editor.undo())
+        assertEquals(original, editor.document)
+
+        // Cancelled gesture does not leak into the next tap.
+        editor.pointerDown(click, context(click))
+        editor.pointerMove(out, context(out))
+        editor.cancelPointer()
+        assertFalse(editor.pointerUp(click, context(click)).documentChanged)
+        assertEquals(original, editor.document)
+        editor.pointerDown(click, context(click))
+        assertTrue(editor.pointerUp(click, context(click)).documentChanged)
+        assertEquals(click, editor.document.floors.getValue("floor-1").anchor)
+        assertTrue(editor.undo())
+
+        // Switching tools cancels an unfinished gesture without losing floor-tap behavior.
+        editor.pointerDown(click, context(click))
+        editor.pointerMove(out, context(out))
+        editor.setTool(ToolType.SELECT)
+        editor.setTool(ToolType.BOARD)
+        editor.pointerDown(click, context(click))
+        assertTrue(editor.pointerUp(click, context(click)).documentChanged)
+        assertEquals(click, editor.document.floors.getValue("floor-1").anchor)
+        assertTrue(editor.undo())
+        assertEquals(original, editor.document)
+        assertFalse(editor.canUndo)
+    }
+
     @Test fun tappingExistingFloorReplacesMaterialWithOneHistoryEntry() {
         val editor = SketchEditor(SketchDocument(walls = rectangle().associateBy(Wall::id)), idFactory = { "floor-1" })
         editor.setTool(ToolType.BOARD)

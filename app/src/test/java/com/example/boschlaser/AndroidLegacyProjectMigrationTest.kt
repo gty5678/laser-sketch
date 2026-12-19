@@ -1,7 +1,11 @@
 package com.example.boschlaser
 
 import com.example.boschlaser.platform.*
+import com.example.boschlaser.shared.annotation.DimensionAnnotation
+import com.example.boschlaser.shared.annotation.TextAnnotation
 import com.example.boschlaser.shared.model.ProjectManifest
+import com.example.boschlaser.shared.model.RectColumn
+import com.example.boschlaser.shared.model.WallAlignment
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Rule
@@ -48,6 +52,43 @@ class AndroidLegacyProjectMigrationTest {
         assertEquals(LegacyMigrationStatus.ALREADY_PRESENT, migration.migrate().single().status)
         assertEquals("Edited", repository.load("sketch-$id")!!.manifest.name)
     }
+    @Test fun fixedV1FixturesKeepDoorHingeControlLineColumnRotationAndPhotoMarks() = runBlocking {
+        val root = temporary.newFolder()
+        val sketchId = UUID.randomUUID().toString()
+        val sketchJson = """{"version":1,"id":"$sketchId","name":"Legacy sketch fixture","updatedAt":7,"walls":[{"id":"wall","start":{"x":0,"y":0},"end":{"x":3000,"y":0},"thickness":240,"controlLine":"OUTER","measuredLength":3000,"fill":"BLANK"}],"columns":[{"id":"column","type":"RECTANGLE","center":{"x":500,"y":400},"width":400,"depth":600,"rotationDegrees":315,"fill":"BLACK"}],"openings":[{"id":"door","type":"DOOR","wallId":"wall","position":0.5,"width":900,"flipped":true,"hingeFlipped":true,"doorStyle":"SINGLE"}]}"""
+        val sketchDirectory = File(root, "sketch-projects/$sketchId").apply { check(mkdirs()) }
+        File(sketchDirectory, "project.json").writeText(sketchJson, Charsets.UTF_8)
+        val photoId = UUID.randomUUID().toString()
+        val photoJson = """{"version":1,"id":"$photoId","name":"Legacy photo fixture","updatedAt":7,"dimensions":[{"startX":0.25,"startY":0.5,"endX":0.75,"endY":0.5,"label":"Original","color":-65536,"thickness":2}],"texts":[{"x":0.1,"y":0.2,"text":"Room A","color":-1,"textSize":3,"whiteBackground":false}]}"""
+        val photoBytes = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte(), 0, 16, 74, 70, 73, 70, 0, 1)
+        val photoDirectory = File(root, "annotation-projects/$photoId").apply { check(mkdirs()) }
+        File(photoDirectory, "project.json").writeText(photoJson, Charsets.UTF_8)
+        File(photoDirectory, "photo.jpg").writeBytes(photoBytes)
+
+        val repository = AndroidProjectRepository(File(root, "projects"))
+        val migration = AndroidLegacyProjectMigration(root, repository)
+        assertEquals(2, migration.migrate().count { it.status == LegacyMigrationStatus.MIGRATED })
+        val sketch = repository.load("sketch-$sketchId")!!.sketch
+        assertEquals(WallAlignment.RIGHT, sketch.walls.getValue("wall").alignment)
+        assertEquals(315.0, (sketch.columns.getValue("column") as RectColumn).rotationDegrees, 0.0)
+        val door = sketch.openings.getValue("door")
+        assertTrue(door.flipped && door.hingeFlipped)
+        assertEquals(1500.0, door.offset, 0.0)
+        val annotations = repository.load("annotation-$photoId")!!.annotations.values.single().annotations
+        val dimension = annotations.getValue("dimension-0") as DimensionAnnotation
+        assertEquals("Original", dimension.label)
+        assertEquals(-65536, dimension.colorArgb)
+        assertEquals(2, dimension.thicknessPreset)
+        val text = annotations.getValue("text-0") as TextAnnotation
+        assertEquals("Room A", text.text)
+        assertFalse(text.whiteBackground)
+        assertArrayEquals(photoBytes, repository.loadAsset("annotation-$photoId", "photo")!!)
+        assertEquals(sketchJson, File(sketchDirectory, "project.json").readText(Charsets.UTF_8))
+        assertEquals(photoJson, File(photoDirectory, "project.json").readText(Charsets.UTF_8))
+        assertArrayEquals(photoBytes, File(photoDirectory, "photo.jpg").readBytes())
+        assertEquals(2, migration.migrate().count { it.status == LegacyMigrationStatus.ALREADY_PRESENT })
+    }
+
     @Test fun failedSourceIsRetainedAndOtherProjectsStillMigrate() = runBlocking {
         val root = temporary.newFolder()
         val bad = source(root, LegacyProjectKind.SKETCH, UUID.randomUUID().toString(), 2)

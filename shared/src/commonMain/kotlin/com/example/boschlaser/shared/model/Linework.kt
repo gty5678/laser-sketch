@@ -1,13 +1,9 @@
 package com.example.boschlaser.shared.model
 
+import com.example.boschlaser.shared.geometry.ClosedOutline
 import com.example.boschlaser.shared.geometry.Geometry
 import com.example.boschlaser.shared.geometry.Vec2
-import kotlin.math.PI
-import kotlin.math.abs
-import kotlin.math.cos
 import kotlin.math.max
-import kotlin.math.min
-import kotlin.math.sin
 
 /** Base 2D line patterns shared by plan linework and ceiling projections. */
 enum class LineStyle { SOLID, DASHED, DASH_DOT }
@@ -141,8 +137,8 @@ data class SketchLine(
     companion object {
         const val DEFAULT_CEILING_HEIGHT = 3000.0
         const val MAX_CEILING_HEIGHT_MM = 100000.0
-        const val MAX_VERTICES = 4096
-        const val CIRCLE_SAMPLES = 64
+        const val MAX_VERTICES = ClosedOutline.MAX_VERTICES
+        const val CIRCLE_SAMPLES = ClosedOutline.CIRCLE_SAMPLES
         private const val MIN_SEGMENT_MM = 1.0
 
         fun validHeight(value: Double): Boolean =
@@ -161,10 +157,7 @@ data class SketchLine(
             return true
         }
 
-        fun circle(center: Vec2, radius: Double): List<Vec2> = (0 until CIRCLE_SAMPLES).map {
-            val angle = it * 2.0 * PI / CIRCLE_SAMPLES
-            center + Vec2(cos(angle) * radius, sin(angle) * radius)
-        }
+        fun circle(center: Vec2, radius: Double): List<Vec2> = ClosedOutline.circle(center, radius)
 
         fun isCircle(vertices: List<Vec2>): Boolean {
             if (vertices.size != CIRCLE_SAMPLES || vertices.any { !it.x.isFinite() || !it.y.isFinite() }) return false
@@ -185,23 +178,6 @@ data class SketchLine(
         }
 
         /** Simple closed polygon check matching board editing: no crossing edges, non-trivial area. */
-        fun validSimplePolygon(points: List<Vec2>): Boolean {
-            if (points.size !in 3..MAX_VERTICES || points.any { !it.x.isFinite() || !it.y.isFinite() }) return false
-            fun cross(a: Vec2, b: Vec2, c: Vec2) = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)
-            var area = 0.0
-            for (i in points.indices) {
-                val a = points[i]; val b = points[(i + 1) % points.size]
-                if (Geometry.distance(a, b) < MIN_SEGMENT_MM) return false
-                area += a.x * b.y - b.x * a.y
-                for (j in i + 1 until points.size) {
-                    if (j == i + 1 || (i == 0 && j == points.lastIndex)) continue
-                    val c = points[j]; val d = points[(j + 1) % points.size]
-                    if (maxOf(minOf(a.x, b.x), minOf(c.x, d.x)) <= minOf(maxOf(a.x, b.x), maxOf(c.x, d.x)) &&
-                        maxOf(minOf(a.y, b.y), minOf(c.y, d.y)) <= minOf(maxOf(a.y, b.y), maxOf(c.y, d.y)) &&
-                        cross(a, b, c) * cross(a, b, d) <= 0 && cross(c, d, a) * cross(c, d, b) <= 0) return false
-                }
-            }
-            return area.isFinite() && abs(area) >= 2.0
-        }
+        fun validSimplePolygon(points: List<Vec2>): Boolean = ClosedOutline.isSimplePolygon(points)
     }
 }

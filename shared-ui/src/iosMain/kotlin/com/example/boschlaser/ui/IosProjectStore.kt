@@ -3,6 +3,7 @@
 package com.example.boschlaser.ui
 
 import com.example.boschlaser.shared.model.Project
+import com.example.boschlaser.shared.storage.ProjectArchiveDefaults
 import com.example.boschlaser.shared.storage.ProjectSerializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -53,7 +54,7 @@ internal class IosProjectStore(private val rootOverride: String? = null) {
 
     fun putAsset(projectId: String, relative: String, bytes: ByteArray) {
         val destination = assetPath(projectId, relative)
-        require(bytes.size <= 128 * 1024 * 1024)
+        require(bytes.size.toLong() <= ProjectArchiveDefaults.ASSET_BYTES)
         check(!NSFileManager.defaultManager.fileExistsAtPath(destination))
         check(NSFileManager.defaultManager.createDirectoryAtPath(destination.substringBeforeLast('/'), true, null, null))
         check(bytes.nsData().writeToFile(destination, true))

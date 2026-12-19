@@ -3,35 +3,23 @@ package com.example.boschlaser.shared.tool
 import com.example.boschlaser.shared.command.AddFloorCommand
 import com.example.boschlaser.shared.command.UpdateFloorCommand
 import com.example.boschlaser.shared.editor.SketchEditor
-import com.example.boschlaser.shared.geometry.Geometry
 import com.example.boschlaser.shared.geometry.Vec2
 import com.example.boschlaser.shared.model.Floor
 
 /** A tap fills a wall-enclosed room's inner face; a one-finger drag pans the sketch. */
 internal class FloorTool : SketchTool {
-    private var down: Vec2? = null
-    private var last: Vec2? = null
+    private val gesture = TapOrPanGesture()
 
     override fun pointerDown(editor: SketchEditor, point: Vec2, context: PointerContext): ToolUpdate {
-        down = context.screenPoint
-        last = null
+        gesture.down(context.screenPoint)
         return ToolUpdate()
     }
 
-    override fun pointerMove(editor: SketchEditor, point: Vec2, context: PointerContext): ToolUpdate {
-        val start = down ?: return ToolUpdate()
-        val screen = context.screenPoint
-        if (last == null && Geometry.distance(start, screen) <= context.dragThreshold) return ToolUpdate()
-        val delta = screen - (last ?: start)
-        last = screen
-        return ToolUpdate(panBy = delta)
-    }
+    override fun pointerMove(editor: SketchEditor, point: Vec2, context: PointerContext): ToolUpdate =
+        gesture.drag(context.screenPoint, context.dragThreshold)
 
     override fun pointerUp(editor: SketchEditor, point: Vec2, context: PointerContext): ToolUpdate {
-        val start = down
-        val tapped = start != null && last == null && Geometry.distance(start, context.screenPoint) <= context.dragThreshold
-        cancel(editor)
-        if (!tapped) return ToolUpdate()
+        if (!gesture.end(context.screenPoint, context.dragThreshold)) return ToolUpdate()
         val region = editor.roomRegionAt(point)
         editor.updateState(editor.state.copy(failedFloorTap = point.takeIf { region == null }))
         if (region == null) return ToolUpdate(failure = ToolFailure.FLOOR_NOT_ENCLOSED)
@@ -47,7 +35,6 @@ internal class FloorTool : SketchTool {
     }
 
     override fun cancel(editor: SketchEditor) {
-        down = null
-        last = null
+        gesture.cancel()
     }
 }

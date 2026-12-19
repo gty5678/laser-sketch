@@ -6,6 +6,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.example.boschlaser.shared.editor.Selection
 import com.example.boschlaser.shared.geometry.Vec2
 import com.example.boschlaser.shared.model.*
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -85,11 +86,19 @@ class SketchStairInstrumentedTest {
             assertEquals(updated,view.snapshotDocument().stairs[original.id])
             assertTrue(view.deleteSelected()); assertTrue(view.snapshotDocument().stairs.isEmpty())
             assertTrue(view.undo()); assertEquals(updated,view.snapshotDocument().stairs[original.id])
-            val id = SketchProjectStore.create(context)
+            val services = ProjectServices.get(context)
+            val project = runBlocking { services.createSketch("Stair fixture").await() }
             try {
-                assertTrue(SketchProjectStore.save(context,id,view.snapshotState()))
-                assertEquals(updated,SketchProjectStore.load(context,id)!!.state.stairs.single())
-            } finally { SketchProjectStore.delete(context,id) }
+                val document = view.snapshotDocument()
+                runBlocking {
+                    services.saveSketch(project.manifest.projectId, document).await()
+                    services.flush().await()
+                    val restored = services.loadSketch(project.manifest.projectId).await()!!
+                    assertEquals(updated, restored.sketch.stairs.values.single())
+                }
+            } finally {
+                runBlocking { services.delete(project.manifest.projectId).await() }
+            }
             assertTrue(view.undo()); assertEquals(original,view.snapshotDocument().stairs[original.id])
             assertTrue(view.undo()); assertTrue(view.snapshotDocument().stairs.isEmpty())
         }

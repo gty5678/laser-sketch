@@ -4,6 +4,7 @@ package com.example.boschlaser.ui
 
 import com.example.boschlaser.shared.model.Project
 import com.example.boschlaser.shared.model.ProjectAsset
+import com.example.boschlaser.shared.storage.ProjectArchiveDefaults
 import com.example.boschlaser.shared.storage.ProjectSerializer
 import kotlinx.cinterop.*
 import platform.zlib.*
@@ -12,9 +13,6 @@ internal data class IosArchive(val project: Project, val assets: Map<String, Byt
 
 /** ZIP32 interchange. No entry is extracted to a path; bounds are enforced before inflation. */
 internal object IosProjectArchive {
-    private const val TOTAL = 256 * 1024 * 1024
-    private const val ASSET = 128 * 1024 * 1024
-    private const val METADATA = 32 * 1024 * 1024
     private fun checkPath(name: String) {
         if (name !in ProjectSerializer.entries) ProjectAsset("entry", name, "application/octet-stream")
     }
@@ -25,7 +23,7 @@ internal object IosProjectArchive {
         private val chunks = mutableListOf<ByteArray>()
         var size = 0
             private set
-        fun bytes(value: ByteArray) { require(size.toLong() + value.size <= TOTAL); chunks += value; size += value.size }
+        fun bytes(value: ByteArray) { require(size.toLong() + value.size <= ProjectArchiveDefaults.TOTAL_BYTES); chunks += value; size += value.size }
         fun number(value: Long, count: Int) { bytes(ByteArray(count) { (value ushr (it * 8)).toByte() }) }
         fun result(): ByteArray = ByteArray(size).also { out -> var at = 0; chunks.forEach { it.copyInto(out, at); at += it.size } }
     }
@@ -34,14 +32,14 @@ internal object IosProjectArchive {
         val entries = linkedMapOf<String, ByteArray>()
         ProjectSerializer.encode(project).forEach { (name, text) -> entries[name] = text.encodeToByteArray() }
         project.assets.forEach { (id, asset) -> entries[asset.path] = assets.getValue(id) }
-        require(entries.size <= 4096)
+        require(entries.size <= ProjectArchiveDefaults.ENTRY_COUNT)
         val out = Writer()
         val central = Writer()
         var total = 0L
         entries.forEach { (name, bytes) ->
             checkPath(name)
-            require(bytes.size <= if (name in ProjectSerializer.entries) METADATA else ASSET)
-            total += bytes.size; require(total <= TOTAL)
+            require(bytes.size.toLong() <= if (name in ProjectSerializer.entries) ProjectArchiveDefaults.METADATA_BYTES else ProjectArchiveDefaults.ASSET_BYTES)
+            total += bytes.size; require(total <= ProjectArchiveDefaults.TOTAL_BYTES)
             val encodedName = name.encodeToByteArray()
             require(encodedName.size <= 65535)
             val offset = out.size
@@ -65,7 +63,7 @@ internal object IosProjectArchive {
         return out.result()
     }
     fun read(data: ByteArray): IosArchive {
-        require(data.size in 22..TOTAL)
+        require(data.size.toLong() in 22L..ProjectArchiveDefaults.TOTAL_BYTES)
         fun number(at: Int, count: Int): Long {
             require(at >= 0 && at.toLong() + count <= data.size)
             return (0 until count).fold(0L) { n, i -> n or ((data[at + i].toLong() and 255) shl (8 * i)) }
@@ -76,7 +74,7 @@ internal object IosProjectArchive {
         } ?: error("Invalid ZIP directory")
         require(n(end + 4) == 0 && n(end + 6) == 0 && n(end + 8) == n(end + 10))
         val count = n(end + 10)
-        require(count in 1..4096)
+        require(count in 1..ProjectArchiveDefaults.ENTRY_COUNT)
         val directorySize = n(end + 12, 4)
         val directory = n(end + 16, 4)
         require(directory.toLong() + directorySize == end.toLong())
@@ -97,8 +95,8 @@ internal object IosProjectArchive {
             require(next <= end)
             val name = data.copyOfRange(at + 46, at + 46 + nameLength).decodeToString(throwOnInvalidSequence = true)
             checkPath(name); require(name !in entries)
-            require(size <= if (name in ProjectSerializer.entries) METADATA else ASSET)
-            total += size; require(total <= TOTAL)
+            require(size.toLong() <= if (name in ProjectSerializer.entries) ProjectArchiveDefaults.METADATA_BYTES else ProjectArchiveDefaults.ASSET_BYTES)
+            total += size; require(total <= ProjectArchiveDefaults.TOTAL_BYTES)
             val local = n(at + 42, 4)
             require(number(local, 4) == 0x04034b50L && n(local + 6) == flags && n(local + 8) == method)
             val start = local.toLong() + 30 + n(local + 26) + n(local + 28)

@@ -1,6 +1,8 @@
 package com.example.boschlaser
 
 import com.example.boschlaser.shared.editor.Selection
+import com.example.boschlaser.shared.model.RectColumn
+import kotlinx.coroutines.runBlocking
 
 import android.os.Looper
 import android.view.MotionEvent
@@ -50,13 +52,21 @@ class SketchViewColumnRotationInstrumentedTest {
     @Test
     fun columnRotationSurvivesProjectRoundTrip() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val projectId = SketchProjectStore.create(context)
+        val services = ProjectServices.get(context)
+        val project = runBlocking { services.createSketch("Column rotation fixture").await() }
         try {
             val column = rectangle().copy(rotationDegrees = 315f)
-            assertTrue(SketchProjectStore.save(context, projectId, SketchState(columns = listOf(column))))
-            assertEquals(315f, SketchProjectStore.load(context, projectId)?.state?.columns?.single()?.rotationDegrees ?: -1f, .001f)
+            val document = SketchState(columns = listOf(column)).toDocument()
+            val restored = runBlocking {
+                services.saveSketch(project.manifest.projectId, document).await()
+                services.flush().await()
+                services.loadSketch(project.manifest.projectId).await()!!.sketch
+            }
+            val restoredColumn = restored.columns.values.single() as RectColumn
+            assertEquals(315.0, restoredColumn.rotationDegrees, .001)
+            assertEquals(315f, restored.toSketchState().columns.single().rotationDegrees, .001f)
         } finally {
-            SketchProjectStore.delete(context, projectId)
+            runBlocking { services.delete(project.manifest.projectId).await() }
         }
     }
 

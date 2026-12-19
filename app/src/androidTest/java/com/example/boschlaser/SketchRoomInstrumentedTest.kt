@@ -8,6 +8,7 @@ import com.example.boschlaser.shared.geometry.Vec2
 import com.example.boschlaser.shared.model.RoomUnit
 import com.example.boschlaser.shared.model.SketchDocument
 import com.example.boschlaser.shared.model.Wall
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -54,23 +55,28 @@ class SketchRoomInstrumentedTest {
             val anchor = checkNotNull(view.selectedRoom()).anchor
             assertEquals(2400.0, anchor.x, .001)
             assertEquals(1800.0, anchor.y, .001)
-            val state = view.snapshotState()
+            val document = view.snapshotDocument()
             assertTrue(view.undo())
             assertTrue(view.undo())
             assertTrue(view.undo())
             assertTrue(view.snapshotDocument().rooms.isEmpty())
 
-            val id = SketchProjectStore.create(context)
+            val services = ProjectServices.get(context)
+            val project = runBlocking { services.createSketch("Room fixture").await() }
             try {
-                assertTrue(SketchProjectStore.save(context, id, state))
-                view.restoreDocument(checkNotNull(SketchProjectStore.load(context, id)).state.toDocument())
+                val restoredDocument = runBlocking {
+                    services.saveSketch(project.manifest.projectId, document).await()
+                    services.flush().await()
+                    services.loadSketch(project.manifest.projectId).await()!!.sketch
+                }
+                view.restoreDocument(restoredDocument)
                 val restored = view.roomQuantities().single()
                 assertEquals("Study", restored.label.name)
                 assertEquals(RoomUnit.CENTIMETERS, restored.label.unit)
                 assertEquals(anchor, restored.label.anchor)
                 assertEquals(13.2, checkNotNull(restored.region).perimeterMeters, .000001)
             } finally {
-                SketchProjectStore.delete(context, id)
+                runBlocking { services.delete(project.manifest.projectId).await() }
             }
         }
     }

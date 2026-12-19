@@ -8,6 +8,7 @@ import android.graphics.Color
 import android.os.Looper
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -62,18 +63,19 @@ class SketchViewDoorRenderingInstrumentedTest {
         assertEquals(Color.WHITE, bitmap.getPixel(200, 195))
 
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val projectId = SketchProjectStore.create(context)
+        val services = ProjectServices.get(context)
+        val project = runBlocking { services.createSketch("Door hinge fixture").await() }
         try {
-            assertTrue(
-                SketchProjectStore.save(
-                    context,
-                    projectId,
-                    SketchState(walls = listOf(wall), openings = listOf(flippedDoor)),
-                ),
-            )
-            assertTrue(SketchProjectStore.load(context, projectId)?.state?.openings?.single()?.hingeFlipped == true)
+            val document = view.snapshotDocument()
+            val restored = runBlocking {
+                services.saveSketch(project.manifest.projectId, document).await()
+                services.flush().await()
+                services.loadSketch(project.manifest.projectId).await()!!.sketch
+            }
+            assertTrue(restored.openings.values.single().hingeFlipped)
+            assertFalse(restored.openings.values.single().flipped)
         } finally {
-            SketchProjectStore.delete(context, projectId)
+            runBlocking { services.delete(project.manifest.projectId).await() }
         }
     }
 

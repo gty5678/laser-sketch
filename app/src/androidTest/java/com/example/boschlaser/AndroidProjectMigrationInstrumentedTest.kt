@@ -4,6 +4,10 @@ import android.graphics.Bitmap
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.boschlaser.platform.*
+import com.example.boschlaser.shared.annotation.DimensionAnnotation
+import com.example.boschlaser.shared.annotation.PhotoPoint
+import com.example.boschlaser.shared.geometry.Vec2
+import com.example.boschlaser.shared.model.*
 import com.example.boschlaser.shared.storage.ProjectService
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
@@ -52,6 +56,95 @@ class AndroidProjectMigrationInstrumentedTest {
         } finally {
             check(root.canonicalFile.parentFile == cache)
             root.deleteRecursively()
+        }
+    }
+
+    @Test fun legacySketchAndPhotoOpenOnceStayByteIdenticalAndEditedCopyRoundTripsThroughArchive() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val services = ProjectServices.get(context)
+        val sketchId = UUID.randomUUID().toString()
+        val legacySketch = LegacyProjectFixture.writeSketch(
+            context, sketchId,
+            LegacyProjectFixture.sketchJson(
+                sketchId,
+                walls = """[{"id":"wall","start":{"x":0,"y":0},"end":{"x":3000,"y":0},"thickness":240,"controlLine":"OUTER","measuredLength":3000,"fill":"BLANK"}]""",
+                columns = """[{"id":"column","type":"RECTANGLE","center":{"x":500,"y":400},"width":400,"depth":600,"rotationDegrees":315,"fill":"BLACK"}]""",
+                openings = """[{"id":"door","type":"DOOR","wallId":"wall","position":0.5,"width":900,"flipped":true,"hingeFlipped":true,"doorStyle":"SINGLE"}]""",
+            ),
+        )
+        val photoId = UUID.randomUUID().toString()
+        val bitmap = LegacyProjectFixture.legacyPhoto()
+        val legacyPhoto = LegacyProjectFixture.writeAnnotation(context, photoId, bitmap)
+        bitmap.recycle()
+        val repository = AndroidProjectRepository(File(context.filesDir, "projects"))
+        val sketchProjectId = "sketch-$sketchId"
+        val photoProjectId = "annotation-$photoId"
+        val importIds = mutableListOf<String>()
+        try {
+            services.refresh().await()
+            services.refresh().await()
+            assertEquals(1, services.projects.value.count { it.info.id == sketchProjectId })
+            assertEquals(1, services.projects.value.count { it.info.id == photoProjectId })
+            legacySketch.assertUnchanged()
+            legacyPhoto.assertUnchanged()
+
+            val migratedSketch = services.loadSketch(sketchProjectId).await()!!
+            assertEquals(WallAlignment.RIGHT, migratedSketch.sketch.walls.getValue("wall").alignment)
+            assertEquals(315.0, (migratedSketch.sketch.columns.getValue("column") as RectColumn).rotationDegrees, 0.0)
+            val door = migratedSketch.sketch.openings.getValue("door")
+            assertTrue(door.flipped && door.hingeFlipped)
+            assertEquals(1500.0, door.offset, 0.0)
+
+            val room = RoomLabel("room", "Study", Vec2(1500.0, 0.0), RoomUnit.CENTIMETERS)
+            services.saveSketch(sketchProjectId, migratedSketch.sketch.copy(rooms = mapOf(room.id to room))).await()
+            services.flush().await()
+            val editedSketch = services.loadSketch(sketchProjectId).await()!!
+            assertEquals(room, editedSketch.sketch.rooms.getValue("room"))
+            assertEquals(WallAlignment.RIGHT, editedSketch.sketch.walls.getValue("wall").alignment)
+            assertEquals(315.0, (editedSketch.sketch.columns.getValue("column") as RectColumn).rotationDegrees, 0.0)
+            assertTrue(editedSketch.sketch.openings.getValue("door").let { it.flipped && it.hingeFlipped })
+            legacySketch.assertUnchanged()
+
+            val sketchCopyId = UUID.randomUUID().toString()
+            importIds += sketchCopyId
+            val exportedSketch = ByteArrayOutputStream()
+            repository.export(sketchProjectId, exportedSketch)
+            val importedSketch = repository.import(ByteArrayInputStream(exportedSketch.toByteArray()), sketchCopyId, 11L)
+            assertEquals(sketchCopyId, importedSketch.manifest.projectId)
+            assertEquals(editedSketch.sketch, importedSketch.sketch)
+            assertEquals(room, importedSketch.sketch.rooms.getValue("room"))
+
+            val migratedPhoto = services.loadAnnotation(photoProjectId).await()!!
+            val assetId = migratedPhoto.project.annotations.keys.single()
+            assertArrayEquals(File(legacyPhoto.directory, "photo.jpg").readBytes(), migratedPhoto.bytes)
+            val document = migratedPhoto.project.annotations.getValue(assetId)
+            val mark = document.annotations.getValue("dimension-0") as DimensionAnnotation
+            assertEquals("Original", mark.label)
+            assertEquals(PhotoPoint(.25, .5), mark.start)
+            assertEquals(PhotoPoint(.75, .5), mark.end)
+            services.saveAnnotation(photoProjectId, assetId, document.copy(
+                annotations = document.annotations + (mark.id to mark.copy(label = "Edited")),
+            )).await()
+            services.flush().await()
+            val editedPhoto = services.loadAnnotation(photoProjectId).await()!!
+            assertEquals("Edited", (editedPhoto.project.annotations.getValue(assetId).annotations.getValue(mark.id) as DimensionAnnotation).label)
+            assertArrayEquals(File(legacyPhoto.directory, "photo.jpg").readBytes(), editedPhoto.bytes)
+            legacyPhoto.assertUnchanged()
+
+            val photoCopyId = UUID.randomUUID().toString()
+            importIds += photoCopyId
+            val exportedPhoto = ByteArrayOutputStream()
+            repository.export(photoProjectId, exportedPhoto)
+            val importedPhoto = repository.import(ByteArrayInputStream(exportedPhoto.toByteArray()), photoCopyId, 11L)
+            assertEquals(editedPhoto.project.annotations, importedPhoto.annotations)
+            assertArrayEquals(legacyPhoto.directory.resolve("photo.jpg").readBytes(), repository.loadAsset(photoCopyId, assetId)!!)
+        } finally {
+            services.flush().await()
+            services.delete(sketchProjectId).await()
+            services.delete(photoProjectId).await()
+            importIds.forEach { repository.delete(it) }
+            legacySketch.delete()
+            legacyPhoto.delete()
         }
     }
 }
