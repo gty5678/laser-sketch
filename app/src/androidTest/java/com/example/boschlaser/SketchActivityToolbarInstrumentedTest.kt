@@ -3,13 +3,15 @@ package com.example.boschlaser
 import android.content.Intent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.*
-import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.test.core.app.ActivityScenario
+import androidx.test.espresso.Espresso.pressBack
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -18,347 +20,226 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class SketchActivityToolbarInstrumentedTest {
     @get:Rule val compose = createEmptyComposeRule()
-
-    @Test fun toolbarOmitsDecorationPlacement() {
-        val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val services = ProjectServices.get(context)
-        val project = runBlocking { services.createSketch("Toolbar fixture").await() }
-        val scenario = ActivityScenario.launch<SketchActivity>(Intent(context, SketchActivity::class.java)
-            .putExtra(SketchActivity.EXTRA_PROJECT_ID, project.manifest.projectId))
-        try {
-            compose.onNodeWithContentDescription(context.getString(R.string.sketch_tool_stair)).assertExists()
-            compose.onNodeWithContentDescription(context.getString(R.string.sketch_tool_dimension)).assertExists()
-            compose.onNodeWithContentDescription(context.getString(R.string.sketch_tool_decoration)).assertDoesNotExist()
-        } finally {
-            finishAndCloseScenario(scenario)
-            runBlocking { services.flush().await(); services.delete(project.manifest.projectId).await() }
+    private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
+    private fun view(activity: SketchActivity) = SketchActivity::class.java.getDeclaredField("sketchView")
+        .apply { isAccessible = true }.get(activity) as SketchView
+    private fun awaitLoaded(scenario: ActivityScenario<SketchActivity>) {
+        compose.waitUntil(5000) {
+            var loaded = false
+            scenario.onActivity { loaded = view(it).isEnabled }
+            loaded
         }
     }
-
-    @Test fun boxSelectionDirectionAndUndo() {
-        val context = InstrumentationRegistry.getInstrumentation().targetContext
+    private fun launchSketch(title: String): Pair<ActivityScenario<SketchActivity>, String> {
         val services = ProjectServices.get(context)
-        val project = runBlocking { services.createSketch("Box selection fixture").await() }
+        val project = runBlocking { services.createSketch(title).await() }
         val scenario = ActivityScenario.launch<SketchActivity>(Intent(context, SketchActivity::class.java)
             .putExtra(SketchActivity.EXTRA_PROJECT_ID, project.manifest.projectId))
+        awaitLoaded(scenario)
+        return scenario to project.manifest.projectId
+    }
+    private fun close(scenario: ActivityScenario<SketchActivity>, projectId: String) {
+        finishAndCloseScenario(scenario)
+        runBlocking {
+            val services = ProjectServices.get(context)
+            services.flush().await()
+            services.delete(projectId).await()
+        }
+    }
+    private fun clickToolsItem(label: Int) {
+        compose.onNodeWithContentDescription(context.getString(R.string.sketch_tool_tools)).performClick()
+        compose.onNodeWithContentDescription(context.getString(label)).performClick()
+    }
+    private fun assertMode(fullLabel: Int) {
+        compose.onNodeWithTag("sketch-mode-menu-button")
+            .assertContentDescriptionEquals(context.getString(R.string.sketch_mode_menu) + ": " + context.getString(fullLabel))
+    }
+    private fun clickQuickAction(label: String) {
+        if (compose.onAllNodesWithContentDescription(label).fetchSemanticsNodes().isEmpty()) {
+            compose.onNodeWithContentDescription(context.getString(R.string.sketch_context_more)).performClick()
+        }
+        compose.onNodeWithContentDescription(label).performClick()
+    }
+
+    @Test fun bottomToolbarHasSixEqualCellsAndToolsPanelGroupsReachEveryExtensionTool() {
+        val (scenario, projectId) = launchSketch("Toolbar fixture")
         try {
-            val canvas = compose.onNodeWithTag("sketch-canvas")
+            compose.onNodeWithTag("sketch-top-command-bar").assertExists()
+            compose.onNodeWithTag("sketch-main-toolbar").assertExists()
+            compose.onNodeWithTag("sketch-context-row").assertDoesNotExist()
+            compose.onNodeWithTag("sketch-property-sheet").assertDoesNotExist()
+            val cells = listOf(
+                R.string.sketch_tool_select, R.string.sketch_tool_wall, R.string.sketch_tool_door,
+                R.string.sketch_tool_window, R.string.sketch_tool_dimension, R.string.sketch_tool_tools,
+            ).map { compose.onNodeWithContentDescription(context.getString(it)).assertIsDisplayed()
+                .fetchSemanticsNode().boundsInRoot }
+            val width = cells.first().width
+            cells.forEach { assertEquals(width, it.width, 1f) }
+            for (index in 1 until cells.size) {
+                assertEquals(cells.first().top, cells[index].top, 1f)
+                assertEquals(cells.first().bottom, cells[index].bottom, 1f)
+                assertTrue(cells[index - 1].right <= cells[index].left)
+            }
+            compose.onNodeWithContentDescription(context.getString(R.string.sketch_tool_select)).assertIsSelected()
+
+            compose.onNodeWithContentDescription(context.getString(R.string.sketch_tool_tools)).performClick()
+            for (group in listOf(R.string.sketch_tool_group_building, R.string.sketch_tool_group_spaces,
+                R.string.sketch_tool_group_projection, R.string.sketch_tool_group_annotation)) {
+                compose.onNodeWithText(context.getString(group)).assertExists()
+            }
+            val extensionItems = listOf(
+                R.string.sketch_tool_column, R.string.sketch_tool_circle_column, R.string.sketch_tool_board,
+                R.string.sketch_tool_stair, R.string.room_tool, R.string.sketch_tool_floor,
+                R.string.sketch_tool_line, R.string.sketch_tool_note, R.string.sketch_tool_angle,
+            )
+            extensionItems.forEach { compose.onNodeWithContentDescription(context.getString(it)).assertExists() }
+            compose.onNodeWithContentDescription(context.getString(R.string.sketch_tool_decoration)).assertDoesNotExist()
+            compose.onNodeWithText(context.getString(R.string.sketch_tool_decoration)).assertDoesNotExist()
+            compose.onNodeWithContentDescription(context.getString(R.string.sketch_tool_circle_column)).performClick()
+            compose.onNodeWithContentDescription(context.getString(R.string.sketch_tool_circle_column)).assertDoesNotExist()
+            assertMode(R.string.sketch_tool_circle_column)
+            compose.onNodeWithContentDescription(context.getString(R.string.sketch_tool_tools)).assertIsSelected()
+
+            clickToolsItem(R.string.sketch_tool_floor)
+            assertMode(R.string.sketch_tool_floor)
+            scenario.onActivity { assertTrue(view(it).boardFloor) }
+            compose.onNodeWithContentDescription(context.getString(R.string.sketch_tool_tools)).assertIsSelected()
+            clickToolsItem(R.string.sketch_tool_board)
+            assertMode(R.string.sketch_tool_board)
+            scenario.onActivity { assertFalse(view(it).boardFloor) }
+        } finally { close(scenario, projectId) }
+    }
+
+    @Test fun modeMenuSnapMenuAndMoreMenuOnlyApplyRealCommands() {
+        val (scenario, projectId) = launchSketch("Mode menu fixture")
+        try {
+            assertMode(R.string.sketch_tool_select)
+            compose.onNodeWithTag("sketch-mode-menu-button").performClick()
+            for (label in listOf(R.string.sketch_tool_select, R.string.sketch_tool_pan, R.string.sketch_box_select,
+                R.string.sketch_join, R.string.sketch_extend, R.string.sketch_perpendicular,
+                R.string.sketch_tool_split, R.string.sketch_tool_measure)) {
+                compose.onNodeWithText(context.getString(label)).assertExists()
+            }
+            // Opening the menu does not switch tools or write the document.
+            scenario.onActivity {
+                assertEquals(com.example.boschlaser.shared.editor.ToolType.SELECT, view(it).editorState().tool)
+                assertFalse(view(it).canUndo())
+            }
+            compose.onNodeWithText(context.getString(R.string.sketch_tool_pan)).performClick()
+            assertMode(R.string.sketch_tool_pan)
+            compose.onNodeWithContentDescription(context.getString(R.string.sketch_action_exit)).performClick()
+            assertMode(R.string.sketch_tool_select)
+
+            compose.onNodeWithContentDescription(context.getString(R.string.sketch_snap)).performClick()
+            compose.onNodeWithContentDescription(context.getString(R.string.sketch_grid_snap)).assertIsOn()
+            compose.onNodeWithContentDescription(context.getString(R.string.sketch_endpoint_move_together)).assertIsOff()
+            compose.onNodeWithContentDescription(context.getString(R.string.sketch_grid_snap)).performClick().assertIsOff()
+            compose.onNodeWithContentDescription(context.getString(R.string.sketch_endpoint_move_together)).assertIsOff()
+            compose.onNodeWithContentDescription(context.getString(R.string.sketch_endpoint_move_together)).performClick().assertIsOn()
+            compose.onNodeWithContentDescription(context.getString(R.string.sketch_grid_snap)).assertIsOff()
+            pressBack()
+            compose.onNodeWithContentDescription(context.getString(R.string.sketch_grid_snap)).assertDoesNotExist()
+            assertMode(R.string.sketch_tool_select)
+            // Re-opening the menu does not rewrite preferences; both switches remain independent.
+            compose.onNodeWithContentDescription(context.getString(R.string.sketch_snap)).performClick()
+            compose.onNodeWithContentDescription(context.getString(R.string.sketch_grid_snap)).assertIsOff()
+            compose.onNodeWithContentDescription(context.getString(R.string.sketch_endpoint_move_together)).assertIsOn()
+            pressBack()
+
+            compose.onNodeWithContentDescription(context.getString(R.string.sketch_more_actions)).performClick()
+            for (label in listOf(R.string.sketch_settings, R.string.sketch_export_png, R.string.sketch_export_dxf, R.string.sketch_help)) {
+                compose.onNodeWithContentDescription(context.getString(label)).assertExists()
+            }
+            compose.onNodeWithContentDescription(context.getString(R.string.sketch_settings)).performClick()
+            compose.onNodeWithText(context.getString(R.string.sketch_settings_title)).assertExists()
+            compose.onNodeWithText(context.getString(R.string.sketch_settings_cancel)).performClick()
+            assertEquals(com.example.boschlaser.shared.model.SketchDocument(), runBlocking {
+                ProjectServices.get(context).loadSketch("sketch-$projectId").await()?.sketch
+            })
+        } finally { close(scenario, projectId) }
+    }
+
+    @Test fun undoRedoAndDraftGuardUseTheSingleEditorHistory() {
+        val (scenario, projectId) = launchSketch("History fixture")
+        try {
             compose.onNodeWithContentDescription(context.getString(R.string.sketch_tool_wall)).performClick()
+            val canvas = compose.onNodeWithTag("sketch-canvas")
             canvas.performTouchInput {
                 click(Offset(width * .25f, height * .5f))
                 click(Offset(width * .75f, height * .5f))
             }
-            compose.onNodeWithContentDescription(context.getString(R.string.sketch_tool_select)).performClick()
-            val box = compose.onNodeWithContentDescription(context.getString(R.string.sketch_box_select))
-            box.assertIsOff().performClick().assertIsOn()
-            val join = compose.onNodeWithContentDescription(context.getString(R.string.sketch_join))
-            assertTrue(box.fetchSemanticsNode().boundsInRoot.right <= join.fetchSemanticsNode().boundsInRoot.left)
-            val delete = compose.onNodeWithContentDescription(context.getString(R.string.sketch_action_delete))
-            canvas.performTouchInput {
-                swipe(Offset(width * .4f, height * .4f), Offset(width * .6f, height * .6f))
-            }
-            delete.assertDoesNotExist()
-            canvas.performTouchInput {
-                swipe(Offset(width * .6f, height * .6f), Offset(width * .4f, height * .4f))
-            }
-            compose.onNodeWithText(context.getString(R.string.sketch_box_selected, 1)).assertIsDisplayed()
-            delete.performClick().assertDoesNotExist()
+            scenario.onActivity { assertEquals(1, view(it).snapshotDocument().walls.size) }
+            compose.onNodeWithContentDescription(context.getString(R.string.sketch_action_confirm)).performClick()
+            assertMode(R.string.sketch_tool_select)
             compose.onNodeWithContentDescription(context.getString(R.string.sketch_action_undo)).performClick()
-            canvas.performTouchInput {
-                swipe(Offset(width * .6f, height * .6f), Offset(width * .4f, height * .4f))
+            scenario.onActivity { assertTrue(view(it).snapshotDocument().walls.isEmpty()) }
+            compose.onNodeWithContentDescription(context.getString(R.string.sketch_action_redo)).assertIsEnabled().performClick()
+            scenario.onActivity { assertEquals(1, view(it).snapshotDocument().walls.size) }
+            compose.onNodeWithContentDescription(context.getString(R.string.sketch_action_redo)).assertIsNotEnabled()
+
+            // Undo leaves redo available, but an unfinished placement preview blocks redo and is never committed by it.
+            compose.onNodeWithContentDescription(context.getString(R.string.sketch_action_undo)).performClick()
+            compose.onNodeWithContentDescription(context.getString(R.string.sketch_tool_wall)).performClick()
+            canvas.performTouchInput { click(Offset(width * .35f, height * .6f)) }
+            scenario.onActivity {
+                assertNotNull(view(it).editorState().wallAnchor)
+                assertTrue(view(it).snapshotDocument().walls.isEmpty())
             }
-            delete.assertIsDisplayed()
-        } finally {
-            finishAndCloseScenario(scenario)
-            runBlocking { services.flush().await(); services.delete(project.manifest.projectId).await() }
-        }
+            compose.onNodeWithContentDescription(context.getString(R.string.sketch_action_redo)).assertIsNotEnabled()
+            compose.onNodeWithContentDescription(context.getString(R.string.sketch_tool_select)).performClick()
+            compose.onNodeWithContentDescription(context.getString(R.string.sketch_action_redo)).assertIsEnabled().performClick()
+            scenario.onActivity { assertEquals(1, view(it).snapshotDocument().walls.size) }
+        } finally { close(scenario, projectId) }
     }
 
-    @Test fun guidanceFollowsToolStepsAndClearsSelectionExplainers() {
-        val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val services = ProjectServices.get(context)
-        val project = runBlocking { services.createSketch("Guidance fixture").await() }
-        val scenario = ActivityScenario.launch<SketchActivity>(Intent(context, SketchActivity::class.java)
-            .putExtra(SketchActivity.EXTRA_PROJECT_ID, project.manifest.projectId))
-        try {
-            fun tool(label: Int) = compose.onNodeWithContentDescription(context.getString(label)).performScrollTo()
-            compose.waitUntil(5000) {
-                var loaded = false
-                scenario.onActivity { activity ->
-                    val field = SketchActivity::class.java.getDeclaredField("sketchView").apply { isAccessible = true }
-                    loaded = (field.get(activity) as SketchView).isEnabled
-                }
-                loaded
-            }
-            compose.onNodeWithText(context.getString(R.string.sketch_selection_gestures_hint)).assertDoesNotExist()
-            tool(R.string.sketch_tool_measure).performClick()
-            compose.onNodeWithText(context.getString(R.string.sketch_measure_hint)).assertIsDisplayed()
-            val canvas = compose.onNodeWithTag("sketch-canvas")
-            canvas.performTouchInput { click(Offset(width * .35f, height * .45f)) }
-            compose.onNodeWithText(context.getString(R.string.sketch_measure_end_hint)).assertIsDisplayed()
-            canvas.performTouchInput { click(Offset(width * .65f, height * .55f)) }
-            compose.onNodeWithText(context.getString(R.string.sketch_measure_next_hint)).assertIsDisplayed()
-            tool(R.string.sketch_tool_pan).performClick()
-            compose.onNodeWithText(context.getString(R.string.sketch_pan_hint)).assertDoesNotExist()
-            compose.onNodeWithText(context.getString(R.string.sketch_measure_hint)).assertDoesNotExist()
-            tool(R.string.sketch_tool_split).performClick()
-            compose.onNodeWithText(context.getString(R.string.sketch_split_hint)).assertIsDisplayed()
-            tool(R.string.sketch_tool_door).performClick()
-            compose.onNodeWithText(context.getString(R.string.sketch_place_door_hint)).assertIsDisplayed()
-            tool(R.string.sketch_tool_window).performClick()
-            compose.onNodeWithText(context.getString(R.string.sketch_place_window_hint)).assertIsDisplayed()
-            tool(R.string.sketch_tool_line).performClick()
-            compose.onNodeWithText(context.getString(R.string.sketch_line_hint)).assertIsDisplayed()
-            tool(R.string.sketch_tool_dimension).performClick()
-            compose.onNodeWithText(context.getString(R.string.sketch_dimension_hint)).assertIsDisplayed()
-            compose.onNodeWithContentDescription(context.getString(R.string.sketch_angle_properties)).performClick()
-            compose.onNodeWithText(context.getString(R.string.sketch_angle_creation_hint)).assertIsDisplayed()
-            tool(R.string.sketch_tool_select).performClick()
-            compose.onNodeWithText(context.getString(R.string.sketch_selection_gestures_hint)).assertDoesNotExist()
-            compose.onNodeWithContentDescription(context.getString(R.string.sketch_help)).assertIsDisplayed()
-        } finally {
-            finishAndCloseScenario(scenario)
-            runBlocking { services.flush().await(); services.delete(project.manifest.projectId).await() }
-        }
-    }
-
-    private fun assertCompactReferenceSwitch() {
-        val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val prefix = context.getString(R.string.wall_control_line_label)
-        val options = listOf(R.string.wall_control_line_inner, R.string.wall_control_line_center, R.string.wall_control_line_outer)
-        val density = context.resources.displayMetrics.density
-        val bounds = options.map { option ->
-            val text = context.getString(option)
-            val button = compose.onNodeWithContentDescription("$prefix $text").fetchSemanticsNode().boundsInRoot
-            val caption = compose.onNodeWithText(text, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
-            assertEquals(button.center.x, caption.center.x, 1f)
-            assertEquals(button.center.y, caption.center.y, 1f)
-            assertTrue(button.height <= 31f * density)
-            button
-        }
-        assertTrue(bounds[0].right <= bounds[1].left)
-        assertTrue(bounds[1].right <= bounds[2].left)
-        assertTrue(bounds.last().right - bounds.first().left <= 180f * density)
-    }
-
-    private fun assertCompactWallFillSwitch() {
-        val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val density = context.resources.displayMetrics.density
-        val choices = listOf(R.string.wall_fill_blank, R.string.wall_fill_hatch, R.string.wall_fill_black)
-        val bounds = choices.map {
-            compose.onNodeWithContentDescription(context.getString(it)).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-        }
-        bounds.forEach {
-            assertEquals(40f * density, it.width, 1f)
-            assertEquals(30f * density, it.height, 1f)
-        }
-        assertEquals(bounds[0].right, bounds[1].left, 1f)
-        assertEquals(bounds[1].right, bounds[2].left, 1f)
-        // Finish the click ripple before checking the actual fill pixels.
-        compose.mainClock.advanceTimeBy(1000)
-        compose.waitForIdle()
-        val pixels = compose.onNodeWithTag("wall-fill-switch").captureToImage().toPixelMap()
-        // PixelCopy on device can round black by a few RGB levels during color conversion.
-        for ((x, expected) in listOf(pixels.width / 6 to 1f, pixels.width * 5 / 6 to 0f)) {
-            val pixel = pixels[x, pixels.height / 2]
-            assertEquals(expected, pixel.red, .02f)
-            assertEquals(expected, pixel.green, .02f)
-            assertEquals(expected, pixel.blue, .02f)
-            assertEquals(1f, pixel.alpha, .001f)
-        }
-        val hatch = (pixels.width / 3 + 4 until pixels.width * 2 / 3 - 4).map { pixels[it, pixels.height / 2] }
-        assertTrue(hatch.any { it.red < .2f } && hatch.any { it.red > .8f })
-    }
-
-    private fun assertCompactColumnFillSwitch() {
-        val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val density = context.resources.displayMetrics.density
-        val white = compose.onNodeWithContentDescription(context.getString(R.string.column_fill_white)).fetchSemanticsNode().boundsInRoot
-        val black = compose.onNodeWithContentDescription(context.getString(R.string.column_fill_black)).fetchSemanticsNode().boundsInRoot
-        assertEquals(40f * density, white.width, 1f)
-        assertEquals(30f * density, white.height, 1f)
-        assertEquals(white.right, black.left, 1f)
-        assertEquals(white.width, black.width, 1f)
-        assertEquals(white.height, black.height, 1f)
-    }
-
-    @Test fun wallCreationFillChoicesUpdatePlacementOnly() {
-        val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val services = ProjectServices.get(context)
-        val project = runBlocking { services.createSketch("Wall fill fixture").await() }
-        val scenario = ActivityScenario.launch<SketchActivity>(Intent(context, SketchActivity::class.java)
-            .putExtra(SketchActivity.EXTRA_PROJECT_ID, project.manifest.projectId))
+    @Test fun parameterRowQuickPropertiesAndBackStackKeepSingleSemantics() {
+        val (scenario, projectId) = launchSketch("Parameters fixture")
         try {
             compose.onNodeWithContentDescription(context.getString(R.string.sketch_tool_wall)).performClick()
-            for ((label, fill) in listOf(
-                R.string.wall_fill_blank to com.example.boschlaser.shared.model.WallFill.BLANK,
-                R.string.wall_fill_hatch to com.example.boschlaser.shared.model.WallFill.HATCH,
-                R.string.wall_fill_black to com.example.boschlaser.shared.model.WallFill.BLACK)) {
-                compose.onNodeWithContentDescription(context.getString(label)).performScrollTo().performClick().assertIsSelected()
-                scenario.onActivity { activity ->
-                    val field = SketchActivity::class.java.getDeclaredField("sketchView").apply { isAccessible = true }
-                    val view = field.get(activity) as SketchView
-                    assertEquals(fill, view.drawingWallFill)
-                }
-            }
-            assertCompactWallFillSwitch()
-            compose.onNodeWithTag("sketch-canvas").performTouchInput {
-                click(androidx.compose.ui.geometry.Offset(width * .2f, height * .5f))
-                click(androidx.compose.ui.geometry.Offset(width * .8f, height * .5f))
-            }
-            compose.onNodeWithContentDescription(context.getString(R.string.sketch_tool_select)).performClick()
-            compose.onNodeWithTag("sketch-canvas").performTouchInput {
-                click(androidx.compose.ui.geometry.Offset(width * .5f, height * .5f))
-            }
-            assertCompactReferenceSwitch()
-            assertCompactWallFillSwitch()
-            compose.onNodeWithText(context.getString(R.string.wall_control_line_label)).assertDoesNotExist()
-            val title = compose.onNodeWithText(context.getString(R.string.sketch_wall_properties)).fetchSemanticsNode().boundsInRoot
-            val reference = compose.onNodeWithContentDescription(context.getString(R.string.wall_control_line_label) + " " +
-                context.getString(R.string.wall_control_line_inner)).fetchSemanticsNode().boundsInRoot
-            assertTrue(title.right <= reference.left)
-            assertEquals(title.center.y, reference.center.y, 1f)
-            val thickness = compose.onNodeWithText(context.getString(R.string.sketch_drawing_wall_thickness, "240")).fetchSemanticsNode().boundsInRoot
-            val fill = compose.onNodeWithTag("wall-fill-switch").fetchSemanticsNode().boundsInRoot
-            assertTrue(thickness.right <= fill.left)
-            assertEquals(thickness.center.y, fill.center.y, 1f)
-            assertTrue(fill.top >= reference.bottom)
-            val referenceLabel = context.getString(R.string.wall_control_line_label)
-            val references = listOf(R.string.wall_control_line_center, R.string.wall_control_line_inner, R.string.wall_control_line_outer)
-            for (selected in references) {
-                compose.onNodeWithContentDescription("$referenceLabel ${context.getString(selected)}").performClick().assertIsSelected()
-                references.filter { it != selected }.forEach {
-                    compose.onNodeWithContentDescription("$referenceLabel ${context.getString(it)}").assertIsNotSelected()
-                }
-            }
-            compose.onNodeWithContentDescription(context.getString(R.string.wall_fill_blank))
-                .assertIsDisplayed().performClick().assertIsSelected()
-            scenario.onActivity { activity ->
-                val field = SketchActivity::class.java.getDeclaredField("sketchView").apply { isAccessible = true }
-                val view = field.get(activity) as SketchView
-                assertEquals(com.example.boschlaser.shared.model.WallFill.BLANK, view.snapshotDocument().walls.values.single().fill)
-                assertEquals(com.example.boschlaser.shared.model.WallFill.BLACK, view.drawingWallFill)
-            }
-            compose.onNodeWithContentDescription(context.getString(R.string.sketch_tool_column)).performClick()
-            assertCompactColumnFillSwitch()
-            compose.onNodeWithContentDescription(context.getString(R.string.column_fill_white)).performClick().assertIsSelected()
-            compose.onNodeWithContentDescription(context.getString(R.string.column_fill_black)).assertIsNotSelected()
-            compose.onNodeWithTag("sketch-canvas").performTouchInput {
-                click(androidx.compose.ui.geometry.Offset(width * .5f, height * .7f))
-            }
-            compose.onNodeWithContentDescription(context.getString(R.string.sketch_tool_select)).performClick()
-            compose.onNodeWithTag("sketch-canvas").performTouchInput {
-                click(androidx.compose.ui.geometry.Offset(width * .5f, height * .7f))
-            }
-            assertCompactColumnFillSwitch()
-            compose.onNodeWithContentDescription(context.getString(R.string.sketch_column_width)).assertDoesNotExist()
-            compose.onNodeWithContentDescription(context.getString(R.string.column_rotation_angle)).assertDoesNotExist()
-            compose.onNodeWithContentDescription(context.getString(R.string.column_fill_black)).assertIsDisplayed().performClick().assertIsSelected()
-            compose.onNodeWithContentDescription(context.getString(R.string.column_fill_white)).assertIsNotSelected()
-            scenario.onActivity { activity ->
-                val field = SketchActivity::class.java.getDeclaredField("sketchView").apply { isAccessible = true }
-                val view = field.get(activity) as SketchView
-                assertEquals(com.example.boschlaser.shared.model.ColumnFill.BLACK, view.snapshotDocument().columns.values.single().fill)
-                assertEquals(com.example.boschlaser.shared.model.ColumnFill.WHITE, view.drawingColumnFill)
-            }
-        } finally {
-            finishAndCloseScenario(scenario)
-            runBlocking { services.flush().await(); services.delete(project.manifest.projectId).await() }
-        }
-    }
+            val wallThicknessAction = context.getString(R.string.sketch_drawing_wall_thickness, "240")
+            compose.onNodeWithContentDescription(wallThicknessAction).assertIsDisplayed().performClick()
+            val thicknessLabel = context.getString(R.string.sketch_wall_thickness)
+            compose.onNodeWithContentDescription(thicknessLabel).assertTextContains("240")
+            compose.onNodeWithContentDescription(thicknessLabel).performTextReplacement("300")
+            compose.onNodeWithContentDescription(context.getString(R.string.sketch_wall_thickness_apply) + " " + thicknessLabel).performClick()
+            compose.onNodeWithContentDescription(context.getString(R.string.sketch_drawing_wall_thickness, "300")).assertIsDisplayed()
 
-    @Test fun measureAndSplitAppearOnSecondRowAndKeepToolSelection() {
-        val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val services = ProjectServices.get(context)
-        val project = runBlocking { services.createSketch("Toolbar fixture").await() }
-        val scenario = ActivityScenario.launch<SketchActivity>(Intent(context, SketchActivity::class.java)
-            .putExtra(SketchActivity.EXTRA_PROJECT_ID, project.manifest.projectId))
-        try {
-            fun button(label: Int) = compose.onNodeWithContentDescription(context.getString(label))
-            val grid = button(R.string.sketch_grid_snap).fetchSemanticsNode().boundsInRoot
-            val node = button(R.string.sketch_endpoint_move_together)
-            node.assertIsOff().assertIsDisplayed()
-            val nodeBounds = node.fetchSemanticsNode().boundsInRoot
-            assertTrue(nodeBounds.left >= grid.right)
-            assertTrue(nodeBounds.right <= compose.onNodeWithTag("sketch-canvas").fetchSemanticsNode().boundsInRoot.right)
-            assertEquals(grid.center.y, nodeBounds.center.y, 1f)
-            node.performClick()
-            button(R.string.sketch_endpoint_move_together).assertIsOn().performClick()
-            button(R.string.sketch_endpoint_move_together).assertIsOff()
-            val wall = button(R.string.sketch_tool_wall).fetchSemanticsNode().boundsInRoot
-            val join = button(R.string.sketch_join).fetchSemanticsNode().boundsInRoot
-            val measure = button(R.string.sketch_tool_measure)
-            val split = button(R.string.sketch_tool_split)
-            for (tool in listOf(measure, split)) {
-                tool.assertIsDisplayed()
-                val bounds = tool.fetchSemanticsNode().boundsInRoot
-                assertTrue(bounds.top >= wall.bottom)
-                assertEquals(join.center.y, bounds.center.y, 1f)
+            val reference = context.getString(R.string.wall_control_line_label)
+            compose.onNodeWithContentDescription("$reference " + context.getString(R.string.wall_control_line_center)).performClick()
+            compose.onNodeWithContentDescription("$reference " + context.getString(R.string.wall_control_line_inner)).performClick()
+            compose.onNodeWithContentDescription("$reference " + context.getString(R.string.wall_control_line_inner)).assertIsDisplayed()
+            compose.onNodeWithContentDescription(context.getString(R.string.sketch_action_confirm)).performClick()
+            assertMode(R.string.sketch_tool_select)
+
+            // Draw a wall, select it, then explicitly open detailed properties from the quick row.
+            compose.onNodeWithContentDescription(context.getString(R.string.sketch_tool_wall)).performClick()
+            val canvas = compose.onNodeWithTag("sketch-canvas")
+            canvas.performTouchInput {
+                click(Offset(width * .25f, height * .5f))
+                click(Offset(width * .75f, height * .5f))
             }
-            button(R.string.sketch_tool_wall).performClick()
-            measure.assertDoesNotExist()
-            split.assertDoesNotExist()
-            button(R.string.sketch_join).assertDoesNotExist()
-            button(R.string.sketch_extend).assertDoesNotExist()
-            val lineLabel = context.getString(R.string.wall_control_line_label)
-            fun line(label: Int) = compose.onNodeWithContentDescription("$lineLabel ${context.getString(label)}")
-            line(R.string.wall_control_line_center).assertIsDisplayed().assertIsSelected()
-            assertCompactReferenceSwitch()
-            val thickness = compose.onNodeWithContentDescription(context.getString(R.string.sketch_drawing_wall_thickness, "240"))
-            thickness.assertIsDisplayed()
-            assertEquals(line(R.string.wall_control_line_center).fetchSemanticsNode().boundsInRoot.center.y,
-                thickness.fetchSemanticsNode().boundsInRoot.center.y, 1f)
-            val fillBounds = compose.onNodeWithTag("wall-fill-switch").fetchSemanticsNode().boundsInRoot
-            val thicknessBounds = thickness.fetchSemanticsNode().boundsInRoot
-            assertTrue(fillBounds.right <= thicknessBounds.left)
-            assertTrue(thicknessBounds.right <= line(R.string.wall_control_line_inner).fetchSemanticsNode().boundsInRoot.left)
-            var currentThickness = "240"
-            for (preset in listOf("50", "60", "100", "120", "200", "240", "300")) {
-                compose.onNodeWithContentDescription(context.getString(R.string.sketch_drawing_wall_thickness, currentThickness)).performClick()
-                compose.onNode(hasText(preset) and isSelectable()).assertIsDisplayed().performClick()
-                compose.onNodeWithContentDescription(context.getString(R.string.sketch_wall_thickness)).assertDoesNotExist()
-                compose.onNodeWithContentDescription(context.getString(R.string.sketch_drawing_wall_thickness, preset)).assertIsDisplayed()
-                currentThickness = preset
-            }
-            line(R.string.wall_control_line_inner).performClick().assertIsSelected()
-            line(R.string.wall_control_line_center).assertIsNotSelected()
-            line(R.string.wall_control_line_outer).assertIsNotSelected()
-            line(R.string.wall_control_line_outer).performClick().assertIsSelected()
-            line(R.string.wall_control_line_inner).assertIsNotSelected()
-            line(R.string.wall_control_line_center).assertIsNotSelected()
-            button(R.string.sketch_tool_door).performClick()
-            line(R.string.wall_control_line_outer).assertDoesNotExist()
-            measure.assertDoesNotExist()
-            compose.onNodeWithContentDescription(context.getString(R.string.sketch_creation_opening_width, "900")).assertIsDisplayed()
-            button(R.string.sketch_tool_window).performClick()
-            compose.onNodeWithContentDescription(context.getString(R.string.sketch_creation_opening_width, "1200")).performClick()
-            compose.onNodeWithContentDescription(context.getString(R.string.sketch_opening_width)).performTextReplacement("850")
-            compose.onNodeWithContentDescription(context.getString(R.string.sketch_property_apply) + " " +
-                context.getString(R.string.sketch_opening_width)).performClick()
-            compose.onNodeWithContentDescription(context.getString(R.string.sketch_creation_opening_width, "850")).assertIsDisplayed()
-            button(R.string.sketch_tool_column).performClick()
-            compose.onNodeWithContentDescription(context.getString(R.string.sketch_creation_column_angle, "0")).performClick()
-            compose.onNodeWithContentDescription(context.getString(R.string.column_rotation_angle)).performTextReplacement("37.5")
-            compose.onNodeWithContentDescription(context.getString(R.string.sketch_property_apply) + " " +
-                context.getString(R.string.column_rotation_angle)).performClick()
-            compose.onNodeWithContentDescription(context.getString(R.string.sketch_creation_column_angle, "37.5")).assertIsDisplayed()
-            button(R.string.sketch_tool_select).performClick()
-            measure.performClick().assertIsOn()
-            split.assertIsOff().performClick().assertIsOn()
-            measure.assertIsOff()
-            button(R.string.sketch_tool_select).performClick().assertIsOn()
-            split.assertIsOff()
-            button(R.string.sketch_endpoint_move_together).performClick()
-            scenario.recreate()
-            button(R.string.sketch_endpoint_move_together).assertIsOn().assertIsDisplayed()
-            compose.onNodeWithText("三墙以上节点：拆开此端 · 点击切换").assertDoesNotExist()
-            compose.onNodeWithText("三墙以上节点：保持连接移动 · 点击切换").assertDoesNotExist()
-        } finally {
-            finishAndCloseScenario(scenario)
-            runBlocking {
-                services.flush().await()
-                services.delete(project.manifest.projectId).await()
-            }
-        }
+            compose.onNodeWithContentDescription(context.getString(R.string.sketch_action_confirm)).performClick()
+            canvas.performTouchInput { click(Offset(width * .5f, height * .5f)) }
+            compose.onNodeWithTag("sketch-context-row").assertExists()
+            compose.onNodeWithTag("sketch-property-sheet").assertDoesNotExist()
+            clickQuickAction(context.getString(R.string.sketch_properties_action))
+            compose.onNodeWithTag("sketch-property-sheet").assertExists()
+            compose.onNodeWithTag("sketch-context-row").assertDoesNotExist()
+            pressBack()
+            compose.onNodeWithTag("sketch-property-sheet").assertDoesNotExist()
+            compose.onNodeWithTag("sketch-context-row").assertExists()
+            scenario.onActivity { assertFalse(it.isFinishing) }
+
+            // Dimension tool shares one state between the inline linear/angle switch and the Tools entry.
+            compose.onNodeWithContentDescription(context.getString(R.string.sketch_tool_dimension)).performClick()
+            compose.onNodeWithContentDescription(context.getString(R.string.sketch_tool_angle)).performClick()
+            assertMode(R.string.sketch_tool_angle)
+            compose.onNodeWithContentDescription(context.getString(R.string.sketch_linear_dimension)).performClick()
+            assertMode(R.string.sketch_tool_dimension)
+            compose.onNodeWithContentDescription(context.getString(R.string.sketch_action_exit)).performClick()
+            assertMode(R.string.sketch_tool_select)
+            clickToolsItem(R.string.sketch_tool_angle)
+            assertMode(R.string.sketch_tool_angle)
+        } finally { close(scenario, projectId) }
     }
 }

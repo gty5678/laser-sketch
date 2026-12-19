@@ -1,17 +1,17 @@
 package com.example.boschlaser
 
 import androidx.activity.ComponentActivity
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.example.boschlaser.ui.EditorActions
+import com.example.boschlaser.shared.editor.EditorState
+import com.example.boschlaser.shared.editor.ToolType
+import com.example.boschlaser.ui.*
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -23,44 +23,66 @@ class EditorActionsInstrumentedTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
     @After fun finishScreen() { finishAndCloseScenario(compose.activityRule.scenario) }
 
-    @Test fun undoPositionStaysFixedWhenTrailingActionIsHidden() {
-        val delete = mutableStateOf(false)
-        val confirm = mutableStateOf(false)
-        compose.setContent {
-            MaterialTheme {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomEnd) {
-                    EditorActions(delete.value, confirm.value, "Undo fixture", "Delete fixture", "Confirm fixture",
-                        {}, {}, {}, { Text("U") }, { Text("D") }, { Text("C") })
-                }
-            }
-        }
-        val initial = compose.onNodeWithContentDescription("Undo fixture").fetchSemanticsNode().boundsInRoot
-        for ((showDelete, showConfirm) in listOf(true to false, false to true, false to false)) {
-            compose.runOnIdle { delete.value = showDelete; confirm.value = showConfirm }
-            val bounds = compose.onNodeWithContentDescription("Undo fixture").fetchSemanticsNode().boundsInRoot
-            assertEquals(initial.left, bounds.left, 0.5f)
-            assertEquals(initial.right, bounds.right, 0.5f)
-        }
-    }
+    private val chromeLabels = SketchChromeLabels(
+        commandLabels = SketchUiCommand.entries.associateWith { it.name },
+        back = "Back fixture", modeMenu = "Mode", undo = "Undo fixture", redo = "Redo fixture",
+        snap = "Snap fixture", more = "More fixture", settings = "Settings fixture",
+        sharePng = "PNG fixture", exportDxf = "DXF fixture", help = "Help fixture",
+        gridSnap = "Grid fixture", moveTogether = "Joints fixture",
+    )
 
-    @Test fun visibilityAndCallbacksFollowHostState() {
-        val delete = mutableStateOf(false)
-        val confirm = mutableStateOf(false)
+    @Test fun topCommandBarEnablesUndoAndRedoFromRealState() {
+        val canUndo = mutableStateOf(false)
+        val canRedo = mutableStateOf(false)
         val actions = mutableListOf<String>()
         compose.setContent {
             MaterialTheme {
-                EditorActions(delete.value, confirm.value, "Undo fixture", "Delete fixture", "Confirm fixture",
-                    { actions += "undo" }, { actions += "delete" }, { actions += "confirm" },
-                    { Text("U") }, { Text("D") }, { Text("C") })
+                SketchTopCommandBar(
+                    mode = sketchTopModeModel(EditorState()),
+                    labels = chromeLabels,
+                    canUndo = canUndo.value,
+                    canRedo = canRedo.value,
+                    snap = sketchSnapModel(true, true),
+                    onBack = {}, onUndo = { actions += "undo" }, onRedo = { actions += "redo" },
+                    onModeCommand = {}, onGridSnapChange = {}, onMoveTogetherChange = {},
+                    onSettings = {}, onSharePng = {}, onExportDxf = {}, onHelp = {},
+                )
             }
         }
-        compose.onNodeWithContentDescription("Delete fixture").assertDoesNotExist()
-        compose.onNodeWithContentDescription("Confirm fixture").assertDoesNotExist()
-        compose.onNodeWithContentDescription("Undo fixture").performClick()
-        compose.runOnIdle { delete.value = true; confirm.value = true }
-        compose.onNodeWithContentDescription("Delete fixture").performClick()
-        compose.onNodeWithContentDescription("Confirm fixture").performClick()
-        compose.runOnIdle { assertEquals(listOf("undo", "delete", "confirm"), actions); delete.value = false }
-        compose.onNodeWithContentDescription("Delete fixture").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Undo fixture").assertIsNotEnabled()
+        compose.onNodeWithContentDescription("Redo fixture").assertIsNotEnabled()
+        compose.runOnIdle { canUndo.value = true }
+        compose.onNodeWithContentDescription("Undo fixture").assertIsEnabled().performClick()
+        compose.runOnIdle { canUndo.value = false; canRedo.value = true }
+        compose.onNodeWithContentDescription("Undo fixture").assertIsNotEnabled()
+        compose.onNodeWithContentDescription("Redo fixture").assertIsEnabled().performClick()
+        compose.runOnIdle { assertEquals(listOf("undo", "redo"), actions) }
+    }
+
+    @Test fun parameterRowKeepsExitAtTheVisibleEndWithoutFloatingActions() {
+        val actions = mutableListOf<String>()
+        val model = sketchContextRowModel(EditorState(tool = ToolType.PAN), null)
+        compose.setContent {
+            MaterialTheme {
+                Box(Modifier.fillMaxWidth()) {
+                    SketchContextControls(
+                        state = SketchContextState(model = model, contextKey = "pan"),
+                        labels = SketchContextLabels(
+                            finish = "Finish fixture", finishDescription = "Finish description",
+                            exit = "Exit fixture", exitDescription = "Exit description",
+                            apply = "Apply", cancel = "Cancel",
+                        ),
+                        callbacks = SketchContextCallbacks(onFinish = { actions += "finish" }, onExit = { actions += "exit" }),
+                    )
+                }
+            }
+        }
+        compose.onNodeWithContentDescription("Finish description").assertDoesNotExist()
+        val exit = compose.onNodeWithContentDescription("Exit description").assertIsDisplayed()
+        val bounds = exit.fetchSemanticsNode().boundsInRoot
+        val row = compose.onNodeWithTag("sketch-context-row").fetchSemanticsNode().boundsInRoot
+        assertEquals(row.right, bounds.right, 8f)
+        exit.performClick()
+        compose.runOnIdle { assertEquals(listOf("exit"), actions) }
     }
 }

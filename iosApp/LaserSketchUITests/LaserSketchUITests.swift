@@ -18,6 +18,9 @@ final class LaserSketchUITests: XCTestCase {
 
     private func assertSketchCounts(_ expected: String, timeout: TimeInterval = 5,
                                     file: StaticString = #filePath, line: UInt = #line) {
+        let more = button("More actions")
+        XCTAssertTrue(more.waitForExistence(timeout: timeout), file: file, line: line)
+        more.tap()
         let help = button("Help")
         XCTAssertTrue(help.waitForExistence(timeout: timeout), file: file, line: line)
         help.tap()
@@ -25,6 +28,30 @@ final class LaserSketchUITests: XCTestCase {
         let found = count.waitForExistence(timeout: timeout)
         if button("Cancel").exists { button("Cancel").tap() }
         XCTAssertTrue(found, file: file, line: line)
+    }
+
+    private func openMoreItem(_ label: String) {
+        let more = button("More actions")
+        XCTAssertTrue(more.waitForExistence(timeout: 5))
+        more.tap()
+        let item = button(label)
+        XCTAssertTrue(item.waitForExistence(timeout: 5))
+        item.tap()
+    }
+
+    private func openToolsItem(_ label: String) {
+        let tools = button("Tools")
+        XCTAssertTrue(tools.waitForExistence(timeout: 5))
+        tools.tap()
+        let item = button(label)
+        XCTAssertTrue(item.waitForExistence(timeout: 5))
+        item.tap()
+    }
+
+    private func openModeMenu() {
+        let mode = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Mode:")).firstMatch
+        XCTAssertTrue(mode.waitForExistence(timeout: 5))
+        mode.tap()
     }
 
     private func createSketch() {
@@ -41,7 +68,7 @@ final class LaserSketchUITests: XCTestCase {
         field.typeText("iOS regression")
         XCTAssertEqual(field.label, "iOS regression")
         button("Apply").tap()
-        XCTAssertTrue(button("Settings").waitForExistence(timeout: 10))
+        XCTAssertTrue(button("More actions").waitForExistence(timeout: 10))
         XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
     }
 
@@ -51,16 +78,7 @@ final class LaserSketchUITests: XCTestCase {
             app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y))
         }
         func selectRoomTool() {
-            let room = button("Room")
-            let toolbarY = button("Wall").frame.midY - app.frame.minY
-            let corner = app.coordinate(withNormalizedOffset: .zero)
-            let start = corner.withOffset(CGVector(dx: app.frame.width * 0.65, dy: toolbarY))
-            let finish = corner.withOffset(CGVector(dx: app.frame.width * 0.17, dy: toolbarY))
-            for _ in 0..<4 where !room.isHittable {
-                start.press(forDuration: 0.1, thenDragTo: finish, withVelocity: .slow, thenHoldForDuration: 0.4)
-            }
-            XCTAssertTrue(room.isHittable)
-            room.tap()
+            openToolsItem("Room")
             XCTAssertTrue(app.staticTexts["Tap inside an enclosed room to add or edit its label"].waitForExistence(timeout: 5))
             XCTAssertFalse(button("Room quantities").exists)
         }
@@ -140,7 +158,11 @@ final class LaserSketchUITests: XCTestCase {
     func testToolbarOmitsDecorationPlacement() {
         createSketch()
         XCTAssertTrue(button("Dimension").exists)
+        button("Tools").tap()
+        XCTAssertTrue(button("Square column").exists)
+        XCTAssertTrue(button("Round column").exists)
         XCTAssertFalse(button("Decorations").exists)
+        XCTAssertFalse(button("Decoration").exists)
     }
 
     func testHomeLanguageSwitchAndPersistence() throws {
@@ -176,20 +198,8 @@ final class LaserSketchUITests: XCTestCase {
 
     func testReturnStairDragCommitsOneUndoablePlacement() {
         createSketch()
-        let stair = button("Stair")
-        XCTAssertTrue(stair.waitForExistence(timeout: 5))
-        if !stair.isHittable {
-            let toolbarY = button("Wall").frame.midY - app.frame.minY
-            let corner = app.coordinate(withNormalizedOffset: .zero)
-            let start = corner.withOffset(CGVector(dx: app.frame.width * 0.65, dy: toolbarY))
-            let finish = corner.withOffset(CGVector(dx: app.frame.width * 0.2, dy: toolbarY))
-            start.press(forDuration: 0.1, thenDragTo: finish, withVelocity: .slow, thenHoldForDuration: 0.4)
-        }
-        XCTAssertTrue(stair.isHittable)
-        stair.tap()
+        openToolsItem("Stair")
         let returnStair = app.staticTexts["Return"].firstMatch
-        // A tap during toolbar deceleration can stop the scroll without selecting the tool.
-        if !returnStair.waitForExistence(timeout: 2) { stair.tap() }
         XCTAssertTrue(returnStair.waitForExistence(timeout: 5))
         returnStair.tap()
         let undo = button("Undo")
@@ -219,11 +229,9 @@ final class LaserSketchUITests: XCTestCase {
         button("Finish").tap()
         assertSketchCounts("Walls: 1 · Openings: 0 · Columns: 0")
 
-        let boxSelect = app.descendants(matching: .any).matching(identifier: "Box Select").firstMatch
+        openModeMenu()
+        let boxSelect = button("Box Select")
         XCTAssertTrue(boxSelect.waitForExistence(timeout: 5))
-        let join = button("Join")
-        XCTAssertTrue(join.waitForExistence(timeout: 5))
-        XCTAssertLessThanOrEqual(boxSelect.frame.maxX, join.frame.minX)
         boxSelect.tap()
         let left = point(0.40, 0.40)
         let right = point(0.60, 0.56)
@@ -267,7 +275,7 @@ final class LaserSketchUITests: XCTestCase {
         XCTAssertTrue(project.waitForExistence(timeout: 10))
         project.tap()
         button("Floor sketch").tap()
-        XCTAssertTrue(button("Settings").waitForExistence(timeout: 5))
+        XCTAssertTrue(button("More actions").waitForExistence(timeout: 5))
         assertSketchCounts("Walls: 1 · Openings: 0 · Columns: 0")
         let attachment = XCTAttachment(screenshot: app.screenshot())
         attachment.name = "Restored shared sketch"
@@ -335,16 +343,16 @@ final class LaserSketchUITests: XCTestCase {
     func testCreationAndDrawingSettingsValidateDrafts() throws {
         createSketch()
         button("Wall").tap()
-        button("Thickness (mm)").tap()
+        button("240 mm").tap()
         let field = app.textViews.firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.tap()
         let length = (field.value as? String)?.count ?? 3
         field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: length) + "0")
-        button("Apply").tap()
+        button("Apply Thickness (mm)").tap()
         XCTAssertTrue(app.staticTexts["Invalid value or geometry conflict. Adjust the value and retry."].waitForExistence(timeout: 5))
         button("Cancel").tap()
-        button("Settings").tap()
+        openMoreItem("Settings")
         let gridLabel = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Grid spacing (mm)")).firstMatch
         XCTAssertTrue(gridLabel.waitForExistence(timeout: 5))
         button("Cancel").tap()
@@ -463,17 +471,13 @@ final class LaserSketchUITests: XCTestCase {
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.48)).tap()
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.48)).tap()
         button("Finish").tap()
-        button("Share").tap()
-        XCTAssertTrue(button("Export PNG image").waitForExistence(timeout: 5))
-        button("Export PNG image").tap()
+        openMoreItem("Export PNG image")
         XCTAssertTrue(app.cells["Copy"].waitForExistence(timeout: 15))
     }
 
     func testSketchDxfExportOpensShareSheet() throws {
         createSketch()
-        button("Share").tap()
-        XCTAssertTrue(button("Export DXF file").waitForExistence(timeout: 5))
-        button("Export DXF file").tap()
+        openMoreItem("Export DXF file")
         XCTAssertTrue(app.cells["Copy"].waitForExistence(timeout: 15))
     }
 

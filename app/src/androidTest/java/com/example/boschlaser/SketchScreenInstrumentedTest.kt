@@ -184,4 +184,73 @@ class SketchScreenInstrumentedTest {
         compose.waitForIdle()
         assertEquals(before, bounds("canvas"))
     }
+
+    @Test fun newChromeStacksCommandContextMainToolbarWithoutResizingCanvasOrAddingBlankRows() {
+        val showProperties = mutableStateOf(false)
+        val showContext = mutableStateOf(false)
+        var canvasClicks = 0
+        var contextClicks = 0
+        compose.setContent {
+            Box(Modifier.requiredSize(360.dp, 760.dp)) {
+                SketchScreen(showProperties.value, 0.dp, 0.dp, style,
+                    canvas = { Box(Modifier.fillMaxSize().testTag("canvas").clickable { canvasClicks++ }) },
+                    toolbar = {}, editToolbar = {}, actions = {}, selectionActions = {}, gridSnap = {},
+                    commandBar = { Box(Modifier.fillMaxWidth().height(48.dp).testTag("command-bar")) },
+                    contextRow = if (showContext.value && !showProperties.value) {
+                        { Box(Modifier.fillMaxWidth().height(48.dp).testTag("context-row")
+                            .clickable { contextClicks++ }) }
+                    } else null,
+                    mainToolbar = { Box(Modifier.fillMaxWidth().height(56.dp).testTag("main-toolbar")) },
+                    properties = { Box(Modifier.fillMaxWidth().height(120.dp).testTag("properties")) },
+                    dialogs = {})
+            }
+        }
+        val canvas = bounds("canvas")
+        val density = canvas.height / 760f
+        compose.onNodeWithTag("canvas").assertWidthIsEqualTo(360.dp).assertHeightIsEqualTo(760.dp)
+        val command = bounds("command-bar")
+        val main = bounds("main-toolbar")
+        assertEquals(canvas.left, command.left, 1f)
+        assertEquals(canvas.right, command.right, 1f)
+        assertEquals(48 * density, command.height, 1f)
+        assertEquals(56 * density, main.height, 1f)
+        assertEquals(canvas.bottom, main.bottom, 1f)
+        compose.onNodeWithTag("context-row").assertDoesNotExist()
+        // Empty context row is not built and leaves zero height; empty selection net height is 656 dp.
+        assertEquals(760 * density - command.height - main.height, main.top - command.bottom, 1f)
+        compose.onNodeWithTag("sketch-context-row").assertDoesNotExist()
+        // The stacked bottom bars cannot overlap the top command bar.
+        assertTrue(command.bottom <= main.top)
+        compose.onNodeWithTag("command-bar").performTouchInput { click() }
+        compose.onNodeWithTag("main-toolbar").performTouchInput { click() }
+        compose.runOnIdle { assertEquals(0, canvasClicks) }
+        compose.runOnIdle { showContext.value = true }
+        compose.waitForIdle()
+        val context = bounds("context-row")
+        val mainWithContext = bounds("main-toolbar")
+        assertEquals(48 * density, context.height, 1f)
+        assertEquals(canvas.bottom, mainWithContext.bottom, 1f)
+        assertEquals(context.bottom, mainWithContext.top, 1f)
+        assertEquals(760 * density - command.height - context.height - mainWithContext.height,
+            context.top - command.bottom, 1f)
+        assertTrue("Context row stays above main toolbar and below top bar", command.bottom <= context.top)
+        assertEquals(canvas, bounds("canvas"))
+        compose.onNodeWithTag("context-row").performTouchInput { click() }
+        compose.runOnIdle { assertEquals(1, contextClicks); assertEquals(0, canvasClicks) }
+        compose.runOnIdle { showProperties.value = true }
+        compose.waitForIdle()
+        compose.onNodeWithTag("context-row").assertDoesNotExist()
+        val property = bounds("properties")
+        val mainWithProperties = bounds("main-toolbar")
+        assertEquals(canvas.bottom, mainWithProperties.bottom, 1f)
+        assertTrue("Detailed panel replaces the quick row above the fixed toolbar", property.bottom <= mainWithProperties.top)
+        assertEquals(120 * density, property.height, 1f)
+        assertEquals(property.bottom, mainWithProperties.top - 12 * density, 1f)
+        assertFalse(property.toComposeRect().overlaps(mainWithProperties.toComposeRect()))
+        assertEquals(canvas, bounds("canvas"))
+        compose.runOnIdle { showProperties.value = false }
+        compose.waitForIdle()
+        assertEquals(context, bounds("context-row"))
+        assertEquals(canvas, bounds("canvas"))
+    }
 }

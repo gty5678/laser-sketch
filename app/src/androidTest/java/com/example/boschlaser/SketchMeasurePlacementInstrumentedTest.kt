@@ -42,7 +42,8 @@ class SketchMeasurePlacementInstrumentedTest {
                 scenario.onActivity { loaded = view(it).isEnabled && view(it).snapshotDocument() == initial }
                 loaded
             }
-            compose.onNodeWithContentDescription(context.getString(R.string.sketch_tool_measure)).performScrollTo().performClick()
+            compose.onNodeWithTag("sketch-mode-menu-button").performClick()
+            compose.onNodeWithContentDescription(context.getString(R.string.sketch_tool_measure)).performClick()
             scenario.onActivity { view(it).setGridSnapEnabled(false) }
             fun pick(expected: Vec2, id: String) {
                 var screen = expected
@@ -97,7 +98,8 @@ class SketchMeasurePlacementInstrumentedTest {
                 scenario.onActivity { loaded = view(it).isEnabled }
                 loaded
             }
-            compose.onNodeWithContentDescription(context.getString(R.string.sketch_tool_measure)).performScrollTo().performClick()
+            compose.onNodeWithTag("sketch-mode-menu-button").performClick()
+            compose.onNodeWithContentDescription(context.getString(R.string.sketch_tool_measure)).performClick()
             compose.onNodeWithText(context.getString(R.string.sketch_measure_hint)).assertIsDisplayed()
             scenario.onActivity { view(it).setGridSnapEnabled(false) }
             fun screen(point: Vec2): Offset {

@@ -9,6 +9,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -91,6 +92,21 @@ internal fun iosWallEditFailureKey(status: WallEditStatus, operation: WallEditOp
 @Composable
 internal fun IosSketch(project: Project, platform: IosPlatform, services: IosAppServices,
     save: (SketchDocument, Boolean) -> Unit) {
+    MaterialTheme(colorScheme = lightColorScheme(
+        primary = Color(0xFF007A5C), onPrimary = Color.White,
+        primaryContainer = Color(0xFFE1F3EC), onPrimaryContainer = Color(0xFF005A42),
+        error = Color(0xFFBE3737), onError = Color.White,
+        surface = Color.White, onSurface = Color(0xFF191919),
+        surfaceVariant = Color(0xFFF1F4F3), onSurfaceVariant = Color(0xFF191919),
+        outlineVariant = Color(0xFFD8E0DD),
+    )) {
+        IosSketchContent(project, platform, services, save)
+    }
+}
+
+@Composable
+private fun IosSketchContent(project: Project, platform: IosPlatform, services: IosAppServices,
+    save: (SketchDocument, Boolean) -> Unit) {
     val defaults = services.preferences
     var ceilingShadow by remember { mutableStateOf(defaults.objectForKey("showCeilingShadow") == null || defaults.boolForKey("showCeilingShadow")) }
     val editor = remember {
@@ -163,10 +179,9 @@ internal fun IosSketch(project: Project, platform: IosPlatform, services: IosApp
     revision
     editor.detachMultiWayEndpoints = !together
     val propertyIdentity = sketchPropertyIdentity(project.manifest.projectId, editor.state.selection, editor.state.selectedRoomId)
-    LaunchedEffect(propertyIdentity) {
+    LaunchedEffect(propertyIdentity, editor.state.tool, editor.state.boxSelection != null) {
         propertyResetKey++
-        properties = propertyIdentity != null && editor.state.tool == ToolType.SELECT &&
-            editor.state.selection !is Selection.Dimension
+        properties = false
     }
     fun delete() {
         notice = null
@@ -180,15 +195,224 @@ internal fun IosSketch(project: Project, platform: IosPlatform, services: IosApp
     val noteLabels = NotePropertyLabels(label("note_properties"), label("note_text"), label("apply"),
         label("note_invalid"), label("note_add_leader"), label("note_remove_leader"),
         label("note_height"), label("note_height_hint"), label("note_height_invalid"))
-    val selectedRoomForLayout = editor.state.selectedRoomId != null && editor.state.tool == ToolType.SELECT
-    val showEditToolbar = sketchEditToolbarVisible(editor.state.tool, selectedRoomForLayout, hasDimensionControls = false)
+    val contextModel = sketchContextRowModel(editor.state, editor.document, editor.placement.boardFloor)
+    val chromeLabels = iosChromeLabels()
+    val contextLabels = iosContextLabels(contextModel)
+    val contextState = iosContextState(editor, contextModel, project.manifest.projectId)
+    val dragging = editor.state.dragging
+    LaunchedEffect(dragging) {
+        if (dragging && (properties || propertyPresent)) {
+            properties = false
+            focus.clearFocus()
+        }
+    }
+    fun updatePlacement(transform: (PlacementSettings) -> PlacementSettings): Boolean {
+        editor.cancelPointer()
+        val updated = runCatching { transform(editor.placement) }.getOrNull() ?: return false
+        editor.placement = updated
+        notice = null
+        update()
+        return true
+    }
+    fun runCornerCommand(command: SketchUiCommand) {
+        notice = null
+        when (command) {
+            SketchUiCommand.MAIN_SELECT -> tool(ToolType.SELECT)
+            SketchUiCommand.MAIN_WALL -> tool(ToolType.WALL)
+            SketchUiCommand.MAIN_DOOR -> tool(ToolType.DOOR)
+            SketchUiCommand.MAIN_WINDOW -> tool(ToolType.WINDOW)
+            SketchUiCommand.MAIN_DIMENSION -> tool(ToolType.DIMENSION)
+            SketchUiCommand.TOOL_RECT_COLUMN -> tool(ToolType.RECT_COLUMN)
+            SketchUiCommand.TOOL_CIRCLE_COLUMN -> tool(ToolType.CIRCLE_COLUMN)
+            SketchUiCommand.TOOL_BOARD, SketchUiCommand.TOOL_FLOOR -> {
+                editor.cancelPointer()
+                editor.placement = editor.placement.copy(boardFloor = command == SketchUiCommand.TOOL_FLOOR)
+                tool(ToolType.BOARD)
+            }
+            SketchUiCommand.TOOL_STAIR -> tool(ToolType.STAIR)
+            SketchUiCommand.TOOL_ROOM -> tool(ToolType.ROOM)
+            SketchUiCommand.TOOL_CEILING -> tool(ToolType.LINE)
+            SketchUiCommand.TOOL_NOTE -> tool(ToolType.NOTE)
+            SketchUiCommand.TOOL_ANGLE -> {
+                focus.clearFocus()
+                editor.setAngularDimension(true)
+                editor.setTool(ToolType.DIMENSION)
+                notice = null
+                update()
+            }
+            else -> Unit
+        }
+    }
+    val contextCallbacks = SketchContextCallbacks(
+        onContinuousChange = { value -> editor.continuousWallDrawing = value; update() },
+        onWallThicknessChange = { value ->
+            val ok = if (contextModel.kind == SketchContextKind.QUICK_WALL) {
+                val wall = (editor.state.selection as? Selection.Wall)?.let { editor.document.walls[it.id] }
+                wall != null && accept(ChangeWallThicknessCommand(wall.id, value))
+            } else if (value.isFinite() && value in 50.0..1000.0) {
+                updatePlacement { it.copy(wallThickness = value) }
+            } else false
+            if (ok) notice = null
+            ok
+        },
+        onWallControlLineChange = { alignment ->
+            if (contextModel.kind == SketchContextKind.QUICK_WALL) {
+                val wall = (editor.state.selection as? Selection.Wall)?.let { editor.document.walls[it.id] }
+                if (wall != null) accept(ChangeWallAlignmentCommand(wall.id, alignment))
+            } else updatePlacement { it.copy(alignment = alignment) }
+        },
+        onWallFillChange = { fill ->
+            if (contextModel.kind == SketchContextKind.QUICK_WALL) {
+                val wall = (editor.state.selection as? Selection.Wall)?.let { editor.document.walls[it.id] }
+                if (wall != null) accept(ChangeWallFillCommand(wall.id, fill))
+            } else updatePlacement { it.copy(wallFill = fill) }
+        },
+        onStraighten = {
+            when (val selection = editor.state.selection) {
+                is Selection.Wall -> editor.document.walls[selection.id]?.let { wall ->
+                    accept(StraightenWallCommand(wall.id, editor.wallFreeEndpointIsStart(wall.id)))
+                }
+                is Selection.Stair -> accept(StraightenStairCommand(selection.id))
+                else -> Unit
+            }
+        },
+        onDelete = { delete() },
+        onDeleteVertex = {
+            notice = null
+            val selection = editor.state.selection
+            val changed = if (selection is Selection.Board) editor.deleteSelectedBoardVertex()
+                else if (selection is Selection.Line) editor.deleteSelectedLineVertex() else false
+            if (changed) update()
+        },
+        onProperties = { properties = true; update() },
+        onObjectMenuDelete = {
+            notice = null
+            if (editor.deleteSelection()) update()
+        },
+        onOpeningWidthChange = { value ->
+            val ok = when (contextModel.kind) {
+                SketchContextKind.QUICK_DOOR, SketchContextKind.QUICK_WINDOW -> {
+                    val opening = (editor.state.selection as? Selection.Opening)?.let { editor.document.openings[it.id] }
+                    opening != null && accept(ChangeOpeningPropertiesCommand(opening.id, value))
+                }
+                SketchContextKind.PARAM_DOOR -> if (value in 100.0..5000.0) updatePlacement { it.copy(doorWidth = value) } else false
+                SketchContextKind.PARAM_WINDOW -> if (value in 100.0..5000.0) updatePlacement { it.copy(windowWidth = value) } else false
+                else -> false
+            }
+            if (!ok && value !in 100.0..5000.0) notice = label("invalid_value")
+            ok
+        },
+        onDoorStyleChange = { style ->
+            if (contextModel.kind == SketchContextKind.QUICK_DOOR) {
+                val opening = (editor.state.selection as? Selection.Opening)?.let { editor.document.openings[it.id] }
+                if (opening != null) accept(ChangeDoorStyleCommand(opening.id, style))
+            } else updatePlacement { it.copy(doorStyle = style) }
+        },
+        onFlipHinge = {
+            val opening = (editor.state.selection as? Selection.Opening)?.let { editor.document.openings[it.id] }
+            if (opening != null) accept(ChangeOpeningPropertiesCommand(opening.id, opening.width, flipHinge = true))
+        },
+        onFlipSide = {
+            val opening = (editor.state.selection as? Selection.Opening)?.let { editor.document.openings[it.id] }
+            if (opening != null) accept(ChangeOpeningPropertiesCommand(opening.id, opening.width, flip = true))
+        },
+        onColumnShapeChange = { circular ->
+            tool(if (circular) ToolType.CIRCLE_COLUMN else ToolType.RECT_COLUMN)
+        },
+        onColumnSizeChange = { width, depth ->
+            val ok = if (contextModel.kind == SketchContextKind.QUICK_COLUMN) {
+                val column = (editor.state.selection as? Selection.Column)?.id
+                column != null && accept(ResizeColumnCommand(column, width, depth))
+            } else if (width >= 50.0 && depth >= 50.0) {
+                updatePlacement { it.copy(columnWidth = width, columnDepth = depth) }
+            } else false
+            if (!ok) notice = label("invalid_value")
+            ok
+        },
+        onColumnAngleChange = { degrees ->
+            val ok = if (contextModel.kind == SketchContextKind.QUICK_COLUMN) {
+                val column = (editor.state.selection as? Selection.Column)?.id
+                column != null && accept(RotateColumnCommand(column, degrees))
+            } else updatePlacement { it.copy(columnRotation = degrees) }
+            if (!ok) notice = label("invalid_value")
+            ok
+        },
+        onColumnFillChange = { fill ->
+            if (contextModel.kind == SketchContextKind.QUICK_COLUMN) {
+                val column = (editor.state.selection as? Selection.Column)?.id
+                if (column != null) accept(ChangeColumnFillCommand(column, fill))
+            } else updatePlacement { it.copy(columnFill = fill) }
+        },
+        onBoardShapeChange = { shape ->
+            if (contextModel.kind == SketchContextKind.QUICK_BOARD) {
+                val board = (editor.state.selection as? Selection.Board)?.let { editor.document.boards[it.id] }
+                if (board != null) accept(UpdateBoardCommand(board.withShape(shape)))
+            } else {
+                editor.cancelPointer()
+                editor.placement = editor.placement.copy(boardFloor = false, boardShape = shape)
+                update()
+            }
+        },
+        onBoardFillChange = { fill ->
+            if (contextModel.kind == SketchContextKind.QUICK_BOARD) {
+                val board = (editor.state.selection as? Selection.Board)?.let { editor.document.boards[it.id] }
+                if (board != null) accept(UpdateBoardCommand(board.copy(fill = fill)))
+            } else updatePlacement { it.copy(boardFill = fill) }
+        },
+        onFloorFillChange = { fill ->
+            if (contextModel.kind == SketchContextKind.QUICK_FLOOR) {
+                val floor = (editor.state.selection as? Selection.Floor)?.let { editor.document.floors[it.id] }
+                if (floor != null) accept(UpdateFloorCommand(floor.copy(fill = fill)))
+            } else updatePlacement { it.copy(boardFloor = true, floorFill = fill) }
+        },
+        onCeilingShapeChange = { shape ->
+            if (contextModel.kind == SketchContextKind.QUICK_LINE) {
+                val line = (editor.state.selection as? Selection.Line)?.let { editor.document.lines[it.id] }
+                if (line != null) accept(UpdateLineShapeCommand(line.id, shape))
+            } else {
+                editor.cancelPointer()
+                editor.placement = editor.placement.copy(ceilingShape = shape)
+                update()
+            }
+        },
+        onAngularDimensionChange = { angular ->
+            editor.setAngularDimension(angular)
+            notice = null
+            update()
+        },
+        onFinish = {
+            notice = null
+            when (contextModel.kind) {
+                SketchContextKind.PARAM_CEILING -> {
+                    val result = editor.finishLinePlacement()
+                    if (result.failure != null) apply(result) else tool(ToolType.SELECT)
+                }
+                SketchContextKind.PARAM_BOARD, SketchContextKind.PARAM_FLOOR -> {
+                    val result = editor.finishBoardPlacement()
+                    if (result.failure != null) apply(result) else tool(ToolType.SELECT)
+                }
+                else -> tool(ToolType.SELECT)
+            }
+        },
+        onExit = { tool(ToolType.SELECT) },
+    )
+    val showProperties = selectedRoom != null || ((properties || propertyPresent) && editor.state.tool == ToolType.SELECT &&
+        editor.state.selection != null && editor.state.selection !is Selection.Dimension)
+    val showContext = contextModel.visible && !showProperties
+    MaterialTheme(colorScheme = lightColorScheme(
+        primary = Color(0xFF007A5C), onPrimary = Color.White,
+        primaryContainer = Color(0xFFE1F3EC), onPrimaryContainer = Color(0xFF005A42),
+        error = Color(0xFFBE3737), onError = Color.White,
+        surface = Color.White, onSurface = Color(0xFF191919),
+        surfaceVariant = Color(0xFFF1F4F3), onSurfaceVariant = Color(0xFF191919),
+        outlineVariant = Color(0xFFD8E0DD),
+    )) {
     Box(Modifier.fillMaxSize().safeDrawingPadding()) {
-        SketchScreen(showProperties = selectedRoom != null || ((properties || propertyPresent) && editor.state.tool == ToolType.SELECT &&
-                editor.state.selection != null && editor.state.selection !is Selection.Dimension),
+        SketchScreen(showProperties = showProperties,
             topInset = 0.dp, bottomInset = 0.dp,
             style = SketchScreenStyle(colors.surface, 2.dp, 48.dp,
                 12.dp, 12.dp, 6.dp, 12.dp, 6.dp),
-            showEditToolbar = showEditToolbar,
+            showEditToolbar = false,
             canvas = { bounds ->
                 SketchCanvas(snapshot = {
                     revision // Observe editor invalidation in the draw phase, including strongly skipped compositions.
@@ -271,215 +495,83 @@ internal fun IosSketch(project: Project, platform: IosPlatform, services: IosApp
                         }
                     }
                 })
-            }, toolbar = {
-                SketchToolbar(editor.state.tool, listOf(ToolType.SELECT, ToolType.PAN, ToolType.WALL,
-                    ToolType.RECT_COLUMN, ToolType.CIRCLE_COLUMN, ToolType.DOOR, ToolType.WINDOW,
-                    ToolType.BOARD, ToolType.STAIR, ToolType.DIMENSION, ToolType.NOTE, ToolType.LINE, ToolType.ROOM)
-                    .map { SketchToolItem(it, label(it.name.lowercase())) }, label("save_back"), label("settings"),
-                    onBack = { editor.cancelPointer(); save(editor.document, true) }, onSettings = { settings = true }, onTool = ::tool,
-                    backIcon = { DrawingIcon("back") }, settingsIcon = { DrawingIcon("settings") },
-                    shareLabel = label("share"), pngLabel = label("export_png"), cadLabel = label("export_dxf"),
-                    onSharePng = { services.run { platform.share(sketchPng(editor.document, style, measurer, lighting, ceilingShadow), "png") } },
-                    onShareCad = { services.run { platform.share(com.example.boschlaser.shared.export.sketchDxf(editor.document, lighting.cutHeight).encodeToByteArray(), "dxf") } },
-                    shareIcon = { DrawingIcon("share") },
-                    toolIcon = { DrawingIcon(if (it == ToolType.RECT_COLUMN || it == ToolType.CIRCLE_COLUMN) "column" else if (it == ToolType.LINE) "ceiling" else it.name.lowercase()) })
-            }, editToolbar = {
-                if (editor.state.selectedRoomId != null && editor.state.tool == ToolType.SELECT) {
-                    Unit
-                } else when (editor.state.tool) {
-                    ToolType.STAIR -> StairTools(editor.placement.stair, ::label) {
-                        editor.placement = editor.placement.copy(stair = it); update()
-                    }
-                    ToolType.BOARD -> BoardTools(
-                        if (editor.placement.boardFloor) BoardToolType.FLOOR else editor.placement.boardShape.toBoardToolType(),
-                        if (editor.placement.boardFloor) editor.placement.floorFill else editor.placement.boardFill,
-                        listOf(label("board_rectangle"), label("board_polygon"), label("board_circle"), label("floor")),
-                        listOf(label("board_white"), label("board_grid"), label("board_wood")),
-                        { type ->
+            }, toolbar = {}, editToolbar = {}, actions = {}, selectionActions = {}, gridSnap = {},
+            commandBar = {
+                SketchTopCommandBar(
+                    mode = sketchTopModeModel(editor.state, editor.placement.boardFloor),
+                    labels = chromeLabels,
+                    canUndo = sketchCanUndo(editor.state, editor.canUndo),
+                    canRedo = sketchCanRedo(editor.state, editor.canRedo),
+                    snap = sketchSnapModel(snap, editor.detachMultiWayEndpoints),
+                    onBack = {
+                        if (properties || propertyPresent) {
+                            properties = false
+                            focus.clearFocus()
+                            update()
+                        } else {
                             editor.cancelPointer()
-                            editor.placement = if (type == BoardToolType.FLOOR) editor.placement.copy(boardFloor = true)
-                            else editor.placement.copy(boardFloor = false, boardShape = type.toBoardShape() ?: BoardShape.RECTANGLE)
-                            update()
-                        },
-                        { fill ->
-                            editor.placement = if (editor.placement.boardFloor) editor.placement.copy(floorFill = fill)
-                            else editor.placement.copy(boardFill = fill)
-                            update()
-                        })
-                    ToolType.WALL -> DrawingWallTools(editor.placement.alignment, label("control_line"), lineLabels, label("wall_thickness"),
-                        { editor.placement = editor.placement.copy(alignment = it); update() }, { creation = "wall" }, editor.placement.wallFill,
-                        listOf(label("wall_fill_blank"), label("wall_fill_hatch"), label("wall_fill_black")),
-                        { editor.placement = editor.placement.copy(wallFill = it); update() },
-                        editor.continuousWallDrawing, label("wall_drawing_single"), label("wall_drawing_continuous"),
-                        { editor.continuousWallDrawing = it; update() })
-                    ToolType.RECT_COLUMN, ToolType.CIRCLE_COLUMN -> ColumnPropertyTools(editor.placement.columnFill,
-                        listOf(label("column_fill_white"), label("column_fill_black")),
-                        listOfNotNull("${label("column_size")} ${decimal(editor.placement.columnWidth)} × ${decimal(editor.placement.columnDepth)}",
-                            if (editor.state.tool == ToolType.RECT_COLUMN) "${label("rotation")} ${decimal(editor.placement.columnRotation)}°" else null),
-                        { editor.placement = editor.placement.copy(columnFill = it); update() },
-                        { creation = if (it == 0) "column_size" else "column_angle" })
-                    ToolType.DOOR -> Row {
-                        TextButton(onClick = { creation = "door" }) { Text(label("width")) }
-                        ScrollableTools(Modifier) { doorLabels.forEach { (value, text) -> FilterChip(editor.placement.doorStyle == value,
-                            { editor.placement = editor.placement.copy(doorStyle = value); update() }, label = { Text(text) }) } }
-                    }
-                    ToolType.WINDOW -> CreationPropertyTools(listOf(label("width"))) { creation = "window" }
-                    ToolType.DIMENSION, ToolType.PAN, ToolType.ROOM, ToolType.NOTE -> Unit
-                    ToolType.LINE -> CeilingShapeTools(editor.placement.ceilingShape,
-                        listOf(label("board_rectangle"), label("board_polygon"), label("board_circle"))) { shape ->
-                        editor.cancelPointer()
-                        editor.placement = editor.placement.copy(ceilingShape = shape)
-                        update()
-                    }
-                    else -> {
-                        val wallEdit = editor.state.wallEditSession
-                        val perpendicularActive = wallEdit?.operation == WallEditOperation.PERPENDICULAR
-                        SketchEditTools(wallEdit?.operation == WallEditOperation.TRIM,
-                            wallEdit?.operation == WallEditOperation.EXTEND, label("trim"), label("extend"),
-                            { editor.startWallEdit(WallEditOperation.TRIM); update() },
-                            { editor.startWallEdit(WallEditOperation.EXTEND); update() },
-                            { DrawingIcon("join_walls") }, { DrawingIcon("extend_wall") },
-                            perpendicularActive = perpendicularActive,
-                            perpendicularLabel = label(if (perpendicularActive) "perpendicular_cancel" else "perpendicular"),
-                            onPerpendicular = {
-                                if (perpendicularActive) editor.stopWallEdit()
-                                else editor.startWallEdit(WallEditOperation.PERPENDICULAR)
-                                notice = null
-                                update()
-                            },
-                            perpendicularIcon = { DrawingIcon("perpendicular_wall") },
-                            leadingTools = {
-                                if (editor.state.tool == ToolType.SELECT) {
-                                    BoxSelectionButton(box != null, label("box_select")) {
-                                        editor.setBoxSelectionEnabled(it); notice = null; update()
-                                    }
-                                }
-                            }, additionalTools = {
-                                TextButton(onClick = { tool(ToolType.SPLIT) }) { Text(label("split")) }
-                                TextButton(onClick = { tool(ToolType.MEASURE) }) { Text(label("measure")) }
-                            })
-                    }
-                }
-            }, actions = {
-                val deleteControls = sketchDeleteControls(editor.document, editor.state.selection,
-                    editor.state.selectedBoardVertex, editor.state.selectedLineVertex,
-                    editor.state.boxSelection != null, editor.state.boxSelection?.selected?.size ?: 0,
-                    editor.state.selectedRoomId, editor.state.tool, allowWholeDeleteWhilePlacing = true)
-                val menuIdentity = sketchActionMenuIdentity(project.manifest.projectId, editor.state)
-                var objectMenuOpen by remember { mutableStateOf(false) }
-                var objectMenuTarget by remember { mutableStateOf<String?>(null) }
-                LaunchedEffect(menuIdentity) {
-                    objectMenuOpen = false
-                    objectMenuTarget = null
-                }
-                val wholeDeleteLabel = label(when (deleteControls.wholeDeleteKind) {
-                    WholeDeleteKind.BOARD -> "delete_whole_board"
-                    WholeDeleteKind.CEILING -> "delete_whole_ceiling"
-                    else -> "delete"
-                })
-                Surface(shape = MaterialTheme.shapes.large, tonalElevation = 2.dp) {
-                    Row {
-                        IconButton(enabled = editor.canUndo || editor.state.wallAnchor != null || editor.state.preview != null || editor.state.dimensionFirst != null,
-                            onClick = { notice = null; editor.undoPlacement(); update() }, modifier = Modifier.semantics { contentDescription = label("undo") }) { DrawingIcon("undo") }
-                        IconButton(enabled = editor.canRedo, onClick = { notice = null; editor.redo(); update() },
-                            modifier = Modifier.semantics { contentDescription = label("redo") }) { DrawingIcon("undo", Modifier.graphicsLayer { scaleX = -1f }) }
-                        if (deleteControls.showWholeDelete) {
-                            if (deleteControls.wholeInObjectMenu) {
-                                Box {
-                                    IconButton(onClick = {
-                                        objectMenuTarget = menuIdentity
-                                        objectMenuOpen = true
-                                    }, modifier = Modifier.semantics { contentDescription = label("object_menu") }) { DrawingIcon("more_vert") }
-                                    DropdownMenu(expanded = objectMenuOpen, onDismissRequest = {
-                                        objectMenuOpen = false
-                                        objectMenuTarget = null
-                                    }) {
-                                        DropdownMenuItem(text = { Text(wholeDeleteLabel) }, onClick = {
-                                            val opened = objectMenuTarget
-                                            objectMenuOpen = false
-                                            objectMenuTarget = null
-                                            if (opened != null) {
-                                                val live = editor.state
-                                                val liveIdentity = sketchActionMenuIdentity(project.manifest.projectId, live)
-                                                val liveControls = sketchDeleteControls(editor.document, live.selection,
-                                                    live.selectedBoardVertex, live.selectedLineVertex, live.boxSelection != null,
-                                                    live.boxSelection?.selected?.size ?: 0, live.selectedRoomId, live.tool,
-                                                    allowWholeDeleteWhilePlacing = true)
-                                                if (sketchMenuWholeDeleteAllowed(opened, liveIdentity, liveControls)) delete()
-                                            }
-                                        })
-                                    }
-                                }
-                            } else IconButton(onClick = ::delete,
-                                modifier = Modifier.semantics { contentDescription = label("delete") }) { DrawingIcon("delete") }
+                            save(editor.document, true)
                         }
-                        if (editor.state.tool != ToolType.SELECT || editor.state.wallEditSession != null) IconButton(onClick = {
-                            val result = if (editor.state.tool == ToolType.LINE) editor.finishLinePlacement() else editor.finishBoardPlacement()
-                            if (result.failure != null) apply(result) else tool(ToolType.SELECT)
-                        },
-                            modifier = Modifier.semantics { contentDescription = label("finish") }) { DrawingIcon("confirm") }
-                        IconButton(onClick = { services.run { platform.savePhoto(sketchPng(editor.document, style, measurer, lighting, ceilingShadow)) { notice = label(if (it) "photo_saved" else "photo_error") } } },
-                            modifier = Modifier.semantics { contentDescription = label("save_album") }) { DrawingIcon("save") }
-                        IconButton(onClick = { helpVisible = true },
-                            modifier = Modifier.semantics { contentDescription = label("help") }) { DrawingIcon("info") }
-                    }
-                }
-            }, selectionActions = {
-                val selected = editor.state.selection
-                val wall = (selected as? Selection.Wall)?.let { editor.document.walls[it.id] }
-                val stair = (selected as? Selection.Stair)?.let { editor.document.stairs[it.id] }
-                val opening = (selected as? Selection.Opening)?.let { editor.document.openings[it.id] }
-                val deleteControls = sketchDeleteControls(editor.document, selected,
-                    editor.state.selectedBoardVertex, editor.state.selectedLineVertex,
-                    editor.state.boxSelection != null, editor.state.boxSelection?.selected?.size ?: 0,
-                    editor.state.selectedRoomId, editor.state.tool, allowWholeDeleteWhilePlacing = true)
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp),
-                    horizontalAlignment = androidx.compose.ui.Alignment.End) {
-                BoardVertexAction(deleteControls.showVertexDelete, deleteControls.vertexDeleteEnabled,
-                    label("board_delete_vertex"), {
-                        val changed = if (selected is Selection.Board) editor.deleteSelectedBoardVertex()
-                        else if (selected is Selection.Line) editor.deleteSelectedLineVertex() else false
-                        if (changed) update()
-                    }, { DrawingIcon("delete_point") }, disabledReason = when (deleteControls.vertexDeleteBlock) {
-                        VertexDeleteBlock.MINIMUM_VERTICES -> label("board_delete_vertex_minimum")
-                        VertexDeleteBlock.INVALID_OUTLINE -> label("board_delete_vertex_invalid")
-                        else -> ""
-                    })
-                val actionTarget = when {
-                    wall != null -> SelectionActionTarget.WALL
-                    stair != null -> SelectionActionTarget.STAIR
-                    opening?.type == OpeningType.DOOR -> SelectionActionTarget.DOOR
-                    else -> SelectionActionTarget.NONE
-                }
-                SelectionActions(actionTarget,
-                    label(if (actionTarget == SelectionActionTarget.STAIR) "straighten_stair" else "straighten"),
-                    label("flip_hinge"), label("flip_side"),
-                    { if (wall != null) accept(StraightenWallCommand(wall.id, editor.wallFreeEndpointIsStart(wall.id)))
-                        else stair?.let { accept(StraightenStairCommand(it.id)) } },
-                    { opening?.let { accept(ChangeOpeningPropertiesCommand(it.id, it.width, flipHinge = true)) } },
-                    { opening?.let { accept(ChangeOpeningPropertiesCommand(it.id, it.width, flip = true)) } },
-                    { DrawingIcon("straighten") }, { DrawingIcon("flip_vertical") }, { DrawingIcon("flip_horizontal") },
-                    showProperties = propertyIdentity != null && editor.state.tool == ToolType.SELECT &&
-                        editor.state.selection !is Selection.Dimension && editor.state.selectedRoomId == null &&
-                        !properties && !propertyPresent,
-                    propertiesLabel = label("properties"),
-                    onShowProperties = { properties = true },
-                    propertiesIcon = { DrawingIcon("settings") })
-                }
-            }, gridSnap = {
-                SketchBottomControls(snap, label("grid_snap"), together, label("move_together"),
-                    { snap = it; defaults.setBool(it, "gridSnap") }, { together = it; defaults.setBool(it, "moveTogether"); update() })
-            }, properties = {
+                    },
+                    onUndo = { notice = null; editor.undoPlacement(); update() },
+                    onRedo = { notice = null; editor.redo(); update() },
+                    onModeCommand = { command ->
+                        notice = null
+                        when (command) {
+                            SketchUiCommand.MODE_SELECT -> tool(ToolType.SELECT)
+                            SketchUiCommand.MODE_PAN -> tool(ToolType.PAN)
+                            SketchUiCommand.MODE_BOX_SELECT -> {
+                                editor.setTool(ToolType.SELECT)
+                                editor.setBoxSelectionEnabled(true)
+                                update()
+                            }
+                            SketchUiCommand.MODE_TRIM -> { editor.startWallEdit(WallEditOperation.TRIM); update() }
+                            SketchUiCommand.MODE_EXTEND -> { editor.startWallEdit(WallEditOperation.EXTEND); update() }
+                            SketchUiCommand.MODE_PERPENDICULAR -> { editor.startWallEdit(WallEditOperation.PERPENDICULAR); update() }
+                            SketchUiCommand.MODE_SPLIT -> tool(ToolType.SPLIT)
+                            SketchUiCommand.MODE_MEASURE -> tool(ToolType.MEASURE)
+                            else -> Unit
+                        }
+                    },
+                    onGridSnapChange = { snap = it; defaults.setBool(it, "gridSnap") },
+                    onMoveTogetherChange = { together = it; defaults.setBool(it, "moveTogether"); update() },
+                    onSettings = { settings = true },
+                    onSharePng = { services.run { platform.share(sketchPng(editor.document, style, measurer, lighting, ceilingShadow), "png") } },
+                    onExportDxf = { services.run { platform.share(com.example.boschlaser.shared.export.sketchDxf(editor.document, lighting.cutHeight).encodeToByteArray(), "dxf") } },
+                    onHelp = { helpVisible = true },
+                    onSaveAlbum = { services.run { platform.savePhoto(sketchPng(editor.document, style, measurer, lighting, ceilingShadow)) { notice = label(if (it) "photo_saved" else "photo_error") } } },
+                )
+            },
+            contextRow = if (showContext) { {
+                SketchContextControls(
+                    state = contextState,
+                    labels = contextLabels,
+                    callbacks = contextCallbacks,
+                    extraParameterContent = if (contextModel.kind == SketchContextKind.PARAM_STAIR) {
+                        { StairTools(editor.placement.stair, ::label) { editor.placement = editor.placement.copy(stair = it); update() } }
+                    } else null,
+                )
+            } } else null,
+            mainToolbar = {
+                SketchMainToolbar(
+                    model = sketchMainToolbarModel(editor.state, editor.placement.boardFloor),
+                    labels = chromeLabels,
+                    tools = sketchToolsMenuModel(editor.state, editor.placement.boardFloor),
+                    onCommand = ::runCornerCommand,
+                )
+            },
+            properties = {
                 if (selectedRoom != null) {
                     RoomPropertiesPanel(selectedRoom, roomLabels,
-                        { name, unit -> editor.saveRoom(selectedRoom, name, unit).also { if (it) update() } })
+                        { name, unit -> editor.saveRoom(selectedRoom, name, unit).also { if (it) update() } },
+                        onDelete = { selectedRoom.label?.let { l -> if (editor.deleteRoom(l.id)) update() } })
                 } else SketchPropertySheet(properties, propertyResetKey, true, when (editor.state.selection) {
                         is Selection.Wall -> label("wall_properties")
                         is Selection.Line -> label("line_properties")
                         else -> label("properties")
                     },
                     SketchPropertySheetStyle(colors.surface, colors.onSurface, 16.sp, 12.dp, 12.dp, 12.dp, 8.dp, 56.dp),
-                    LocalViewConfiguration.current.touchSlop, { properties = false; focus.clearFocus() }, { propertyPresent = it },
+                    LocalViewConfiguration.current.touchSlop, { properties = false; focus.clearFocus(); update() }, { propertyPresent = it },
                     headerAccessory = {
                         (editor.state.selection as? Selection.Wall)?.let { editor.document.walls[it.id] }?.let { wall ->
                             WallControlLinePicker(wall.alignment, label("control_line"), lineLabels, showLabel = false) {
@@ -577,5 +669,6 @@ internal fun IosSketch(project: Project, platform: IosPlatform, services: IosApp
                         } ?: false }, { dimension = null })
                 }
             })
+    }
     }
 }

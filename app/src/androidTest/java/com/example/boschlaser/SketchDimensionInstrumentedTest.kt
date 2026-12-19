@@ -73,9 +73,9 @@ class SketchDimensionInstrumentedTest {
                 scenario.onActivity { screen = view(it).worldToScreen(point) }
                 compose.onNodeWithTag("sketch-canvas").performTouchInput { click(Offset(screen.x.toFloat(), screen.y.toFloat())) }
             }
-            compose.onNodeWithContentDescription(context.getString(R.string.sketch_tool_dimension)).performScrollTo().performClick()
+            compose.onNodeWithContentDescription(context.getString(R.string.sketch_tool_dimension)).performClick()
             compose.onNodeWithText(context.getString(R.string.sketch_dimension_hint)).assertIsDisplayed()
-            compose.onNodeWithContentDescription(context.getString(R.string.sketch_angle_properties)).performClick()
+            compose.onNodeWithContentDescription(context.getString(R.string.sketch_tool_angle)).performClick()
             compose.onNodeWithText(context.getString(R.string.sketch_angle_creation_hint)).assertIsDisplayed()
             tap(Vec2(1000.0, -1000.0))
             compose.onNodeWithText(context.getString(R.string.sketch_angle_pick_second)).assertIsDisplayed()
@@ -120,7 +120,7 @@ class SketchDimensionInstrumentedTest {
                 val position = screen(point)
                 compose.onNodeWithTag("sketch-canvas").performTouchInput { click(position) }
             }
-            compose.onNodeWithContentDescription(context.getString(R.string.sketch_tool_dimension)).performScrollTo().performClick()
+            compose.onNodeWithContentDescription(context.getString(R.string.sketch_tool_dimension)).performClick()
             tap(Vec2(-1900.0, 800.0))
             tap(Vec2(1900.0, 800.0))
             var preview: com.example.boschlaser.shared.editor.SketchPreview.Dimension? = null
@@ -220,7 +220,7 @@ class SketchDimensionInstrumentedTest {
                     assertEquals(initial, canvas.snapshotDocument())
                 }
             }
-            compose.onNodeWithContentDescription(context.getString(R.string.sketch_tool_dimension)).performScrollTo().performClick()
+            compose.onNodeWithContentDescription(context.getString(R.string.sketch_tool_dimension)).performClick()
             pan()
             tap(Vec2(-1900.0, 800.0))
             scenario.onActivity { assertEquals(WallFaceReference("left", WallFaceSide.RIGHT), view(it).editorState().dimensionFirst) }
@@ -276,7 +276,7 @@ class SketchDimensionInstrumentedTest {
                     else pinch(start0 = wide0, end0 = narrow0, start1 = wide1, end1 = narrow1)
                 }
             }
-            compose.onNodeWithContentDescription(context.getString(R.string.sketch_tool_dimension)).performScrollTo().performClick()
+            compose.onNodeWithContentDescription(context.getString(R.string.sketch_tool_dimension)).performClick()
             tap(Vec2(-1900.0, 800.0))
             val before = scale()
             pinch(true)
@@ -366,7 +366,7 @@ class SketchDimensionInstrumentedTest {
                 }
                 compose.onNodeWithTag("sketch-canvas").performTouchInput { up() }
             }
-            compose.onNodeWithContentDescription(context.getString(R.string.sketch_tool_dimension)).performScrollTo().performClick()
+            compose.onNodeWithContentDescription(context.getString(R.string.sketch_tool_dimension)).performClick()
             capture(Vec2(-1850.0, 2340.0), Vec2(-1900.0, 2300.0))
             capture(Vec2(1850.0, 2340.0), Vec2(1900.0, 2300.0))
             tap(Vec2(0.0, -700.0))
@@ -485,7 +485,7 @@ class SketchDimensionInstrumentedTest {
                 scenario.onActivity { screen = view(it).worldToScreen(point) }
                 compose.onNodeWithTag("sketch-canvas").performTouchInput { click(Offset(screen.x.toFloat(), screen.y.toFloat())) }
             }
-            compose.onNodeWithContentDescription(context.getString(R.string.sketch_tool_dimension)).performScrollTo().performClick()
+            compose.onNodeWithContentDescription(context.getString(R.string.sketch_tool_dimension)).performClick()
             tap(first)
             tap(second)
             scenario.onActivity { assertTrue("Two reference picks must create a preview: ${view(it).editorState()}",
@@ -541,7 +541,7 @@ class SketchDimensionInstrumentedTest {
                 scenario.onActivity { loaded = view(it).isEnabled && view(it).snapshotDocument() == initial }
                 loaded
             }
-            compose.onNodeWithContentDescription(context.getString(R.string.sketch_tool_dimension)).performScrollTo().performClick()
+            compose.onNodeWithContentDescription(context.getString(R.string.sketch_tool_dimension)).performClick()
             fun tap(point: Vec2) {
                 var screen = point
                 scenario.onActivity { screen = view(it).worldToScreen(point) }
@@ -552,8 +552,8 @@ class SketchDimensionInstrumentedTest {
             tap(Vec2(1900.0, 800.0))
             scenario.onActivity { assertTrue(view(it).snapshotDocument().dimensions.isEmpty()) }
             tap(Vec2(0.0, 600.0))
-            compose.onNodeWithContentDescription(context.getString(R.string.sketch_tool_select)).assertIsOn()
-            compose.onNodeWithContentDescription(context.getString(R.string.sketch_tool_dimension)).assertIsOff()
+            compose.onNodeWithContentDescription(context.getString(R.string.sketch_tool_select)).assertIsSelected()
+            compose.onNodeWithContentDescription(context.getString(R.string.sketch_tool_dimension)).assertIsNotSelected()
             compose.onNodeWithContentDescription(context.getString(R.string.sketch_action_delete)).assertIsDisplayed()
             compose.onNodeWithTag("sketch-property-sheet").assertDoesNotExist()
             tap(Vec2(0.0, 600.0))
@@ -643,6 +643,7 @@ class SketchDimensionInstrumentedTest {
             }
             awaitLoaded()
             scenario.onActivity { assertTrue(view(it).showAutomaticDimensions()) }
+            compose.onNodeWithContentDescription(context.getString(R.string.sketch_more_actions)).performClick()
             compose.onNodeWithContentDescription(context.getString(R.string.sketch_settings)).performClick()
             compose.onNodeWithText(context.getString(R.string.sketch_settings_automatic_dimensions))
                 .assertIsOn().performClick().assertIsOff()

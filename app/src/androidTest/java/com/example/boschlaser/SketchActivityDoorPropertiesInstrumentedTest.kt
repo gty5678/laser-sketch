@@ -9,6 +9,7 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.Rule
@@ -17,17 +18,18 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.graphics.toPixelMap
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class SketchActivityDoorPropertiesInstrumentedTest {
     @get:Rule val compose = createEmptyComposeRule()
+
     @Test
-    fun doorFlipActionsAreVerticalCircularButtonsOnTheCanvasRightSide() {
+    fun doorFlipActionsLiveInTheQuickRowAreIndependentAndUndoRestoresHostWidthAndStyle() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
         val wallId = "wall"
@@ -49,64 +51,106 @@ class SketchActivityDoorPropertiesInstrumentedTest {
                 if (!loaded) SystemClock.sleep(20)
             }
             assertTrue("Project must finish asynchronous loading", loaded)
+            lateinit var original: com.example.boschlaser.shared.model.Opening
             scenario.onActivity { activity ->
                 val sketchView = SketchActivity::class.java.getDeclaredField("sketchView").apply {
                     isAccessible = true
                 }.get(activity) as SketchView
                 sketchView.selectEntity(Selection.Opening(doorId))
+                original = sketchView.renderDocument().openings.getValue(doorId)
             }
             instrumentation.waitForIdleSync()
             compose.onNodeWithContentDescription(context.getString(R.string.sketch_tool_select)).assertExists()
             compose.onNodeWithContentDescription("保存草稿").assertDoesNotExist()
-            compose.onAllNodes((hasContentDescription(context.getString(R.string.door_flip_left_right)) or
-                hasContentDescription(context.getString(R.string.door_flip_up_down))) and
+            compose.onNodeWithTag("sketch-property-sheet").assertDoesNotExist()
+            compose.onNodeWithTag("sketch-context-row").assertExists()
+            compose.onAllNodes(hasContentDescription(context.getString(R.string.door_flip_left_right)) and
                 hasAnyAncestor(hasTestTag("sketch-property-sheet"))).assertCountEquals(0)
-            val leftRight = compose.onNodeWithContentDescription(context.getString(R.string.door_flip_left_right))
-            val upDown = compose.onNodeWithContentDescription(context.getString(R.string.door_flip_up_down))
-            val leftRightBounds = leftRight.fetchSemanticsNode().boundsInWindow
-            val upDownBounds = upDown.fetchSemanticsNode().boundsInWindow
-            assertTrue(leftRightBounds.left > context.resources.displayMetrics.widthPixels / 2)
-            assertEquals(leftRightBounds.left, upDownBounds.left, 1f)
-            assertTrue(leftRightBounds.bottom < upDownBounds.top)
-            for (node in listOf(leftRight, upDown)) {
-                val bounds = node.fetchSemanticsNode().boundsInRoot
-                val size = 56f * context.resources.displayMetrics.density
-                assertEquals(size, bounds.width, 1f)
-                assertEquals(size, bounds.height, 1f)
-                // The top midpoint is filled; a point outside the circular outline is not.
-                val image = node.captureToImage()
-                val pixels = image.toPixelMap()
-                val filled = pixels[image.width / 2, image.height / 10]
-                val outside = pixels[1, image.height / 4]
-                assertEquals(122f / 255f, filled.green, .08f)
-                assertEquals(92f / 255f, filled.blue, .08f)
-                assertTrue(kotlin.math.abs(outside.red - filled.red) + kotlin.math.abs(outside.green - filled.green) +
-                    kotlin.math.abs(outside.blue - filled.blue) > .15f)
+
+            val hingeLabel = context.getString(R.string.door_flip_left_right)
+            val sideLabel = context.getString(R.string.door_flip_up_down)
+            fun clickQuickAction(label: String) {
+                if (compose.onAllNodesWithContentDescription(label).fetchSemanticsNodes().isEmpty()) {
+                    compose.onNodeWithContentDescription(context.getString(R.string.sketch_context_more)).performClick()
+                }
+                compose.onNodeWithContentDescription(label).performClick()
             }
-            leftRight.performClick()
-            upDown.performClick()
+            clickQuickAction(hingeLabel)
             scenario.onActivity { activity ->
                 val opening = (SketchActivity::class.java.getDeclaredField("sketchView").apply {
                     isAccessible = true
                 }.get(activity) as SketchView).selectedOpening()
                 assertTrue(opening?.hingeFlipped == true)
-                assertTrue(opening?.flipped == true)
+                assertTrue(opening?.flipped == false)
+                assertEquals(original.hostWallId, opening?.wallId)
+                assertEquals(original.width.toDouble(), opening!!.width.toDouble(), 1.0)
+                assertEquals(original.doorStyle, opening.doorStyle)
             }
+            clickQuickAction(sideLabel)
+            scenario.onActivity { activity ->
+                val view = SketchActivity::class.java.getDeclaredField("sketchView").apply {
+                    isAccessible = true
+                }.get(activity) as SketchView
+                val opening = view.selectedOpening()
+                assertTrue(opening?.hingeFlipped == true)
+                assertTrue(opening?.flipped == true)
+                val core = view.renderDocument().openings.getValue(doorId)
+                assertEquals(original.hostWallId, core.hostWallId)
+                assertEquals(original.width, core.width, 0.0)
+                assertEquals(original.offset, core.offset, 0.0)
+                assertEquals(original.doorStyle, core.doorStyle)
+            }
+            // Both flips are independent history entries and undo restores the original semantics.
+            compose.onNodeWithContentDescription(context.getString(R.string.sketch_action_undo)).performClick()
+            scenario.onActivity { activity ->
+                val view = SketchActivity::class.java.getDeclaredField("sketchView").apply { isAccessible = true }.get(activity) as SketchView
+                assertEquals(original, view.renderDocument().openings.getValue(doorId))
+            }
+            compose.onNodeWithContentDescription(context.getString(R.string.sketch_action_undo)).performClick()
+            scenario.onActivity { activity ->
+                val view = SketchActivity::class.java.getDeclaredField("sketchView").apply { isAccessible = true }.get(activity) as SketchView
+                assertEquals(original, view.renderDocument().openings.getValue(doorId))
+                assertFalse(original.hingeFlipped)
+                assertFalse(original.flipped)
+            }
+            // Redo restores both flips without creating a second history stack.
+            compose.onNodeWithContentDescription(context.getString(R.string.sketch_action_redo)).performClick()
+            compose.onNodeWithContentDescription(context.getString(R.string.sketch_action_redo)).performClick()
+            scenario.onActivity { activity ->
+                val view = SketchActivity::class.java.getDeclaredField("sketchView").apply { isAccessible = true }.get(activity) as SketchView
+                val restored = view.snapshotDocument().openings.getValue(doorId)
+                assertTrue(restored.hingeFlipped && restored.flipped)
+                assertEquals(original.hostWallId, restored.hostWallId)
+                assertEquals(original.width, restored.width, 0.0)
+                assertEquals(original.doorStyle, restored.doorStyle)
+            }
+            // Opening detailed properties replaces the quick row and never stacks a second flip form.
+            compose.onNodeWithContentDescription(context.getString(R.string.sketch_properties_action)).let { properties ->
+                if (compose.onAllNodesWithContentDescription(context.getString(R.string.sketch_properties_action))
+                        .fetchSemanticsNodes().isEmpty()) {
+                    compose.onNodeWithContentDescription(context.getString(R.string.sketch_context_more)).performClick()
+                }
+                properties.performClick()
+            }
+            compose.onNodeWithTag("sketch-property-sheet").assertExists()
+            compose.onAllNodes(hasContentDescription(hingeLabel) and hasAnyAncestor(hasTestTag("sketch-context-row"))).assertCountEquals(0)
+
             compose.onNodeWithContentDescription(context.getString(R.string.sketch_tool_wall)).performClick()
-            leftRight.assertDoesNotExist()
-            upDown.assertDoesNotExist()
             runBlocking {
                 val services = ProjectServices.get(context)
                 services.flush().await()
                 val savedOpening = services.loadSketch("sketch-$projectId").await()?.sketch?.openings?.values?.single()
                 assertTrue(savedOpening?.hingeFlipped == true)
                 assertTrue(savedOpening?.flipped == true)
+                assertEquals(original.hostWallId, savedOpening?.hostWallId)
+                assertEquals(original.width, savedOpening?.width)
+                assertEquals(original.doorStyle, savedOpening?.doorStyle)
             }
             // Editing the migrated project must not rewrite the preserved original.
-            val original = org.json.JSONObject(java.io.File(legacy.directory, "project.json").readText(Charsets.UTF_8))
+            val originalJson = org.json.JSONObject(java.io.File(legacy.directory, "project.json").readText(Charsets.UTF_8))
                 .getJSONArray("openings").getJSONObject(0)
-            assertTrue(original.getBoolean("hingeFlipped") == false)
-            assertTrue(original.getBoolean("flipped") == false)
+            assertTrue(originalJson.getBoolean("hingeFlipped") == false)
+            assertTrue(originalJson.getBoolean("flipped") == false)
             legacy.assertUnchanged()
         } finally {
             finishAndCloseScenario(scenario)
@@ -118,5 +162,4 @@ class SketchActivityDoorPropertiesInstrumentedTest {
             legacy.delete()
         }
     }
-
 }

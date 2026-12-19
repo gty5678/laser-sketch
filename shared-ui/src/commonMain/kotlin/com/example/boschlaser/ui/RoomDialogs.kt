@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
@@ -44,12 +45,20 @@ fun RoomPropertiesPanel(
     target: RoomEdit,
     labels: RoomPropertyLabels,
     onSave: (String, RoomUnit) -> Boolean,
+    onDelete: (() -> Unit)? = null,
 ) {
     val draft = rememberRoomPropertyDraft(target)
     Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium, shadowElevation = 4.dp) {
         CompactPropertyPanel {
             Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(propertyPanelTightSpacing)) {
-                Text(labels.title, style = MaterialTheme.typography.titleMedium)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(labels.title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                    if (onDelete != null && target.label != null) {
+                        IconButton(onClick = onDelete, modifier = Modifier.semantics {
+                            contentDescription = labels.delete
+                        }) { DrawingIcon("delete") }
+                    }
+                }
                 RoomPropertyFields(target, draft, labels, liveSave = onSave)
             }
         }

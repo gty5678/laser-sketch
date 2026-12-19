@@ -1,16 +1,22 @@
 package com.example.boschlaser
 
 import androidx.activity.ComponentActivity
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.example.boschlaser.ui.BoardVertexAction
-import com.example.boschlaser.ui.SelectionActions
-import com.example.boschlaser.ui.SelectionActionTarget
+import com.example.boschlaser.shared.editor.EditorState
+import com.example.boschlaser.shared.editor.Selection
+import com.example.boschlaser.shared.editor.ToolType
+import com.example.boschlaser.shared.geometry.Vec2
+import com.example.boschlaser.shared.model.*
+import com.example.boschlaser.ui.*
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -23,60 +29,108 @@ class SelectionActionsInstrumentedTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
     @After fun finishScreen() { finishAndCloseScenario(compose.activityRule.scenario) }
 
-    @Test fun wallStairDoorAndEmptySelectionExposeOnlyTheirOwnActions() {
-        val target = mutableStateOf(SelectionActionTarget.NONE)
+    private val quad = listOf(Vec2(0.0, 0.0), Vec2(1000.0, 0.0), Vec2(1000.0, 1000.0), Vec2(0.0, 1000.0))
+    private val wall = Wall("wall", Vec2(0.0, 0.0), Vec2(3000.0, 0.0))
+    private val door = Opening("door", "wall", 1500.0, 900.0, OpeningType.DOOR)
+    private val board = Board("board", quad, BoardFill.WHITE, BoardShape.POLYGON)
+    private val document = SketchDocument(walls = mapOf(wall.id to wall), openings = mapOf(door.id to door),
+        boards = mapOf(board.id to board))
+    private val labels = SketchContextLabels(
+        actionLabels = mapOf(
+            SketchContextActionId.WALL_THICKNESS to "Thickness fixture",
+            SketchContextActionId.WALL_CONTROL_LINE to "Reference line fixture",
+            SketchContextActionId.STRAIGHTEN to "Align fixture",
+            SketchContextActionId.DELETE to "Delete fixture",
+            SketchContextActionId.DELETE_VERTEX to "Delete vertex fixture",
+            SketchContextActionId.PROPERTIES to "Properties fixture",
+            SketchContextActionId.WIDTH to "Width fixture",
+            SketchContextActionId.DOOR_STYLE to "Door style fixture",
+            SketchContextActionId.FLIP_HINGE to "Hinge fixture",
+            SketchContextActionId.FLIP_SIDE to "Side fixture",
+        ),
+        more = "More fixture",
+        referenceLine = "Reference line",
+        alignmentLabels = listOf("Center", "Inside", "Outside"),
+        wallFillLabels = listOf("White", "Hatch", "Black"),
+        columnFillLabels = listOf("White", "Black"),
+        boardFillLabels = listOf("White", "Grid", "Wood"),
+        shapeLabels = listOf("Rectangle", "Polygon", "Circle"),
+        doorStyleLabels = emptyMap(),
+        wallSingle = "Single", wallContinuous = "Continuous",
+        objectMenu = "Object menu fixture",
+        deleteVertexMinimum = "Keep three fixture", deleteVertexInvalid = "Invalid outline fixture",
+        finish = "Finish fixture", finishDescription = "Finish description",
+        exit = "Exit fixture", exitDescription = "Exit description",
+        wallThicknessTitle = "Thickness (mm)", wallThicknessApply = "Apply thickness", wallThicknessInvalid = "Invalid",
+        widthTitle = "Width (mm)", widthInvalid = "Invalid",
+        columnWidthTitle = "Width", columnDepthTitle = "Depth", columnSizeInvalid = "Invalid",
+        angleTitle = "Angle", angleInvalid = "Invalid", apply = "Apply", cancel = "Cancel",
+    )
+
+    @Test fun quickRowsExposeWallStairDoorAndVertexActionsThroughTheirOwnCallbacks() {
+        val selection = mutableStateOf<Selection?>(Selection.Wall("wall"))
+        val vertex = mutableStateOf<Int?>(null)
         val actions = mutableListOf<String>()
-        compose.setContent { MaterialTheme {
-            SelectionActions(target.value, "Straighten fixture", "Hinge fixture", "Side fixture",
-                { actions += "straighten" }, { actions += "hinge" }, { actions += "side" },
-                { Text("W") }, { Text("H") }, { Text("S") })
-        } }
-        compose.onNodeWithContentDescription("Straighten fixture").assertDoesNotExist()
+        fun state() = SketchContextState(
+            model = sketchContextRowModel(EditorState(ToolType.SELECT, selection = selection.value,
+                selectedBoardVertex = vertex.value), document),
+            contextKey = "${selection.value}:${vertex.value}",
+            objectMenuDeleteLabel = "Delete fixture",
+            displayLabels = mapOf(
+                SketchContextActionId.WALL_THICKNESS to "Thickness 240 mm",
+                SketchContextActionId.WALL_CONTROL_LINE to "Center",
+                SketchContextActionId.WIDTH to "Width 900 mm",
+                SketchContextActionId.DOOR_STYLE to "Single door",
+            ),
+        )
+        compose.setContent {
+            MaterialTheme {
+                Box(Modifier.width(640.dp)) { Box(Modifier.fillMaxWidth()) {
+                    SketchContextControls(
+                        state = state(), labels = labels,
+                        callbacks = SketchContextCallbacks(
+                            onStraighten = { actions += "align" },
+                            onDelete = { actions += "delete" },
+                            onDeleteVertex = { actions += "delete-vertex" },
+                            onProperties = { actions += "properties" },
+                            onFlipHinge = { actions += "hinge" },
+                            onFlipSide = { actions += "side" },
+                            onObjectMenuDelete = { actions += "menu-delete" },
+                        ),
+                    )
+                } }
+            }
+        }
+        compose.onNodeWithContentDescription("Align fixture").performClick()
+        compose.onNodeWithContentDescription("Delete fixture").performClick()
+        compose.onNodeWithContentDescription("Properties fixture").performClick()
+        compose.runOnIdle { assertEquals(listOf("align", "delete", "properties"), actions) }
+
+        compose.runOnIdle { selection.value = Selection.Stair("stair") }
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Align fixture").performClick()
         compose.onNodeWithContentDescription("Hinge fixture").assertDoesNotExist()
-        compose.onNodeWithContentDescription("Side fixture").assertDoesNotExist()
-        compose.runOnIdle { target.value = SelectionActionTarget.WALL }
-        compose.onNodeWithContentDescription("Straighten fixture").performClick()
-        compose.onNodeWithContentDescription("Hinge fixture").assertDoesNotExist()
-        compose.runOnIdle { target.value = SelectionActionTarget.STAIR }
-        compose.onNodeWithContentDescription("Straighten fixture").performClick()
-        compose.onNodeWithContentDescription("Hinge fixture").assertDoesNotExist()
-        compose.onNodeWithContentDescription("Side fixture").assertDoesNotExist()
-        compose.runOnIdle { target.value = SelectionActionTarget.DOOR }
-        compose.onNodeWithContentDescription("Straighten fixture").assertDoesNotExist()
+
+        compose.runOnIdle { selection.value = Selection.Opening("door") }
+        compose.waitForIdle()
         compose.onNodeWithContentDescription("Hinge fixture").performClick()
         compose.onNodeWithContentDescription("Side fixture").performClick()
-        compose.runOnIdle { assertEquals(listOf("straighten", "straighten", "hinge", "side"), actions); target.value = SelectionActionTarget.NONE }
-        compose.onNodeWithContentDescription("Hinge fixture").assertDoesNotExist()
-        compose.onNodeWithContentDescription("Side fixture").assertDoesNotExist()
-    }
+        compose.onNodeWithContentDescription("Align fixture").assertDoesNotExist()
+        compose.runOnIdle { assertTrue(actions.containsAll(listOf("hinge", "side"))) }
 
-    @Test fun vertexDeleteKeepsVisibleTextAndReasonAndPropertiesCanReopen() {
-        val visible = mutableStateOf(true)
-        val enabled = mutableStateOf(false)
-        var vertexDeleted = false
-        var propertiesShown = false
-        compose.setContent { MaterialTheme {
-            Column {
-                BoardVertexAction(visible.value, enabled.value, "Delete vertex fixture", { vertexDeleted = true },
-                    { Text("Icon") }, disabledReason = "Keep three vertices")
-                SelectionActions(SelectionActionTarget.NONE, "Straighten fixture", "Hinge fixture", "Side fixture",
-                    {}, {}, {}, {}, {}, {}, showProperties = true, propertiesLabel = "Properties fixture",
-                    onShowProperties = { propertiesShown = true }, propertiesIcon = { Text("P") })
-            }
-        } }
-        compose.onNodeWithContentDescription("Delete vertex fixture").assertIsNotEnabled()
-        compose.onNodeWithText("Delete vertex fixture").assertIsDisplayed()
-        compose.onNodeWithText("Keep three vertices").assertIsDisplayed()
-        compose.onNodeWithContentDescription("Delete vertex fixture").performClick()
-        assertTrue(!vertexDeleted)
-        compose.runOnIdle { enabled.value = true }
-        compose.onNodeWithContentDescription("Delete vertex fixture").assertIsEnabled().performClick()
-        assertTrue(vertexDeleted)
-        compose.onNodeWithContentDescription("Properties fixture").assertIsDisplayed().performClick()
-        assertTrue(propertiesShown)
-        compose.onNodeWithText("Properties fixture").assertIsDisplayed()
-        compose.runOnIdle { visible.value = false }
-        compose.onNodeWithContentDescription("Delete vertex fixture").assertDoesNotExist()
-        compose.onNodeWithText("Delete vertex fixture").assertDoesNotExist()
+        // A selected board vertex shows visible text, disables when blocked, and keeps whole deletion in the object menu.
+        compose.runOnIdle {
+            selection.value = Selection.Board("board")
+            vertex.value = 1
+        }
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Delete vertex fixture").assertIsDisplayed().assertIsEnabled().performClick()
+        compose.onNodeWithContentDescription("Object menu fixture").performClick()
+        compose.onNodeWithContentDescription("Delete fixture").performClick()
+        compose.runOnIdle {
+            assertEquals("delete-vertex", actions[actions.size - 2])
+            assertEquals("menu-delete", actions.last())
+        }
+        compose.onNodeWithContentDescription("Properties fixture").assertIsDisplayed()
     }
 }

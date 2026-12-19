@@ -8,6 +8,16 @@ Android 已接入下述模块和数据路径，当前分层边界检查、构建
 
 行为细节分别以 [绘图规范](DRAWING_BEHAVIOR_SPEC.md)、[照片标注规范](ANNOTATION_BEHAVIOR_SPEC.md) 和 [工程格式](project-format.md) 为准。
 
+## 草图 GUI P1：重排工具栏与上下文操作
+
+2026-12-19 Android 与 iOS 的草图页面迁移到共享 `SketchScreen` 新布局：顶部 48 dp 命令栏提供返回、模式名菜单、撤销/重做、吸附与更多；底部 56 dp 主工具栏为六格等宽固定入口（选择、墙、门、窗、尺寸、工具），工具面板按建筑构件（方柱、圆柱、板、楼梯）、空间（房间、地面）、投影（天棚投影）和标注（文字批注、角度）分组；仅在当前模式或选择有内容时构建 48 dp 上下文/参数行。画布始终铺满宿主，所有栏均为覆盖层且消费自身区域的指针事件，不因控件出现/隐藏重新缩放或平移视口。
+
+共享 `SketchToolMapping.kt` 以稳定命令 ID 映射两端工具、子模式、工具面板、上下文快捷行、参数行与吸附状态，顶部模式始终反映真实 `EditorState`（含 `wallEditSession`、框选、`boardFloor`、`angularDimension`）。选择对象只显示快捷属性行，主动点“属性”才打开详情并替换快捷行；真实拖动越过阈值时收起详情，松手回快捷行。墙快捷行含厚度、定位线、拉直、删除、属性，详情含高度与填充；门快捷行含宽度、门型、两个独立翻转（`flipHinge`/`flip`）、属性与对象菜单；窗只显示有效操作；楼梯保留拉直；柱、板、地面、天棚、文字与既有装饰属性可达；多边形顶点删除与整件删除继续分流并保留菜单身份校验。参数行完成/退出固定在可见端，次要项不足宽度时进入“更多”菜单，不缩小热区。
+
+顶部吸附面板分别管理网格吸附与墙端点共同移动，不合并两个布尔值；打开菜单不改写偏好。Android 通过共享 `redo()` 接入唯一差量历史栈，iOS 复用现有回调；放点、取消、提交、撤销及重做后更新按钮状态。存在未结束草稿/预览时重做禁用，避免意外提交预览；返回优先关闭详细面板/菜单/输入层，再按原保存与退出规则处理。共享 `SketchChrome.kt` 与 `SketchContextControls.kt` 统一浅色面板、细分隔线、轻阴影、`#007A5C` 主色及浅绿底深绿选中态，破坏性操作保持红色；草图两端根主题统一注入颜色方案，不改变 PNG、DXF 或照片标注配色。
+
+验证：共享映射测试覆盖全部工具、无选择、单选、框选、顶点、拖动、开关菜单不写文档及草稿撤销/重做守卫；`SketchScreenInstrumentedTest`、`SketchToolbarInstrumentedTest`、`SketchEditToolsInstrumentedTest`、`SketchActivityToolbarInstrumentedTest`、`EditorActionsInstrumentedTest`、`SelectionActionsInstrumentedTest` 与 `SketchActivityDoorPropertiesInstrumentedTest` 等已迁移到新栏与快捷行断言。具体命令结果与未实测的手机宽度/字体检查见 [iOS 双端开发记录](ios-migration.md) 与交付记录。
+
 ## 二维天棚投影与高度属性（P0）
 
 2026-12-18 在现有二维草图中加入轻量线条/折线与天棚高度属性，不引入三维模型、独立图层系统或第二套文档。共享模型新增 `SketchLine`（`vertices`、`closed`、`purpose = PLAN/CEILING_PROJECTION`、`lineStyle = SOLID/DASHED/DASH_DOT`、`shape = RECTANGLE/POLYGON/CIRCLE`、可选 `heightMm`，默认 3000 mm 且仅天棚投影可设置）；`SketchDocument`、`CommandManager` 差量历史及 `ProjectSerializer` 的可选 `lines` 字段统一承载，不改变格式版本和既有字段。命令覆盖新增、移动、顶点/线型修改、形状转换（`UpdateLineShapeCommand`）、高度设置（`UpdateLineHeightCommand`）、显式用途转换（转回平面时清除高度）与删除；线条不进入 `RoomPlan`、墙体连接或地板逻辑，拓扑天然隔离。形状规则与 `Board` 对齐：长方形保持轴对齐四顶点，圆形以圆心和半径生成 64 个采样顶点但以真实圆计算绘制/命中/长度，多边形为逐顶点轮廓并校验简单多边形；旧工程缺失 `shape` 时按几何推断。
