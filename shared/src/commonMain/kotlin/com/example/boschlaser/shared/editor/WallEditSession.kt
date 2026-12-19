@@ -32,14 +32,15 @@ internal fun SketchEditor.pickWallForEdit(point: Vec2, tolerance: Double): Strin
 internal fun SketchEditor.applyWallEditPick(wallId: String, point: Vec2): WallEditUpdate? {
     val session = state.wallEditSession ?: return null
     fun reset(status: WallEditStatus): WallEditUpdate {
-        updateState(state.copy(wallEditSession = WallEditSession(session.operation), selection = null))
+        updateState(state.copy(wallEditSession = WallEditSession(session.operation), selection = null,
+            wallEditPreviewing = false, wallEditRemovedParts = emptyList()))
         return WallEditUpdate(session.operation, status)
     }
     if (wallId !in document.walls) return reset(WallEditStatus.WALL_NOT_FOUND)
     val first = session.first
     if (first == null) {
         updateState(state.copy(wallEditSession = session.copy(first = WallEditPick(wallId, point)),
-            selection = Selection.Wall(wallId)))
+            selection = Selection.Wall(wallId), wallEditPreviewing = false, wallEditRemovedParts = emptyList()))
         return WallEditUpdate(session.operation)
     }
     if (first.wallId == wallId) return WallEditUpdate(session.operation, WallEditStatus.SAME_WALL)
@@ -53,6 +54,7 @@ internal fun SketchEditor.applyWallEditPick(wallId: String, point: Vec2): WallEd
     val changed = execute(command)
     // A valid pair may already meet at the intersection; it still ends the tool without adding history.
     updateState(state.copy(wallEditSession = null, selection = Selection.Wall(
-        if (session.operation == WallEditOperation.EXTEND) first.wallId else wallId)))
+        if (session.operation == WallEditOperation.EXTEND) first.wallId else wallId),
+        wallEditPreviewing = false, wallEditRemovedParts = emptyList()))
     return WallEditUpdate(session.operation, WallEditStatus.SUCCESS, changed)
 }

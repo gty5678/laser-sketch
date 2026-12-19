@@ -376,10 +376,12 @@ class SketchEditor(initial: SketchDocument = SketchDocument(), private val histo
                 }
             }
         }
-        state = state.copy(wallEditRemovedParts = removed)
-        return preview(command)
+        state = state.copy(wallEditRemovedParts = removed, wallEditPreviewing = true)
+        val shown = preview(command)
+        if (!shown) state = state.copy(wallEditRemovedParts = emptyList(), wallEditPreviewing = false)
+        return shown
     }
-    fun stopWallEdit() { cancelEdit(); state = state.copy(wallEditSession = null) }
+    fun stopWallEdit() { cancelEdit(); state = state.copy(wallEditSession = null, wallEditPreviewing = false) }
     fun pickWallEdit(point: Vec2, tolerance: Double): WallEditUpdate? {
         if (state.wallEditSession == null) return null
         cancelEdit()
@@ -461,7 +463,7 @@ class SketchEditor(initial: SketchDocument = SketchDocument(), private val histo
         return changed
     }
     fun cancelEdit() {
-        state = state.copy(wallEditRemovedParts = emptyList())
+        state = state.copy(wallEditRemovedParts = emptyList(), wallEditPreviewing = false)
         preview = null
         clearSelectionGesture()
         refreshSelection()

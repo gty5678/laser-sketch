@@ -74,9 +74,13 @@ class SketchDimensionInstrumentedTest {
                 compose.onNodeWithTag("sketch-canvas").performTouchInput { click(Offset(screen.x.toFloat(), screen.y.toFloat())) }
             }
             compose.onNodeWithContentDescription(context.getString(R.string.sketch_tool_dimension)).performScrollTo().performClick()
+            compose.onNodeWithText(context.getString(R.string.sketch_dimension_hint)).assertIsDisplayed()
             compose.onNodeWithContentDescription(context.getString(R.string.sketch_angle_properties)).performClick()
+            compose.onNodeWithText(context.getString(R.string.sketch_angle_creation_hint)).assertIsDisplayed()
             tap(Vec2(1000.0, -1000.0))
+            compose.onNodeWithText(context.getString(R.string.sketch_angle_pick_second)).assertIsDisplayed()
             tap(Vec2(-1000.0, 1000.0))
+            compose.onNodeWithText(context.getString(R.string.sketch_angle_place)).assertIsDisplayed()
             tap(Vec2(-500.0, -500.0))
             scenario.onActivity {
                 val canvas = view(it)

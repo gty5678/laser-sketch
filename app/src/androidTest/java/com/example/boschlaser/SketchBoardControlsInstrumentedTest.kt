@@ -48,14 +48,16 @@ class SketchBoardControlsInstrumentedTest {
         val enabled = mutableStateOf(true)
         var deleted = false
         compose.setContent {
-            BoardVertexAction(visible.value,enabled.value,"Delete vertex",{ deleted = true }, {})
+            BoardVertexAction(visible.value,enabled.value,"Delete vertex",{ deleted = true }, {}, "Keep at least three")
         }
         compose.onNodeWithContentDescription("Delete vertex").assertDoesNotExist()
         compose.runOnIdle { visible.value = true }
         compose.onNodeWithContentDescription("Delete vertex").assertIsDisplayed().performClick()
+        compose.onNodeWithText("Delete vertex").assertIsDisplayed()
         assertTrue(deleted)
         compose.runOnIdle { enabled.value = false }
         compose.onNodeWithContentDescription("Delete vertex").assertIsNotEnabled()
+        compose.onNodeWithText("Keep at least three").assertIsDisplayed()
         compose.runOnIdle { visible.value = false }
         compose.onNodeWithContentDescription("Delete vertex").assertDoesNotExist()
     }

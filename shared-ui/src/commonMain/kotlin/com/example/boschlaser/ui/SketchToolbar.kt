@@ -19,13 +19,16 @@ fun SketchToolbar(selected: ToolType, tools: List<SketchToolItem>, backLabel: St
     backIcon: @Composable () -> Unit, settingsIcon: @Composable () -> Unit, toolIcon: @Composable (ToolType) -> Unit,
     shareLabel: String = "", pngLabel: String = "", cadLabel: String = "",
     onSharePng: (() -> Unit)? = null, onShareCad: (() -> Unit)? = null,
-    shareIcon: @Composable () -> Unit = {}) {
+    shareIcon: @Composable () -> Unit = {},
+    infoLabel: String = "", onInfo: (() -> Unit)? = null, infoIcon: @Composable () -> Unit = {}) {
     Surface {
         Row(Modifier.fillMaxWidth()) {
             IconButton(onClick = onBack, modifier = Modifier.semantics { contentDescription = backLabel }) { backIcon() }
             ScrollableTools(Modifier.weight(1f)) {
                 SketchToolButtons(selected, tools, onTool, toolIcon)
             }
+            if (onInfo != null) IconButton(onClick = onInfo,
+                modifier = Modifier.semantics { contentDescription = infoLabel }) { infoIcon() }
             IconButton(onClick = onSettings, modifier = Modifier.semantics { contentDescription = settingsLabel }) { settingsIcon() }
             if (onSharePng != null && onShareCad != null) {
                 var expanded by remember { mutableStateOf(false) }

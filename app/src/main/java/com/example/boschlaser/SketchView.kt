@@ -113,7 +113,6 @@ class SketchView @JvmOverloads constructor(
     private val selectedWallId get() = (editor.state.selection as? Selection.Wall)?.id
     private val selectedColumnId get() = (editor.state.selection as? Selection.Column)?.id
     private val selectedOpeningId get() = (editor.state.selection as? Selection.Opening)?.id
-    private var magnifierTopOffsetPx = 0f
     private var magnifierZoom = DEFAULT_MAGNIFIER_ZOOM
     private val dragging get() = editor.state.dragging
     private var zoomGesture = false
@@ -167,6 +166,8 @@ class SketchView @JvmOverloads constructor(
     var onWallEditUpdated: ((WallEditUpdate) -> Unit)? = null
     var onWallEditSessionChanged: ((WallEditSession?) -> Unit)? = null
     var onNoteRequested: ((com.example.boschlaser.shared.tool.NoteDraft) -> Unit)? = null
+    var onToolFailure: ((String?) -> Unit)? = null
+    var onGuidanceChanged: (() -> Unit)? = null
 
     private val scaleDetector = ScaleGestureDetector(context, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
         override fun onScaleBegin(detector: ScaleGestureDetector): Boolean = multiTouchScale
@@ -199,14 +200,17 @@ class SketchView @JvmOverloads constructor(
     fun setAngularDimension(enabled: Boolean) {
         editor.setAngularDimension(enabled)
         requestRender()
+        onGuidanceChanged?.invoke()
     }
 
     fun setMode(value: SketchMode) {
+        onToolFailure?.invoke(null)
         val hadAlternateSelection = editor.state.boxSelection != null || editor.state.selectedRoomId != null
         editor.setTool(ToolType.valueOf(value.name))
 
         if (value != SketchMode.SELECT) clearSelection() else if (hadAlternateSelection || editor.state.selection != null) notifySelection()
         requestRender()
+        onGuidanceChanged?.invoke()
     }
 
     fun setBoxSelectionEnabled(enabled: Boolean) {
@@ -389,24 +393,22 @@ class SketchView @JvmOverloads constructor(
     internal fun worldToScreen(point: Vec2) = Viewport(scale.toDouble(), Vec2(offsetX.toDouble(), offsetY.toDouble())).worldToScreen(point)
 
     fun cancelGesture() {
+        onToolFailure?.invoke(null)
         editor.cancelPointer()
 
         requestRender()
+        onGuidanceChanged?.invoke()
     }
 
     fun restoreDocument(document: com.example.boschlaser.shared.model.SketchDocument, adoptWallThickness: Boolean = false) {
         editor.restore(document)
+        onToolFailure?.invoke(null)
         if (adoptWallThickness) {
             val wall = walls.lastOrNull()
             currentWallThickness = wall?.thickness ?: 240f
             currentWallControlLine = wall?.controlLine ?: SketchWallControlLine.CENTER
         }
         clearSelection()
-        requestRender()
-    }
-
-    fun setMagnifierTopOffset(offsetPx: Float) {
-        magnifierTopOffsetPx = offsetPx
         requestRender()
     }
 
@@ -430,6 +432,7 @@ class SketchView @JvmOverloads constructor(
     }
 
     fun undo(): Boolean {
+        onToolFailure?.invoke(null)
         if (!editor.undo()) return false
         clearSelection()
         requestRender()
@@ -438,22 +441,26 @@ class SketchView @JvmOverloads constructor(
     }
 
     fun undoPlacement(): Boolean {
+        onToolFailure?.invoke(null)
         if (mode != SketchMode.STAIR && mode != SketchMode.BOARD && mode != SketchMode.WALL && mode != SketchMode.MEASURE && mode != SketchMode.DIMENSION && mode != SketchMode.NOTE && mode != SketchMode.LINE) return undo()
         val previous = editor.document
         if (!editor.undoPlacement()) return false
 
         if (editor.document != previous) { clearSelection(); onStateChanged?.invoke() }
         requestRender()
+        onGuidanceChanged?.invoke()
         return true
     }
 
     fun deleteSelected(): Boolean {
+        onToolFailure?.invoke(null)
         val deleted = editor.deleteSelection()
         clearSelection()
         if (deleted) {
             requestRender()
             onStateChanged?.invoke()
         }
+        onGuidanceChanged?.invoke()
         return deleted
     }
 
@@ -730,7 +737,8 @@ class SketchView @JvmOverloads constructor(
                 MagnifierDrawingStyle(androidx.compose.ui.graphics.Color(context.getColor(R.color.white)),
                     androidx.compose.ui.graphics.Color(context.getColor(R.color.sketch_magnifier_shadow)),
                     androidx.compose.ui.graphics.Color(context.getColor(R.color.sketch_magnifier_border))),
-                editor.state.magnifierTarget?.let { SketchMagnifier(it, magnifierZoom.toDouble(), magnifierTopOffsetPx.toDouble()) })
+                editor.state.magnifierTarget?.let { SketchMagnifier(it, magnifierZoom.toDouble()) },
+                com.example.boschlaser.ui.magnifierPlacementFor(scaleBarBounds))
         }, formatWallLength = { resources.getString(R.string.measurement_distance, formatSketchMillimeters(it)) },
             modifier = Modifier.fillMaxSize().testTag("sketch-canvas").pointerInteropFilter { onTouchEvent(it) })
     }
@@ -868,6 +876,7 @@ class SketchView @JvmOverloads constructor(
 
                 multiTouchScale = false
                 requestRender()
+                notifySelection()
             }
             return true
         }
@@ -892,19 +901,24 @@ class SketchView @JvmOverloads constructor(
     private fun handleWallPick(event: MotionEvent) {
         val point = Viewport(scale.toDouble(), Vec2(offsetX.toDouble(), offsetY.toDouble()))
             .screenToWorld(Vec2(event.x.toDouble(), event.y.toDouble()))
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) onToolFailure?.invoke(null)
         if (event.actionMasked == MotionEvent.ACTION_CANCEL) {
+            onToolFailure?.invoke(null)
             editor.cancelEdit()
             requestRender()
+            onGuidanceChanged?.invoke()
             return
         }
         if (event.actionMasked == MotionEvent.ACTION_DOWN || event.actionMasked == MotionEvent.ACTION_MOVE) {
             editor.previewWallEdit(point, 20.0 / scale.toDouble())
             requestRender()
+            onGuidanceChanged?.invoke()
             return
         }
         if (event.actionMasked != MotionEvent.ACTION_UP) return
         val update = editor.pickWallEdit(point, 20.0 / scale.toDouble())
         requestRender()
+        onGuidanceChanged?.invoke()
         if (update == null) return
         notifySelection()
         onWallEditUpdated?.invoke(update)
@@ -912,9 +926,10 @@ class SketchView @JvmOverloads constructor(
     }
 
     private fun handlePlacement(event: MotionEvent, world: Vec2) {
-        val previousDimensionFirst = editor.state.dimensionFirst
-        val previousDimensionPreview = editor.state.preview as? SketchPreview.Dimension
         editor.placement = placementSettings()
+        if (event.actionMasked == MotionEvent.ACTION_DOWN || event.actionMasked == MotionEvent.ACTION_CANCEL) {
+            onToolFailure?.invoke(null)
+        }
         val context = pointerContext(event)
         val update = when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> editor.pointerDown(world, context)
@@ -927,31 +942,19 @@ class SketchView @JvmOverloads constructor(
         if (update != null) { offsetX += update.panBy.x.toFloat(); offsetY += update.panBy.y.toFloat() }
         update?.editRoom?.let { onRoomRequested?.invoke(it) }
         update?.editNote?.let { onNoteRequested?.invoke(it) }
-        if (update?.failure == com.example.boschlaser.shared.tool.ToolFailure.ROOM_NOT_ENCLOSED) {
-            android.widget.Toast.makeText(this.context, R.string.room_not_enclosed, android.widget.Toast.LENGTH_SHORT).show()
+        val failureMessage = when (update?.failure) {
+            com.example.boschlaser.shared.tool.ToolFailure.ROOM_NOT_ENCLOSED -> R.string.room_not_enclosed
+            com.example.boschlaser.shared.tool.ToolFailure.FLOOR_NOT_ENCLOSED -> R.string.floor_not_enclosed
+            com.example.boschlaser.shared.tool.ToolFailure.INVALID_BOARD -> R.string.board_invalid
+            com.example.boschlaser.shared.tool.ToolFailure.INVALID_SPLIT -> R.string.sketch_split_invalid
+            com.example.boschlaser.shared.tool.ToolFailure.INVALID_DIMENSION -> R.string.sketch_dimension_invalid_faces
+            com.example.boschlaser.shared.tool.ToolFailure.INVALID_LINE -> R.string.sketch_line_invalid
+            null -> null
         }
-        if (update?.failure == com.example.boschlaser.shared.tool.ToolFailure.FLOOR_NOT_ENCLOSED) {
-            android.widget.Toast.makeText(this.context, R.string.floor_not_enclosed, android.widget.Toast.LENGTH_SHORT).show()
-        }
-        if (update?.failure == com.example.boschlaser.shared.tool.ToolFailure.INVALID_BOARD) {
-            android.widget.Toast.makeText(this.context, R.string.board_invalid, android.widget.Toast.LENGTH_SHORT).show()
-        }
-        if (update?.failure == com.example.boschlaser.shared.tool.ToolFailure.INVALID_SPLIT) {
-            android.widget.Toast.makeText(this.context, R.string.sketch_split_invalid, android.widget.Toast.LENGTH_SHORT).show()
-        }
-        if (update?.failure == com.example.boschlaser.shared.tool.ToolFailure.INVALID_DIMENSION) {
-            android.widget.Toast.makeText(this.context, R.string.sketch_dimension_invalid_faces, android.widget.Toast.LENGTH_SHORT).show()
-        }
-        if (update?.failure == com.example.boschlaser.shared.tool.ToolFailure.INVALID_LINE) {
-            android.widget.Toast.makeText(this.context, R.string.sketch_line_invalid, android.widget.Toast.LENGTH_SHORT).show()
-        }
-        if (mode == SketchMode.DIMENSION && event.actionMasked == MotionEvent.ACTION_UP && update?.failure == null && update?.documentChanged != true) {
-            val hint = when {
-                previousDimensionFirst == null && editor.state.dimensionFirst != null -> R.string.sketch_dimension_pick_second
-                previousDimensionPreview == null && editor.state.preview is SketchPreview.Dimension -> R.string.sketch_dimension_place
-                else -> null
-            }
-            hint?.let { android.widget.Toast.makeText(this.context, it, android.widget.Toast.LENGTH_SHORT).show() }
+        if (failureMessage != null) {
+            val text = this.context.getString(failureMessage)
+            android.widget.Toast.makeText(this.context, text, android.widget.Toast.LENGTH_SHORT).show()
+            onToolFailure?.invoke(text)
         }
         if (update?.documentChanged == true) {
             if (editor.state.selection is Selection.Dimension) onDimensionPlaced?.invoke()
@@ -971,9 +974,13 @@ class SketchView @JvmOverloads constructor(
             onStateChanged?.invoke()
         }
         requestRender()
+        onGuidanceChanged?.invoke()
     }
 
     private fun handleSelect(event: MotionEvent, world: Vec2) {
+        if (event.actionMasked == MotionEvent.ACTION_DOWN || event.actionMasked == MotionEvent.ACTION_CANCEL) {
+            onToolFailure?.invoke(null)
+        }
         val rotationHandleId = if (event.actionMasked == MotionEvent.ACTION_DOWN) {
             findColumnRotationHandle(event.x, event.y)?.id
         } else null
@@ -991,6 +998,7 @@ class SketchView @JvmOverloads constructor(
         update?.editFaceDimension?.let { onFaceDimensionRequested?.invoke(it) }
         if (update?.documentChanged == true) onStateChanged?.invoke()
         requestRender()
+        onGuidanceChanged?.invoke()
     }
 
     private fun pointerContext(event: MotionEvent, rotationHandleId: String? = null) =
@@ -1118,6 +1126,7 @@ class SketchView @JvmOverloads constructor(
     }
 
     private fun notifySelection() {
+        onGuidanceChanged?.invoke()
         onSelectionChanged?.invoke(when {
             editor.state.selection is Selection.Decoration -> SketchSelection.Decoration(editor.state.selection!!.id)
             editor.state.selection is Selection.Stair -> SketchSelection.Stair(editor.state.selection!!.id)

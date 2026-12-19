@@ -92,6 +92,7 @@ data class EditorState(
     val selectionGesture: SelectionGesture? = null,
     val wallEditSession: WallEditSession? = null,
     val wallEditRemovedParts: List<Segment2> = emptyList(),
+    val wallEditPreviewing: Boolean = false,
     val angularDimension: Boolean = false,
     val dimensionFirst: com.example.boschlaser.shared.model.DimensionReference? = null,
     val dimensionGesture: DimensionGesture? = null,

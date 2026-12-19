@@ -39,6 +39,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.material3.TextButton
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.res.dimensionResource
@@ -96,13 +99,12 @@ class SketchActivity : AppCompatActivity() {
     private var selectedBoardVertex by mutableStateOf<Int?>(null)
     private var selectedLineVertex by mutableStateOf<Int?>(null)
     private var propertyPanelResetKey by mutableIntStateOf(0)
+    private var propertyPanelIdentity: String? = null
+    private var propertyRefreshTick by mutableIntStateOf(0)
     private var animatePropertyDismiss by mutableStateOf(false)
     private var propertySelection by mutableStateOf<SketchSelection?>(null)
     private var propertyPanelVisible by mutableStateOf(false)
-    private var hasSelection by mutableStateOf(false)
     private var boxSelectionActive by mutableStateOf(false)
-    private var boxSelectionCount by mutableStateOf(0)
-    private var boxDependentCount by mutableStateOf(0)
     private var selectionActionTarget by mutableStateOf(SelectionActionTarget.NONE)
     private var gridSnapEnabled by mutableStateOf(true)
     private var projectId: String? = null
@@ -131,6 +133,9 @@ class SketchActivity : AppCompatActivity() {
     private val perpendicularWallActive get() = wallEditSession?.operation == WallEditOperation.PERPENDICULAR
     private var systemBottomInset by mutableIntStateOf(0)
     private var systemTopInset by mutableIntStateOf(0)
+    private var guidanceNotice by mutableStateOf<String?>(null)
+    private var guidanceRevision by mutableIntStateOf(0)
+    private var helpVisible by mutableStateOf(false)
 
     private val measurementScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val projectServices by lazy { ProjectServices.get(this) }
@@ -198,8 +203,6 @@ class SketchActivity : AppCompatActivity() {
                 selectedRoom = selectedRoom()
                 val box = editorState().boxSelection
                 boxSelectionActive = box != null
-                boxSelectionCount = box?.selected?.size ?: 0
-                boxDependentCount = box?.dependent?.size ?: 0
                 selectedBoardVertex = editorState().selectedBoardVertex
                 selectedLineVertex = editorState().selectedLineVertex
                 drawingControlLine = wallControlLine()
@@ -218,9 +221,15 @@ class SketchActivity : AppCompatActivity() {
                 }
                 ceilingShadowVisible = sketchView.ceilingShadowVisible
                 if (!this@SketchActivity.saveProject()) {
-                    this@SketchActivity.toast(getString(R.string.sketch_auto_save_failed))
+                    val message = getString(R.string.sketch_auto_save_failed)
+                    this@SketchActivity.toast(message)
+                    guidanceNotice = message
+                } else if (guidanceNotice == getString(R.string.sketch_auto_save_failed)) {
+                    guidanceNotice = null
                 }
             }
+            onToolFailure = { message -> guidanceNotice = message }
+            onGuidanceChanged = { guidanceRevision++ }
             onWallEditSessionChanged = { wallEditSession = it }
             onWallEditUpdated = { handleWallEditUpdate(it) }
             onDimensionPlaced = { this@SketchActivity.setMode(SketchMode.SELECT) }
@@ -293,6 +302,8 @@ class SketchActivity : AppCompatActivity() {
                     shareLabel = getString(R.string.sketch_share), pngLabel = getString(R.string.sketch_export_png),
                     cadLabel = getString(R.string.sketch_export_dxf), onSharePng = { shareSketch(false) }, onShareCad = { shareSketch(true) },
                     shareIcon = { Icon(painterResource(R.drawable.ic_share), contentDescription = null) },
+                    infoLabel = getString(R.string.sketch_help), onInfo = { helpVisible = true },
+                    infoIcon = { Icon(painterResource(R.drawable.ic_info), contentDescription = null) },
                     toolIcon = { tool -> Icon(painterResource(when (tool) {
                         ToolType.DECORATION -> R.drawable.ic_decoration
                         ToolType.STAIR -> R.drawable.ic_stair
@@ -399,7 +410,10 @@ class SketchActivity : AppCompatActivity() {
                         leadingTools = {
                             if (currentMode == SketchMode.SELECT) {
                                 com.example.boschlaser.ui.BoxSelectionButton(boxSelectionActive,
-                                    getString(R.string.sketch_box_select), sketchView::setBoxSelectionEnabled)
+                                    getString(R.string.sketch_box_select)) { enabled ->
+                                    guidanceNotice = null
+                                    sketchView.setBoxSelectionEnabled(enabled)
+                                }
                             }
                         },
                         additionalTools = {
@@ -439,15 +453,26 @@ class SketchActivity : AppCompatActivity() {
                 onSecondary = colorResource(R.color.white),
                 onError = colorResource(R.color.white),
             )) {
+                val controls = deletionControls()
+                propertyRefreshTick
                 EditorActions(
-                    showDelete = currentMode == SketchMode.SELECT &&
-                        (hasSelection || boxSelectionCount > 0 || selectedRoom != null),
+                    showDelete = controls.showWholeDelete,
                     showConfirm = currentMode != SketchMode.SELECT,
                     undoLabel = getString(R.string.sketch_action_undo),
-                    deleteLabel = getString(R.string.sketch_action_delete),
+                    deleteLabel = getString(when (controls.wholeDeleteKind) {
+                        com.example.boschlaser.ui.WholeDeleteKind.BOARD -> R.string.sketch_delete_whole_board
+                        com.example.boschlaser.ui.WholeDeleteKind.CEILING -> R.string.sketch_delete_whole_ceiling
+                        else -> R.string.sketch_action_delete
+                    }),
                     confirmLabel = getString(R.string.sketch_action_confirm),
-                    onUndo = { if (!sketchView.undoPlacement()) toast(getString(R.string.sketch_undo_empty)) },
-                    onDelete = { if (!sketchView.deleteSelected()) toast(getString(R.string.sketch_selection_required)) },
+                    onUndo = {
+                        guidanceNotice = null
+                        if (!sketchView.undoPlacement()) toast(getString(R.string.sketch_undo_empty))
+                    },
+                    onDelete = {
+                        guidanceNotice = null
+                        if (!sketchView.deleteSelected()) toast(getString(R.string.sketch_selection_required))
+                    },
                     onConfirm = {
                         if (currentMode == SketchMode.LINE) {
                             if (sketchView.finishLinePlacement()) setMode(SketchMode.SELECT)
@@ -456,6 +481,10 @@ class SketchActivity : AppCompatActivity() {
                     undoIcon = { Icon(painterResource(R.drawable.ic_undo), null) },
                     deleteIcon = { Icon(painterResource(R.drawable.ic_delete), null) },
                     confirmIcon = { Icon(painterResource(R.drawable.ic_confirm), null) },
+                    deleteInObjectMenu = controls.wholeInObjectMenu,
+                    objectMenuLabel = getString(R.string.sketch_object_menu),
+                    objectMenuIdentity = com.example.boschlaser.ui.sketchActionMenuIdentity(projectId, sketchView.editorState()),
+                    moreIcon = { Icon(painterResource(R.drawable.ic_more_vert), null) },
                 )
             }
         }
@@ -465,19 +494,23 @@ class SketchActivity : AppCompatActivity() {
                 primary = colorResource(R.color.sketch_tool_active),
                 onPrimary = colorResource(R.color.white),
             )) {
-                val board = (propertySelection as? SketchSelection.Board)?.let { sketchView.renderDocument().boards[it.id] }
-                val selectedLine = (propertySelection as? SketchSelection.Line)?.let { sketchView.renderDocument().lines[it.id] }
+                propertyRefreshTick
+                val controls = deletionControls()
+                val selectionState = sketchView.editorState().selection
                 com.example.boschlaser.ui.BoardVertexAction(
-                    visible = currentMode == SketchMode.SELECT && board?.shape == com.example.boschlaser.shared.model.BoardShape.POLYGON && selectedBoardVertex != null,
-                    enabled = selectedBoardVertex?.let { board?.removedVertex(it) != null } == true,
-                    label = getString(R.string.board_delete_vertex), onDelete = { sketchView.deleteSelectedBoardVertex() },
-                    icon = { Icon(painterResource(R.drawable.ic_delete), null) })
-                com.example.boschlaser.ui.BoardVertexAction(
-                    visible = currentMode == SketchMode.SELECT && selectedLine?.shape == com.example.boschlaser.shared.model.LineShape.POLYGON &&
-                        selectedLine.closed && selectedLineVertex != null,
-                    enabled = selectedLineVertex?.let { selectedLine?.removedVertex(it) != null } == true,
-                    label = getString(R.string.board_delete_vertex), onDelete = { sketchView.deleteSelectedLineVertex() },
-                    icon = { Icon(painterResource(R.drawable.ic_delete), null) })
+                    visible = controls.showVertexDelete,
+                    enabled = controls.vertexDeleteEnabled,
+                    label = getString(R.string.board_delete_vertex),
+                    disabledReason = when (controls.vertexDeleteBlock) {
+                        com.example.boschlaser.ui.VertexDeleteBlock.MINIMUM_VERTICES -> getString(R.string.board_delete_vertex_minimum)
+                        com.example.boschlaser.ui.VertexDeleteBlock.INVALID_OUTLINE -> getString(R.string.board_delete_vertex_invalid)
+                        else -> ""
+                    },
+                    onDelete = {
+                        if (selectionState is com.example.boschlaser.shared.editor.Selection.Board) sketchView.deleteSelectedBoardVertex()
+                        else sketchView.deleteSelectedLineVertex()
+                    },
+                    icon = { Icon(painterResource(R.drawable.ic_delete_point), null) })
                 SelectionActions(
                     target = selectionActionTarget,
                     straightenLabel = getString(if (selectionActionTarget == SelectionActionTarget.STAIR)
@@ -499,6 +532,12 @@ class SketchActivity : AppCompatActivity() {
                     straightenIcon = { Icon(painterResource(R.drawable.ic_straighten), null) },
                     hingeIcon = { Icon(painterResource(R.drawable.ic_flip_horizontal), null) },
                     sideIcon = { Icon(painterResource(R.drawable.ic_flip_vertical), null) },
+                    showProperties = currentMode == SketchMode.SELECT && selectedRoom == null &&
+                        propertySelection != null && propertySelection !is SketchSelection.Dimension &&
+                        !propertyPanelVisible && !propertyPanelPresent,
+                    propertiesLabel = getString(R.string.sketch_properties_action),
+                    onShowProperties = { animatePropertyDismiss = false; propertyPanelVisible = true },
+                    propertiesIcon = { Icon(painterResource(R.drawable.ic_settings), null) },
                 )
             }
         }
@@ -518,8 +557,11 @@ class SketchActivity : AppCompatActivity() {
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
             setContent {
                 val density = resources.displayMetrics.density
+                val showEditToolbar = com.example.boschlaser.ui.sketchEditToolbarVisible(
+                    ToolType.valueOf(currentMode.name), currentMode == SketchMode.SELECT && selectedRoom != null,
+                    hasDimensionControls = true)
                 SketchScreen(selectedRoom != null || propertyPanelVisible || propertyPanelPresent, (systemTopInset / density).dp, (systemBottomInset / density).dp,
-                    screenStyle(),
+                    screenStyle(), showEditToolbar = showEditToolbar,
                     canvas = { bounds ->
                         AndroidView(factory = { sketchView }, modifier = Modifier.fillMaxSize(),
                             update = { it.scaleBarBounds = bounds })
@@ -528,27 +570,10 @@ class SketchActivity : AppCompatActivity() {
                     actions = { PlacementActions() }, selectionActions = { SelectionTools() },
                     gridSnap = { GridSnap() },
                     guidance = {
-                        val guidanceText = when {
-                            boxDependentCount > 0 -> getString(R.string.sketch_box_dependent, boxSelectionCount, boxDependentCount)
-                            boxSelectionCount > 0 -> getString(R.string.sketch_box_selected, boxSelectionCount)
-                            else -> getString(when {
-                                boxSelectionActive -> R.string.sketch_box_hint
-                                wallEditSession?.first != null -> if (wallEditSession?.operation == WallEditOperation.PERPENDICULAR)
-                                    R.string.sketch_perpendicular_preview_hint else R.string.sketch_wall_edit_preview_hint
-                                wallEditSession?.operation == WallEditOperation.PERPENDICULAR -> R.string.sketch_perpendicular_pick_reference
-                                wallEditSession != null -> R.string.sketch_extend_pick_first
-                                currentMode == SketchMode.DIMENSION -> if (angularDimension) R.string.sketch_angle_creation_hint else R.string.sketch_dimension_hint
-                                currentMode == SketchMode.PAN -> R.string.sketch_pan_hint
-                                currentMode == SketchMode.STAIR -> R.string.stair_hint
-                                currentMode == SketchMode.ROOM -> R.string.room_hint
-                                currentMode == SketchMode.NOTE -> R.string.sketch_note_hint
-                                currentMode == SketchMode.LINE -> R.string.sketch_line_hint
-                                currentMode == SketchMode.BOARD -> if (sketchView.boardFloor) R.string.floor_hint else R.string.board_hint
-                                currentMode == SketchMode.WALL -> R.string.sketch_wall_chain_hint
-                                else -> R.string.sketch_selection_gestures_hint
-                            })
-                        }
-                        Text(guidanceText)
+                        guidanceRevision
+                        val guidanceText = guidanceNotice ?: guidanceTextFor(
+                            com.example.boschlaser.ui.sketchGuidance(sketchView.editorState(), sketchView.boardFloor))
+                        if (guidanceText != null) Text(guidanceText)
                     },
                     properties = {
                         val room = selectedRoom
@@ -559,15 +584,15 @@ class SketchActivity : AppCompatActivity() {
                             }
                         }
                     },
-                    dialogs = { Settings(); FaceDistanceDialog(); RoomDialogs(); NoteCreateDialog() })
+                    dialogs = { Settings(); FaceDistanceDialog(); RoomDialogs(); NoteCreateDialog(); HelpDialog() })
             }
         }, FrameLayout.LayoutParams(-1, -1))
         setContentView(root)
         ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
             systemTopInset = bars.top
-            systemBottomInset = bars.bottom
-            sketchView.setMagnifierTopOffset(systemTopInset + resources.getDimension(R.dimen.sketch_magnifier_top_offset))
+            systemBottomInset = maxOf(bars.bottom, ime.bottom)
             insets
         }
         ViewCompat.requestApplyInsets(root)
@@ -578,9 +603,8 @@ class SketchActivity : AppCompatActivity() {
     private fun screenStyle() = SketchScreenStyle(
         colorResource(R.color.sketch_toolbar_background), dimensionResource(R.dimen.sketch_toolbar_elevation),
         dimensionResource(R.dimen.sketch_edit_toolbar_height),
-        dimensionResource(R.dimen.sketch_actions_top),
-        dimensionResource(R.dimen.sketch_actions_end), dimensionResource(R.dimen.sketch_actions_height),
-        dimensionResource(R.dimen.sketch_selection_actions_end), dimensionResource(R.dimen.sketch_selection_actions_width),
+        dimensionResource(R.dimen.sketch_actions_end),
+        dimensionResource(R.dimen.sketch_selection_actions_end),
         dimensionResource(R.dimen.sketch_bottom_margin), dimensionResource(R.dimen.sketch_properties_horizontal_margin),
         dimensionResource(R.dimen.sketch_properties_gap),
     )
@@ -593,16 +617,11 @@ class SketchActivity : AppCompatActivity() {
         drawingThicknessVisible = false
         if (mode != SketchMode.NOTE) noteDraft = null
         currentMode = mode
+        guidanceNotice = null
         sketchView.setMode(mode)
         drawingControlLine = sketchView.wallControlLine()
         drawingThickness = sketchView.drawingWallThickness()
         ceilingShadowVisible = sketchView.ceilingShadowVisible
-        when (mode) {
-            SketchMode.MEASURE -> toast(getString(R.string.sketch_measure_hint))
-            SketchMode.SPLIT -> toast(getString(R.string.sketch_split_hint))
-            SketchMode.DIMENSION -> toast(getString(R.string.sketch_dimension_hint))
-            else -> Unit
-        }
         when (mode) {
             SketchMode.SELECT -> Unit
             else -> hideProperties()
@@ -615,33 +634,71 @@ class SketchActivity : AppCompatActivity() {
         showSelection(null)
     }
 
-    private fun stopWallJoinMode() = sketchView.stopWallEdit()
+    private fun stopWallJoinMode() { guidanceNotice = null; sketchView.stopWallEdit() }
 
     private fun startWallExtendMode() {
         setMode(SketchMode.SELECT)
         sketchView.startWallEdit(WallEditOperation.EXTEND)
         showSelection(null)
-        toast(getString(R.string.sketch_extend_pick_first))
     }
 
-    private fun stopWallExtendMode() = sketchView.stopWallEdit()
+    private fun stopWallExtendMode() { guidanceNotice = null; sketchView.stopWallEdit() }
 
     private fun startWallPerpendicularMode() {
         setMode(SketchMode.SELECT)
         sketchView.startWallEdit(WallEditOperation.PERPENDICULAR)
         showSelection(null)
-        toast(getString(R.string.sketch_perpendicular_pick_reference))
     }
 
-    private fun stopWallPerpendicularMode() = sketchView.stopWallEdit()
+    private fun stopWallPerpendicularMode() { guidanceNotice = null; sketchView.stopWallEdit() }
+
+    private fun guidanceTextFor(guidance: com.example.boschlaser.ui.SketchGuidance): String? =
+        when (guidance.kind) {
+            com.example.boschlaser.ui.SketchGuidanceKind.NONE -> null
+            com.example.boschlaser.ui.SketchGuidanceKind.BOX_DEPENDENT ->
+                getString(R.string.sketch_box_dependent, guidance.selectedCount, guidance.dependentCount)
+            com.example.boschlaser.ui.SketchGuidanceKind.BOX_SELECTED ->
+                getString(R.string.sketch_box_selected, guidance.selectedCount)
+            com.example.boschlaser.ui.SketchGuidanceKind.BOX_HINT -> getString(R.string.sketch_box_hint)
+            com.example.boschlaser.ui.SketchGuidanceKind.WALL_EDIT_TRIM_PICK_FIRST -> getString(R.string.sketch_trim_pick_first)
+            com.example.boschlaser.ui.SketchGuidanceKind.WALL_EDIT_TRIM_PICK_SECOND -> getString(R.string.sketch_trim_pick_second)
+            com.example.boschlaser.ui.SketchGuidanceKind.WALL_EDIT_TRIM_PREVIEW,
+            com.example.boschlaser.ui.SketchGuidanceKind.WALL_EDIT_EXTEND_PREVIEW ->
+                getString(R.string.sketch_wall_edit_preview_hint)
+            com.example.boschlaser.ui.SketchGuidanceKind.WALL_EDIT_EXTEND_PICK_FIRST -> getString(R.string.sketch_extend_pick_first)
+            com.example.boschlaser.ui.SketchGuidanceKind.WALL_EDIT_EXTEND_PICK_BOUNDARY -> getString(R.string.sketch_extend_pick_boundary)
+            com.example.boschlaser.ui.SketchGuidanceKind.WALL_EDIT_PERPENDICULAR_PICK_REFERENCE ->
+                getString(R.string.sketch_perpendicular_pick_reference)
+            com.example.boschlaser.ui.SketchGuidanceKind.WALL_EDIT_PERPENDICULAR_PICK_MOVABLE ->
+                getString(R.string.sketch_perpendicular_pick_movable)
+            com.example.boschlaser.ui.SketchGuidanceKind.WALL_EDIT_PERPENDICULAR_PREVIEW ->
+                getString(R.string.sketch_perpendicular_preview_hint)
+            com.example.boschlaser.ui.SketchGuidanceKind.DIMENSION_LINEAR_PICK_FIRST -> getString(R.string.sketch_dimension_hint)
+            com.example.boschlaser.ui.SketchGuidanceKind.DIMENSION_LINEAR_PICK_SECOND -> getString(R.string.sketch_dimension_pick_second)
+            com.example.boschlaser.ui.SketchGuidanceKind.DIMENSION_LINEAR_PLACE -> getString(R.string.sketch_dimension_place)
+            com.example.boschlaser.ui.SketchGuidanceKind.DIMENSION_ANGLE_PICK_FIRST -> getString(R.string.sketch_angle_creation_hint)
+            com.example.boschlaser.ui.SketchGuidanceKind.DIMENSION_ANGLE_PICK_SECOND -> getString(R.string.sketch_angle_pick_second)
+            com.example.boschlaser.ui.SketchGuidanceKind.DIMENSION_ANGLE_PLACE -> getString(R.string.sketch_angle_place)
+            com.example.boschlaser.ui.SketchGuidanceKind.WALL_CHAIN -> getString(R.string.sketch_wall_chain_hint)
+            com.example.boschlaser.ui.SketchGuidanceKind.MEASURE_START -> getString(R.string.sketch_measure_hint)
+            com.example.boschlaser.ui.SketchGuidanceKind.MEASURE_END -> getString(R.string.sketch_measure_end_hint)
+            com.example.boschlaser.ui.SketchGuidanceKind.MEASURE_NEXT -> getString(R.string.sketch_measure_next_hint)
+            com.example.boschlaser.ui.SketchGuidanceKind.SPLIT -> getString(R.string.sketch_split_hint)
+            com.example.boschlaser.ui.SketchGuidanceKind.DOOR -> getString(R.string.sketch_place_door_hint)
+            com.example.boschlaser.ui.SketchGuidanceKind.WINDOW -> getString(R.string.sketch_place_window_hint)
+            com.example.boschlaser.ui.SketchGuidanceKind.COLUMN -> getString(R.string.sketch_place_column_hint)
+            com.example.boschlaser.ui.SketchGuidanceKind.BOARD -> getString(R.string.board_hint)
+            com.example.boschlaser.ui.SketchGuidanceKind.FLOOR -> getString(R.string.floor_hint)
+            com.example.boschlaser.ui.SketchGuidanceKind.STAIR -> getString(R.string.stair_hint)
+            com.example.boschlaser.ui.SketchGuidanceKind.ROOM -> getString(R.string.room_hint)
+            com.example.boschlaser.ui.SketchGuidanceKind.NOTE -> getString(R.string.sketch_note_hint)
+            com.example.boschlaser.ui.SketchGuidanceKind.LINE -> getString(R.string.sketch_line_hint)
+        }
 
     private fun handleWallEditUpdate(update: WallEditUpdate) {
+        if (update.status == null) return
         val message = when (update.status) {
-            null -> when (update.operation) {
-                WallEditOperation.EXTEND -> R.string.sketch_extend_pick_boundary
-                WallEditOperation.PERPENDICULAR -> R.string.sketch_perpendicular_pick_movable
-                else -> null
-            }
+            null -> return
             WallEditStatus.SUCCESS -> when (update.operation) {
                 WallEditOperation.TRIM -> R.string.sketch_trim_success
                 WallEditOperation.EXTEND -> R.string.sketch_extend_success
@@ -649,7 +706,7 @@ class SketchActivity : AppCompatActivity() {
             }
             WallEditStatus.SAME_WALL -> R.string.sketch_edit_different_walls
             WallEditStatus.WALL_NOT_FOUND -> if (update.operation == WallEditOperation.EXTEND)
-                R.string.sketch_edit_wall_changed else null
+                R.string.sketch_edit_wall_changed else return
             WallEditStatus.PARALLEL -> when (update.operation) {
                 WallEditOperation.TRIM -> R.string.sketch_trim_parallel
                 WallEditOperation.EXTEND -> R.string.sketch_extend_parallel
@@ -663,14 +720,41 @@ class SketchActivity : AppCompatActivity() {
                 WallEditOperation.PERPENDICULAR -> R.string.sketch_perpendicular_conflict
             }
         }
-        if (message != null) toast(getString(message))
+        val text = getString(message)
+        toast(text)
+        guidanceNotice = if (update.status == WallEditStatus.SUCCESS) null else text
     }
 
+    private fun deletionControls(): com.example.boschlaser.ui.SketchDeleteControls {
+        val state = sketchView.editorState()
+        return com.example.boschlaser.ui.sketchDeleteControls(sketchView.renderDocument(), state.selection,
+            selectedBoardVertex, selectedLineVertex, state.boxSelection != null,
+            state.boxSelection?.selected?.size ?: 0, state.selectedRoomId, ToolType.valueOf(currentMode.name))
+    }
+
+    private fun SketchSelection?.toCoreSelection(): com.example.boschlaser.shared.editor.Selection? = when (this) {
+        null -> null
+        is SketchSelection.Decoration -> com.example.boschlaser.shared.editor.Selection.Decoration(id)
+        is SketchSelection.Stair -> com.example.boschlaser.shared.editor.Selection.Stair(id)
+        is SketchSelection.Board -> com.example.boschlaser.shared.editor.Selection.Board(id)
+        is SketchSelection.Floor -> com.example.boschlaser.shared.editor.Selection.Floor(id)
+        is SketchSelection.Wall -> com.example.boschlaser.shared.editor.Selection.Wall(wall.id)
+        is SketchSelection.Column -> com.example.boschlaser.shared.editor.Selection.Column(column.id)
+        is SketchSelection.Opening -> com.example.boschlaser.shared.editor.Selection.Opening(opening.id)
+        is SketchSelection.Dimension -> com.example.boschlaser.shared.editor.Selection.Dimension(id)
+        is SketchSelection.Note -> com.example.boschlaser.shared.editor.Selection.Note(id)
+        is SketchSelection.Line -> com.example.boschlaser.shared.editor.Selection.Line(id)
+    }
+
+    private fun propertyIdentityFor(selection: SketchSelection?): String? =
+        com.example.boschlaser.ui.sketchPropertyIdentity(projectId, selection.toCoreSelection(),
+            selectedRoom?.label?.id)
+
     private fun showSelection(selection: SketchSelection?) {
+        propertyRefreshTick++
+        val identity = propertyIdentityFor(selection)
+        val identityChanged = identity != propertyPanelIdentity
         propertySelection = selection
-        propertyPanelResetKey++
-        animatePropertyDismiss = false
-        hasSelection = selection != null
         selectionActionTarget = when {
             currentMode != SketchMode.SELECT -> SelectionActionTarget.NONE
             selection is SketchSelection.Wall -> SelectionActionTarget.WALL
@@ -678,11 +762,19 @@ class SketchActivity : AppCompatActivity() {
             selection is SketchSelection.Opening && selection.opening.type == SketchOpeningType.DOOR -> SelectionActionTarget.DOOR
             else -> SelectionActionTarget.NONE
         }
-        if (selection is SketchSelection.Dimension || currentMode != SketchMode.SELECT) {
-            hideProperties()
-        } else if (selection == null) {
-            hideProperties()
-        } else propertyPanelVisible = true
+        if (identityChanged) {
+            propertyPanelIdentity = identity
+            propertyPanelResetKey++
+            animatePropertyDismiss = false
+            if (selection is SketchSelection.Dimension || currentMode != SketchMode.SELECT) {
+                hideProperties()
+            } else if (selection == null || selectedRoom != null) {
+                hideProperties()
+            } else propertyPanelVisible = true
+        } else {
+            if (selection is SketchSelection.Dimension || currentMode != SketchMode.SELECT) hideProperties()
+            else if (selection == null) hideProperties()
+        }
     }
 
     @Composable
@@ -809,6 +901,7 @@ class SketchActivity : AppCompatActivity() {
 
     @Composable
     private fun Properties() {
+        propertyRefreshTick
         val selection = propertySelection
         val title = when (selection) {
             is SketchSelection.Decoration -> getString(R.string.sketch_tool_decoration)
@@ -920,6 +1013,22 @@ class SketchActivity : AppCompatActivity() {
                 onSetLeader = { leader -> sketchView.setNoteLeader(id, leader); revision++ },
                 showTitle = false,
                 onSaveHeight = { height -> sketchView.updateNoteHeight(id, height).also { if (it) revision++ } })
+        }
+    }
+
+    @Composable
+    private fun HelpDialog() {
+        if (!helpVisible) return
+        MaterialTheme(colorScheme = lightColorScheme(primary = colorResource(R.color.sketch_tool_active))) {
+            AlertDialog(onDismissRequest = { helpVisible = false }, confirmButton = {},
+                dismissButton = {
+                    TextButton(onClick = { helpVisible = false }) { Text(getString(R.string.sketch_settings_cancel)) }
+                }, title = { Text(getString(R.string.sketch_help)) }, text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(getString(R.string.sketch_selection_gestures_hint))
+                        Text(getString(R.string.sketch_pan_hint))
+                    }
+                })
         }
     }
 

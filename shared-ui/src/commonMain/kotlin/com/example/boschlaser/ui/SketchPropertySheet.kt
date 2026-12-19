@@ -9,8 +9,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -51,6 +54,7 @@ internal fun sketchPanelDragStarts(dx: Float, dy: Float, touchSlop: Float): Bool
 internal fun sketchPanelDragAlpha(distance: Float, height: Float): Float =
     (1f - distance.coerceAtLeast(0f) / height.coerceAtLeast(1f)).coerceIn(0.35f, 1f)
 internal fun sketchPanelDismissDistance(height: Float, minimum: Float): Float = max(minimum, height * 0.18f)
+internal fun sketchPanelDragAllowedAtScroll(scrollValue: Int): Boolean = scrollValue <= 0
 
 /** Full-panel downward drag, preserving child clicks until vertical touch slop is crossed. */
 @Composable
@@ -81,6 +85,8 @@ fun SketchPropertySheet(
     val latestResetKey by rememberUpdatedState(resetKey)
     val density = LocalDensity.current
     val minimumDistance = with(density) { style.minimumDismissDistance.toPx() }
+    val maxHeight = LocalSketchPropertyMaxHeight.current
+    val scrollState = rememberScrollState()
 
     suspend fun settle(target: Float, targetAlpha: Float) {
         val startOffset = offset
@@ -105,9 +111,13 @@ fun SketchPropertySheet(
             alpha = 1f
         }
     }
+    LaunchedEffect(resetKey) {
+        focus.clearFocus(force = true)
+        scrollState.scrollTo(0)
+    }
     if (!visible && !present) return
 
-    Surface(modifier.fillMaxWidth().testTag("sketch-property-sheet")
+    Surface(modifier.fillMaxWidth().then(if (maxHeight != null) Modifier.heightIn(max = maxHeight) else Modifier).testTag("sketch-property-sheet")
         .onSizeChanged { height = it.height.toFloat() }
         .graphicsLayer { translationY = offset; this.alpha = alpha }
         .onGloballyPositioned { coordinates = it }
@@ -116,6 +126,7 @@ fun SketchPropertySheet(
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                 val start = coordinates?.takeIf { it.isAttached }?.localToRoot(down.position) ?: down.position
+                val startedAtTop = sketchPanelDragAllowedAtScroll(scrollState.value)
                 var dragging = false
                 var released = false
                 try {
@@ -131,7 +142,7 @@ fun SketchPropertySheet(
                         val point = coordinates?.takeIf { it.isAttached }?.localToRoot(change.position) ?: change.position
                         val dx = point.x - start.x
                         val dy = point.y - start.y
-                        if (!dragging && sketchPanelDragStarts(dx, dy, touchSlop)) {
+                        if (!dragging && startedAtTop && sketchPanelDragStarts(dx, dy, touchSlop)) {
                             settleJob?.cancel()
                             dragging = true
                         }
@@ -154,7 +165,7 @@ fun SketchPropertySheet(
             }
         }, color = style.background, shape = MaterialTheme.shapes.large, shadowElevation = style.elevation) {
         CompactPropertyPanel {
-            Column(Modifier.padding(start = style.horizontalPadding, end = style.horizontalPadding,
+            Column(Modifier.verticalScroll(scrollState).padding(start = style.horizontalPadding, end = style.horizontalPadding,
                 top = style.topPadding, bottom = style.bottomPadding), verticalArrangement = Arrangement.spacedBy(propertyPanelRowSpacing)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(title, modifier = Modifier.weight(1f), style = TextStyle(color = style.titleColor, fontSize = style.titleSize, fontWeight = FontWeight.SemiBold))

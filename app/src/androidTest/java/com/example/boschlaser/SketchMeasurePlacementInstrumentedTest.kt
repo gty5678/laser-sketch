@@ -98,6 +98,7 @@ class SketchMeasurePlacementInstrumentedTest {
                 loaded
             }
             compose.onNodeWithContentDescription(context.getString(R.string.sketch_tool_measure)).performScrollTo().performClick()
+            compose.onNodeWithText(context.getString(R.string.sketch_measure_hint)).assertIsDisplayed()
             scenario.onActivity { view(it).setGridSnapEnabled(false) }
             fun screen(point: Vec2): Offset {
                 var value = point
@@ -120,6 +121,7 @@ class SketchMeasurePlacementInstrumentedTest {
             assertTarget(start)
             scenario.onActivity { assertNull("First point must stay unconfirmed", view(it).editorState().preview) }
             compose.onNodeWithTag("sketch-canvas").performTouchInput { up() }
+            compose.onNodeWithText(context.getString(R.string.sketch_measure_end_hint)).assertIsDisplayed()
             scenario.onActivity {
                 val state = view(it).editorState()
                 val preview = state.preview as SketchPreview.Measurement
@@ -136,6 +138,7 @@ class SketchMeasurePlacementInstrumentedTest {
             assertTarget(end)
             scenario.onActivity { assertFalse((view(it).editorState().preview as SketchPreview.Measurement).complete) }
             compose.onNodeWithTag("sketch-canvas").performTouchInput { up() }
+            compose.onNodeWithText(context.getString(R.string.sketch_measure_next_hint)).assertIsDisplayed()
             scenario.onActivity {
                 val canvas = view(it)
                 val state = canvas.editorState()

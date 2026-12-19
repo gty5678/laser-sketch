@@ -484,4 +484,18 @@
     <string name="sketch_line_hint">Rectangle: tap opposite corners; Circle: tap center then edge; Polygon: tap vertices and tap the first point to close; Finish ends an open polyline</string>
     <string name="sketch_line_invalid">Enter valid line vertices</string>
     <string name="sketch_settings_ceiling_shadow">Ceiling pale shadow</string>
+    <string name="sketch_object_menu">Object menu</string>
+    <string name="sketch_delete_whole_board">Delete entire board</string>
+    <string name="sketch_delete_whole_ceiling">Delete entire ceiling projection</string>
+    <string name="board_delete_vertex_minimum">At least three vertices must remain</string>
+    <string name="board_delete_vertex_invalid">Deleting would cross or collapse the outline</string>
+    <string name="sketch_properties_action">Properties</string>
+    <string name="sketch_trim_pick_first">Select the first wall to join</string>
+    <string name="sketch_trim_pick_second">Select the second wall to join</string>
+    <string name="sketch_angle_pick_second">Angle reference selected. Pick the second wall\'s control line.</string>
+    <string name="sketch_angle_place">Tap to place the angle dimension.</string>
+    <string name="sketch_measure_end_hint">Measure: tap the end point.</string>
+    <string name="sketch_measure_next_hint">Measured. Tap to start the next measurement; Finish to exit.</string>
+    <string name="sketch_place_column_hint">Place column · tap the canvas</string>
+    <string name="sketch_help">Help</string>
 </resources>

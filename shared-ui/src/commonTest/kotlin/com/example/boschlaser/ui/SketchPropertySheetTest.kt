@@ -28,4 +28,10 @@ class SketchPropertySheetTest {
         assertEquals(90f, sketchPanelDismissDistance(500f, 48f), .00001f)
         assertEquals(48f, sketchPanelDismissDistance(0f, 48f))
     }
+
+    @Test fun onlyTopOfScrolledContentMayStartPanelDismissal() {
+        assertTrue(sketchPanelDragAllowedAtScroll(0))
+        assertFalse(sketchPanelDragAllowedAtScroll(1))
+        assertFalse(sketchPanelDragAllowedAtScroll(400))
+    }
 }

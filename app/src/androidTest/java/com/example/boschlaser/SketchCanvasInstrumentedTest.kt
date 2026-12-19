@@ -56,7 +56,7 @@ class SketchCanvasInstrumentedTest {
         val document = SketchDocument(columns = mapOf(column.id to column))
         compose.runOnIdle { snapshot.value = initial.copy(document = document) }
         assertEquals(Color.Gray, pixel(120, 150))
-        compose.runOnIdle { snapshot.value = snapshot.value.copy(magnifier = SketchMagnifier(column.center, 2.6, 0.0)) }
+        compose.runOnIdle { snapshot.value = snapshot.value.copy(magnifier = SketchMagnifier(column.center, 2.6)) }
         assertEquals(Color.Gray, pixel(88, 84))
         // Sample empty lens background between grid lines, away from the circular column.
         assertEquals(Color.White, pixel(84, 20))
@@ -74,7 +74,7 @@ class SketchCanvasInstrumentedTest {
             snapshot.value = initial.copy(document = SketchDocument(
                 walls = mapOf(first.id to first, second.id to second), openings = mapOf(door.id to door)),
                 viewport = Viewport(1.5, Vec2(0.0, 150.0)),
-                magnifier = SketchMagnifier(first.end, 2.6, 0.0))
+                magnifier = SketchMagnifier(first.end, 2.6))
         }
         compose.onNodeWithTag("canvas").captureToImage()
         compose.runOnIdle { snapshot.value = snapshot.value.copy(viewport = Viewport(1.5, Vec2(-650.0, 160.0))) }

@@ -62,8 +62,7 @@ internal fun IosNumberDialog(title: String, initial: List<Pair<String, Double>>,
 internal fun IosSketchProperties(editor: SketchEditor, accept: (SketchCommand) -> Boolean, update: () -> Unit) {
     val selection = editor.state.selection
     val document = editor.document
-    Column(Modifier.heightIn(max = 330.dp).verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(propertyPanelRowSpacing)) {
+    Column(verticalArrangement = Arrangement.spacedBy(propertyPanelRowSpacing)) {
         when (selection) {
             is Selection.Decoration -> document.decorations[selection.id]?.let { item ->
                 DecorationTools(item, ::label) { accept(UpdateDecorationCommand(it)) }

@@ -32,6 +32,7 @@ data class SketchCanvasSnapshot(
     val background: Color,
     val magnifierStyle: MagnifierDrawingStyle,
     val magnifier: SketchMagnifier? = null,
+    val magnifierPlacement: MagnifierPlacementArea? = null,
 )
 
 /** The host attaches pointer adapters through Modifier and provides localized dimension text. */
@@ -50,8 +51,12 @@ fun SketchCanvas(snapshot: () -> SketchCanvasSnapshot, formatWallLength: (Double
             drawFloorWarning(current.viewport.worldToScreen(anchor), current.style, measurer)
         }
         current.magnifier?.let { magnifier ->
-            drawSketchMagnifier(magnifierDrawingLayout(current.viewport, magnifier, density.toDouble()), current.magnifierStyle) {
-                scene(it)
+            val placement = current.magnifierPlacement ?: MagnifierPlacementArea(
+                androidx.compose.ui.geometry.Rect(0f, 0f, size.width, size.height))
+            magnifierDrawingLayout(current.viewport, magnifier, density.toDouble(), placement)?.let { layout ->
+                drawSketchMagnifier(layout, current.magnifierStyle) {
+                    scene(it)
+                }
             }
         }
     }

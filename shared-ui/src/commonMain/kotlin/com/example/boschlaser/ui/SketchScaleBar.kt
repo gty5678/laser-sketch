@@ -63,8 +63,8 @@ internal fun DrawScope.drawSketchScaleBar(document: SketchDocument, viewport: Vi
     val boxWidth = contentWidth + padding * 2
     val boxHeight = contentHeight + padding * 2
     val left = margin
-    val top = scaleBarTop(bounds?.toolbarBottom?.intValue?.toFloat() ?: 0f,
-        bounds?.controlsTop?.intValue?.toFloat() ?: size.height, boxHeight, margin) ?: return
+    val top = scaleBarTop(bounds?.toolbarBottomPx?.toFloat() ?: 0f,
+        bounds?.controlsTopPx?.toFloat() ?: size.height, boxHeight, margin) ?: return
     val corner = CornerRadius(4.dp.toPx(), 4.dp.toPx())
     drawRoundRect(style.note.background.copy(alpha = 0.9f), Offset(left, top), Size(boxWidth, boxHeight), corner)
     drawRoundRect(style.note.border, Offset(left, top), Size(boxWidth, boxHeight), corner,

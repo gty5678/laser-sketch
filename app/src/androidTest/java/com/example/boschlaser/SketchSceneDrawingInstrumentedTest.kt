@@ -175,6 +175,36 @@ class SketchSceneDrawingInstrumentedTest {
         }
     }
 
+    @Test fun selectedWallShowsOnlyItsOwnAndConnectedControlsAndExportHidesThemAuxiliaries() {
+        val a = Wall("A", Vec2(0.0, 0.0), Vec2(3000.0, 0.0), 240.0)
+        val b = Wall("B", a.end, Vec2(3000.0, 1500.0), 240.0)
+        val c = Wall("C", Vec2(0.0, 2000.0), Vec2(3000.0, 2000.0), 240.0)
+        val document = SketchDocument(walls = linkedMapOf(a.id to a, b.id to b, c.id to c))
+        fun green(bitmap: Bitmap, x: Int, y: Int): Boolean {
+            val pixel = bitmap.getPixel(x, y)
+            return Color.green(pixel) > Color.red(pixel) + 20
+        }
+        render(document, EditorState(tool = ToolType.SELECT, selection = Selection.Wall(a.id)), true) { bitmap, _ ->
+            assertTrue("A selected solid control line", green(bitmap, 120, 50))
+            assertTrue("B connected dashed control line", green(bitmap, 320, 120))
+            assertFalse("Independent C must not show control lines", green(bitmap, 120, 250))
+        }
+        render(document, EditorState(tool = ToolType.SELECT), true) { bitmap, _ ->
+            assertFalse(green(bitmap, 120, 50))
+            assertFalse(green(bitmap, 320, 120))
+            assertFalse(green(bitmap, 120, 250))
+        }
+        render(document, EditorState(tool = ToolType.WALL, selection = Selection.Wall(a.id)), true) { bitmap, _ ->
+            assertFalse("Wall drawing hides global control lines", green(bitmap, 120, 250))
+            assertFalse(green(bitmap, 320, 120))
+        }
+        render(document, EditorState(selection = Selection.Wall(a.id)), false) { bitmap, _ ->
+            assertFalse("Export omits interaction controls", green(bitmap, 120, 50))
+            assertFalse(green(bitmap, 320, 120))
+            assertFalse(green(bitmap, 120, 250))
+        }
+    }
+
     @Test fun pendingMeasurementStartDrawsOnlyMovingPointWithoutDistanceAndIsAbsentFromExport() {
         val point = Vec2(1500.0, 1000.0)
         val state = EditorState(tool = ToolType.MEASURE, snap = SnapResult(point, SnapType.NONE), magnifierTarget = point)

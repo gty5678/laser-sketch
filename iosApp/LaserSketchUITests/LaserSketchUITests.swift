@@ -16,6 +16,17 @@ final class LaserSketchUITests: XCTestCase {
         app.buttons.matching(NSPredicate(format: "label == %@", text)).firstMatch
     }
 
+    private func assertSketchCounts(_ expected: String, timeout: TimeInterval = 5,
+                                    file: StaticString = #filePath, line: UInt = #line) {
+        let help = button("Help")
+        XCTAssertTrue(help.waitForExistence(timeout: timeout), file: file, line: line)
+        help.tap()
+        let count = app.staticTexts[expected]
+        let found = count.waitForExistence(timeout: timeout)
+        if button("Cancel").exists { button("Cancel").tap() }
+        XCTAssertTrue(found, file: file, line: line)
+    }
+
     private func createSketch() {
         let new = button("New sketch")
         XCTAssertTrue(new.waitForExistence(timeout: 15))
@@ -58,7 +69,7 @@ final class LaserSketchUITests: XCTestCase {
         for (x, y) in corners {
             point(x, y).tap()
         }
-        XCTAssertTrue(app.staticTexts["Walls: 4 · Openings: 0 · Columns: 0"].waitForExistence(timeout: 5))
+        assertSketchCounts("Walls: 4 · Openings: 0 · Columns: 0")
         selectRoomTool()
         point(0.5, 0.52).tap()
         XCTAssertFalse(app.textViews.firstMatch.exists)
@@ -112,7 +123,7 @@ final class LaserSketchUITests: XCTestCase {
         point(0.5, 0.40).tap()
         XCTAssertTrue(button("Delete").waitForExistence(timeout: 5))
         button("Delete").tap()
-        XCTAssertTrue(app.staticTexts["Walls: 3 · Openings: 0 · Columns: 0"].waitForExistence(timeout: 5))
+        assertSketchCounts("Walls: 3 · Openings: 0 · Columns: 0")
         point(0.5, 0.52).tap()
         XCTAssertTrue(app.staticTexts["Room properties"].firstMatch.waitForExistence(timeout: 5))
         let openRoom = XCTAttachment(screenshot: app.screenshot())
@@ -206,8 +217,7 @@ final class LaserSketchUITests: XCTestCase {
         point(0.25, 0.48).tap()
         point(0.75, 0.48).tap()
         button("Finish").tap()
-        let oneWall = app.staticTexts["Walls: 1 · Openings: 0 · Columns: 0"]
-        XCTAssertTrue(oneWall.waitForExistence(timeout: 5))
+        assertSketchCounts("Walls: 1 · Openings: 0 · Columns: 0")
 
         let boxSelect = app.descendants(matching: .any).matching(identifier: "Box Select").firstMatch
         XCTAssertTrue(boxSelect.waitForExistence(timeout: 5))
@@ -223,9 +233,9 @@ final class LaserSketchUITests: XCTestCase {
         right.press(forDuration: 0.1, thenDragTo: left)
         XCTAssertTrue(app.staticTexts["Selected: 1"].waitForExistence(timeout: 5))
         button("Delete").tap()
-        XCTAssertTrue(app.staticTexts["Walls: 0 · Openings: 0 · Columns: 0"].waitForExistence(timeout: 5))
+        assertSketchCounts("Walls: 0 · Openings: 0 · Columns: 0")
         button("Undo").tap()
-        XCTAssertTrue(oneWall.waitForExistence(timeout: 5))
+        assertSketchCounts("Walls: 1 · Openings: 0 · Columns: 0")
     }
 
     func testWallPlacementUndoAndSavedProjectSurvivesRelaunch() throws {
@@ -242,9 +252,9 @@ final class LaserSketchUITests: XCTestCase {
         let oldPixels = before.cropping(to: region)!.dataProvider!.data! as Data
         let newPixels = after.cropping(to: region)!.dataProvider!.data! as Data
         XCTAssertNotEqual(oldPixels, newPixels, "Committed geometry must repaint before navigation or zoom")
-        XCTAssertTrue(app.staticTexts["Walls: 1 · Openings: 0 · Columns: 0"].waitForExistence(timeout: 5))
+        assertSketchCounts("Walls: 1 · Openings: 0 · Columns: 0")
         button("Undo").tap()
-        XCTAssertTrue(app.staticTexts["Walls: 0 · Openings: 0 · Columns: 0"].waitForExistence(timeout: 5))
+        assertSketchCounts("Walls: 0 · Openings: 0 · Columns: 0")
         button("Redo").tap()
         button("Finish").tap()
         button("Save and close").tap()
@@ -258,7 +268,7 @@ final class LaserSketchUITests: XCTestCase {
         project.tap()
         button("Floor sketch").tap()
         XCTAssertTrue(button("Settings").waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["Walls: 1 · Openings: 0 · Columns: 0"].waitForExistence(timeout: 5))
+        assertSketchCounts("Walls: 1 · Openings: 0 · Columns: 0")
         let attachment = XCTAttachment(screenshot: app.screenshot())
         attachment.name = "Restored shared sketch"
         attachment.lifetime = .keepAlways
@@ -293,11 +303,12 @@ final class LaserSketchUITests: XCTestCase {
         previewAttachment.name = "Dimension placement"
         previewAttachment.lifetime = .keepAlways
         add(previewAttachment)
-        XCTAssertTrue(app.staticTexts["Dimensions: 1"].waitForExistence(timeout: 5))
+        assertSketchCounts("Dimensions: 1")
         selectTool("Select", from: toolbarLeft, to: toolbarRight)
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.48)).tap()
         let beforeDrive = app.screenshot().image.cgImage!
-        dimension.tap()
+        // Tap the numeric label above the dimension line, not the line itself.
+        dimension.withOffset(CGVector(dx: 0, dy: -24)).tap()
         XCTAssertTrue(app.staticTexts["Distance (mm)"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
         // The shared distance dialog selects its entire initial value on focus.
@@ -308,7 +319,7 @@ final class LaserSketchUITests: XCTestCase {
         driven.lifetime = .keepAlways
         add(driven)
         XCTAssertFalse(app.staticTexts["Invalid value or geometry conflict. Adjust the value and retry."].exists)
-        XCTAssertTrue(app.staticTexts["Dimensions: 1"].exists)
+        assertSketchCounts("Dimensions: 1")
         let afterDrive = app.screenshot().image.cgImage!
         let edge = CGRect(x: CGFloat(beforeDrive.width) * 0.72, y: CGFloat(beforeDrive.height) * 0.47,
                           width: CGFloat(beforeDrive.width) * 0.03, height: CGFloat(beforeDrive.height) * 0.02)
@@ -334,7 +345,8 @@ final class LaserSketchUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Invalid value or geometry conflict. Adjust the value and retry."].waitForExistence(timeout: 5))
         button("Cancel").tap()
         button("Settings").tap()
-        XCTAssertTrue(app.staticTexts["Grid spacing (mm)"].waitForExistence(timeout: 5) || app.textFields["Grid spacing (mm)"].exists)
+        let gridLabel = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Grid spacing (mm)")).firstMatch
+        XCTAssertTrue(gridLabel.waitForExistence(timeout: 5))
         button("Cancel").tap()
         XCTAssertTrue(button("Save and close").exists)
     }
@@ -420,7 +432,7 @@ final class LaserSketchUITests: XCTestCase {
         XCTAssertTrue(button("Floor sketch").waitForExistence(timeout: 15))
         XCTAssertTrue(app.staticTexts["跨平台样本"].firstMatch.exists)
         button("Floor sketch").tap()
-        XCTAssertTrue(app.staticTexts["Walls: 0 · Openings: 0 · Columns: 0"].waitForExistence(timeout: 10))
+        assertSketchCounts("Walls: 0 · Openings: 0 · Columns: 0", timeout: 10)
         button("Save and close").tap()
         button("Back").tap()
         app.terminate()

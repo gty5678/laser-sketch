@@ -74,6 +74,54 @@ class SketchActivityToolbarInstrumentedTest {
         }
     }
 
+    @Test fun guidanceFollowsToolStepsAndClearsSelectionExplainers() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val services = ProjectServices.get(context)
+        val project = runBlocking { services.createSketch("Guidance fixture").await() }
+        val scenario = ActivityScenario.launch<SketchActivity>(Intent(context, SketchActivity::class.java)
+            .putExtra(SketchActivity.EXTRA_PROJECT_ID, project.manifest.projectId))
+        try {
+            fun tool(label: Int) = compose.onNodeWithContentDescription(context.getString(label)).performScrollTo()
+            compose.waitUntil(5000) {
+                var loaded = false
+                scenario.onActivity { activity ->
+                    val field = SketchActivity::class.java.getDeclaredField("sketchView").apply { isAccessible = true }
+                    loaded = (field.get(activity) as SketchView).isEnabled
+                }
+                loaded
+            }
+            compose.onNodeWithText(context.getString(R.string.sketch_selection_gestures_hint)).assertDoesNotExist()
+            tool(R.string.sketch_tool_measure).performClick()
+            compose.onNodeWithText(context.getString(R.string.sketch_measure_hint)).assertIsDisplayed()
+            val canvas = compose.onNodeWithTag("sketch-canvas")
+            canvas.performTouchInput { click(Offset(width * .35f, height * .45f)) }
+            compose.onNodeWithText(context.getString(R.string.sketch_measure_end_hint)).assertIsDisplayed()
+            canvas.performTouchInput { click(Offset(width * .65f, height * .55f)) }
+            compose.onNodeWithText(context.getString(R.string.sketch_measure_next_hint)).assertIsDisplayed()
+            tool(R.string.sketch_tool_pan).performClick()
+            compose.onNodeWithText(context.getString(R.string.sketch_pan_hint)).assertDoesNotExist()
+            compose.onNodeWithText(context.getString(R.string.sketch_measure_hint)).assertDoesNotExist()
+            tool(R.string.sketch_tool_split).performClick()
+            compose.onNodeWithText(context.getString(R.string.sketch_split_hint)).assertIsDisplayed()
+            tool(R.string.sketch_tool_door).performClick()
+            compose.onNodeWithText(context.getString(R.string.sketch_place_door_hint)).assertIsDisplayed()
+            tool(R.string.sketch_tool_window).performClick()
+            compose.onNodeWithText(context.getString(R.string.sketch_place_window_hint)).assertIsDisplayed()
+            tool(R.string.sketch_tool_line).performClick()
+            compose.onNodeWithText(context.getString(R.string.sketch_line_hint)).assertIsDisplayed()
+            tool(R.string.sketch_tool_dimension).performClick()
+            compose.onNodeWithText(context.getString(R.string.sketch_dimension_hint)).assertIsDisplayed()
+            compose.onNodeWithContentDescription(context.getString(R.string.sketch_angle_properties)).performClick()
+            compose.onNodeWithText(context.getString(R.string.sketch_angle_creation_hint)).assertIsDisplayed()
+            tool(R.string.sketch_tool_select).performClick()
+            compose.onNodeWithText(context.getString(R.string.sketch_selection_gestures_hint)).assertDoesNotExist()
+            compose.onNodeWithContentDescription(context.getString(R.string.sketch_help)).assertIsDisplayed()
+        } finally {
+            finishAndCloseScenario(scenario)
+            runBlocking { services.flush().await(); services.delete(project.manifest.projectId).await() }
+        }
+    }
+
     private fun assertCompactReferenceSwitch() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val prefix = context.getString(R.string.wall_control_line_label)

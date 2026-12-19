@@ -8,7 +8,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Button
 import androidx.compose.material3.Text
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -116,6 +120,36 @@ class SketchPropertySheetInstrumentedTest {
             compose.mainClock.advanceTimeBy(300)
             assertEquals(initial, sheet().fetchSemanticsNode().boundsInRoot)
             compose.runOnIdle { assertTrue(present.value); assertEquals(0, dismissals) }
+        } finally { compose.mainClock.autoAdvance = true }
+    }
+
+    @Test fun sameIdentityRefreshKeepsDraftWhileNewIdentityRebuildsIt() {
+        compose.setContent {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+                SketchPropertySheet(visible.value, resetKey.value, animateDismiss.value, "Properties fixture",
+                    SketchPropertySheetStyle(Color.White, Color.Black, 17.sp, 16.dp, 12.dp, 14.dp, 14.dp, 48.dp),
+                    with(LocalDensity.current) { 8.dp.toPx() },
+                    onDismiss = { dismissals++; animateDismiss.value = true; visible.value = false },
+                    onPresenceChanged = { present.value = it }, modifier = Modifier.width(260.dp)) {
+                    key(resetKey.value) {
+                        var draft by remember { mutableStateOf(0) }
+                        Button(onClick = { draft++ }, modifier = Modifier.testTag("draft")) { Text("Draft $draft") }
+                    }
+                }
+            }
+        }
+        compose.onNodeWithTag("draft").performClick()
+        compose.onNodeWithText("Draft 1").assertIsDisplayed()
+        compose.runOnIdle { visible.value = true }
+        compose.onNodeWithText("Draft 1").assertIsDisplayed()
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.runOnIdle { animateDismiss.value = true; visible.value = false }
+            compose.mainClock.advanceTimeBy(80)
+            compose.runOnIdle { resetKey.value++; animateDismiss.value = false; visible.value = true }
+            compose.mainClock.advanceTimeByFrame()
+            compose.onNodeWithText("Draft 0").assertIsDisplayed()
+            compose.runOnIdle { assertTrue(present.value) }
         } finally { compose.mainClock.autoAdvance = true }
     }
 }

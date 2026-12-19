@@ -127,16 +127,6 @@ internal fun DrawScope.drawSketchScene(document: SketchDocument, state: EditorSt
                 style = Stroke(style.selectedControls.widthPx))
         }
     }
-    (selection as? Selection.Wall)?.let { document.walls[it.id] }?.let {
-        drawSketchWallControls(it, viewport, true, style.selectedControls)
-        val selectedLine = com.example.boschlaser.shared.geometry.WallGeometry.referenceLine(it)
-        document.walls.values.filter { other -> other.id != it.id && (
-            Geometry.distanceToSegment(other.start, selectedLine) < .1 ||
-            Geometry.distanceToSegment(other.end, selectedLine) < .1 ||
-            Geometry.distanceToSegment(it.start, com.example.boschlaser.shared.geometry.WallGeometry.referenceLine(other)) < .1 ||
-            Geometry.distanceToSegment(it.end, com.example.boschlaser.shared.geometry.WallGeometry.referenceLine(other)) < .1)
-        }.forEach { connected -> drawSketchWallControls(connected, viewport, false, style.controls) }
-    }
     document.columns.values.forEach {
         drawSketchColumn(it, viewport, highlighted(Selection.Column(it.id)),
             options.showColumnRotation && box == null && state.tool == ToolType.SELECT, options.showColumnCenter,
@@ -239,9 +229,14 @@ internal fun DrawScope.drawSketchScene(document: SketchDocument, state: EditorSt
                 if (index == 0) style.fixedReferenceLabel else style.movingReferenceLabel, measurer, style.label)
         }
     }
-    if (state.tool == ToolType.WALL || selection is Selection.Wall) {
-        document.walls.values.forEach { drawSketchWallControls(it, viewport, false, style.controls) }
+    val wallControls = sketchWallControlPlan(document.walls.values, state.selection, state.tool, options.showSelection)
+    wallControls.connected.forEach { connected ->
+        val selected = wallControls.selected
+        drawSketchWallControls(connected, viewport, false, style.controls,
+            skipStart = connected.start == selected?.start || connected.start == selected?.end,
+            skipEnd = connected.end == selected?.start || connected.end == selected?.end)
     }
+    wallControls.selected?.let { drawSketchWallControls(it, viewport, true, style.selectedControls) }
     when (val preview = state.preview) {
         is SketchPreview.Decoration -> drawSketchDecoration(preview.decoration, viewport, style.selectedControls.line, style.selectedControls.widthPx)
         is SketchPreview.Stair -> {
@@ -282,7 +277,8 @@ internal fun DrawScope.drawSketchScene(document: SketchDocument, state: EditorSt
         is SketchPreview.Line -> drawSketchLineworkPreview(preview, viewport, style)
         null -> Unit
     }
-    if (state.tool == ToolType.DIMENSION || (state.tool == ToolType.MEASURE && state.preview == null)) {
+    if (state.tool == ToolType.DIMENSION || state.tool == ToolType.WALL ||
+        (state.tool == ToolType.MEASURE && state.preview == null)) {
         state.snap?.let { drawSketchControlPoint(it.point, viewport, style.selectedControls.point) }
     }
 }

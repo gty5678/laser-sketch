@@ -484,4 +484,18 @@
     <string name="sketch_line_hint">長方形點對角兩點；圓形點圓心與邊緣；多邊形逐點並點首點閉合；完成提交開放折線</string>
     <string name="sketch_line_invalid">請輸入有效的線條頂點</string>
     <string name="sketch_settings_ceiling_shadow">天棚淡陰影</string>
+    <string name="sketch_object_menu">物件選單</string>
+    <string name="sketch_delete_whole_board">刪除整塊板</string>
+    <string name="sketch_delete_whole_ceiling">刪除整條天棚投影</string>
+    <string name="board_delete_vertex_minimum">至少保留三個頂點</string>
+    <string name="board_delete_vertex_invalid">刪除會使輪廓交叉或退化</string>
+    <string name="sketch_properties_action">屬性</string>
+    <string name="sketch_trim_pick_first">請選擇要連接的第一面牆</string>
+    <string name="sketch_trim_pick_second">請選擇要連接的第二面牆</string>
+    <string name="sketch_angle_pick_second">已選角度基準牆，請選擇第二面牆的控制線</string>
+    <string name="sketch_angle_place">點選放置角度標註</string>
+    <string name="sketch_measure_end_hint">測距：點選終點</string>
+    <string name="sketch_measure_next_hint">已測距。點選開始下一次測量；完成退出</string>
+    <string name="sketch_place_column_hint">放置柱 · 點選畫布</string>
+    <string name="sketch_help">說明</string>
 </resources>
