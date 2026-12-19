@@ -23,8 +23,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.AbstractComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import com.example.boschlaser.ui.SketchSceneStyle
-import com.example.boschlaser.ui.sketchCanRedo
-import com.example.boschlaser.ui.sketchCanUndo
 import com.example.boschlaser.ui.SketchSceneOptions
 import com.example.boschlaser.ui.sketchExportViewport
 import com.example.boschlaser.ui.drawSketchScene
@@ -443,8 +441,8 @@ class SketchView @JvmOverloads constructor(
     }
 
     fun redo(): Boolean {
+        if (!editor.canRedoPlacement) return false
         onToolFailure?.invoke(null)
-        if (!sketchCanRedo(editor.state, editor.canRedo)) return false
         if (!editor.redo()) return false
         clearSelection()
         requestRender()
@@ -452,9 +450,9 @@ class SketchView @JvmOverloads constructor(
         return true
     }
 
-    fun canUndo(): Boolean = sketchCanUndo(editor.state, editor.canUndo)
+    fun canUndo(): Boolean = editor.canUndoPlacement
 
-    fun canRedo(): Boolean = sketchCanRedo(editor.state, editor.canRedo)
+    fun canRedo(): Boolean = editor.canRedoPlacement
 
     fun undoPlacement(): Boolean {
         onToolFailure?.invoke(null)

@@ -1,7 +1,10 @@
 package com.example.boschlaser.ui
 
 import com.example.boschlaser.shared.editor.BoxSelection
+import com.example.boschlaser.shared.editor.DimensionGesture
 import com.example.boschlaser.shared.editor.EditorState
+import com.example.boschlaser.shared.editor.SelectionGesture
+import com.example.boschlaser.shared.editor.SelectionGestureTarget
 import com.example.boschlaser.shared.editor.Selection
 import com.example.boschlaser.shared.editor.SketchEditor
 import com.example.boschlaser.shared.editor.SketchPreview
@@ -25,11 +28,17 @@ import com.example.boschlaser.shared.model.RectColumn
 import com.example.boschlaser.shared.model.SketchDocument
 import com.example.boschlaser.shared.model.SketchLine
 import com.example.boschlaser.shared.model.Stair
+import com.example.boschlaser.shared.model.StairDirection
+import com.example.boschlaser.shared.model.StairShape
+import com.example.boschlaser.shared.model.RoomLabel
 import com.example.boschlaser.shared.model.Wall
+import com.example.boschlaser.shared.model.WallFaceReference
+import com.example.boschlaser.shared.model.WallFaceSide
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class SketchToolMappingTest {
@@ -361,10 +370,148 @@ class SketchToolMappingTest {
         assertFalse(sketchCanRedo(draftState, documentCanRedo = true))
         assertFalse(sketchCanRedo(draftState.copy(tool = ToolType.WALL), documentCanRedo = true))
         assertFalse(sketchCanRedo(draftState.copy(preview = null, boardPoints = quad), documentCanRedo = true))
-        assertTrue(sketchCanUndo(EditorState(preview = SketchPreview.Measurement(
+        assertTrue(sketchCanUndo(EditorState(tool = ToolType.MEASURE, preview = SketchPreview.Measurement(
+            com.example.boschlaser.shared.geometry.Segment2(Vec2(0.0, 0.0), Vec2(100.0, 0.0)))), false))
+        assertFalse(sketchCanUndo(EditorState(tool = ToolType.WALL, preview = SketchPreview.Wall(
             com.example.boschlaser.shared.geometry.Segment2(Vec2(0.0, 0.0), Vec2(100.0, 0.0)))), false))
         assertFalse(sketchHasUnfinishedDraft(EditorState(tool = ToolType.SELECT, selection = Selection.Wall("wall"))))
         assertTrue(sketchHasUnfinishedDraft(EditorState(tool = ToolType.SELECT,
             wallEditSession = WallEditSession(WallEditOperation.TRIM))))
+    }
+
+    @Test fun undoAndRedoModelPredicatesAreToolAwareAndBlockActiveEdits() {
+        val historyTrue = listOf(
+            Triple(EditorState(), true, "SELECT history"),
+            Triple(EditorState(tool = ToolType.WALL), false, "WALL history without draft"),
+            Triple(EditorState(tool = ToolType.MEASURE), false, "MEASURE history without preview"),
+            Triple(EditorState(tool = ToolType.BOARD), true, "BOARD history without points"),
+            Triple(EditorState(tool = ToolType.DIMENSION), true, "DIMENSION history"),
+            Triple(EditorState(tool = ToolType.NOTE), true, "NOTE history"),
+            Triple(EditorState(tool = ToolType.LINE), true, "LINE history"),
+            Triple(EditorState(tool = ToolType.STAIR), true, "STAIR history"),
+        )
+        for ((state, expected, label) in historyTrue) {
+            assertEquals(expected, sketchCanUndo(state, documentCanUndo = true), label)
+        }
+        val draftStates = listOf(
+            EditorState(tool = ToolType.WALL, wallAnchor = Vec2(0.0, 0.0)) to true,
+            EditorState(tool = ToolType.WALL, wallChainStarts = listOf(Vec2(0.0, 0.0))) to false,
+            EditorState(tool = ToolType.BOARD, boardPoints = quad) to true,
+            EditorState(tool = ToolType.LINE, linePoints = quad) to true,
+            EditorState(tool = ToolType.LINE, linePending = Vec2(0.0, 0.0)) to true,
+            EditorState(tool = ToolType.DIMENSION, dimensionFirst = WallFaceReference("wall", WallFaceSide.CENTER)) to true,
+            EditorState(tool = ToolType.NOTE, preview = SketchPreview.Note(Vec2(0.0, 0.0))) to true,
+            EditorState(tool = ToolType.STAIR, stairAnchor = Vec2(0.0, 0.0)) to true,
+            EditorState(tool = ToolType.MEASURE, preview = SketchPreview.Measurement(
+                com.example.boschlaser.shared.geometry.Segment2(Vec2(0.0, 0.0), Vec2(100.0, 0.0)))) to true,
+            EditorState(tool = ToolType.BOARD, boardPoints = quad) to true,
+        )
+        for ((state, expected) in draftStates) {
+            assertEquals(expected, sketchCanUndo(state, documentCanUndo = false), state.tool.name)
+        }
+        assertFalse(sketchCanUndo(EditorState(tool = ToolType.BOARD, boardPoints = quad), documentCanUndo = false, boardFloor = true))
+        assertTrue(sketchCanUndo(EditorState(tool = ToolType.WALL, wallChainStarts = listOf(Vec2(0.0, 0.0))),
+            documentCanUndo = true, boardFloor = false))
+
+        assertTrue(sketchCanRedo(EditorState(tool = ToolType.SELECT), documentCanRedo = true))
+        for (state in listOf(
+            EditorState(tool = ToolType.SELECT, dragging = true),
+            EditorState(tool = ToolType.SELECT, selectionGesture = SelectionGesture(SelectionGestureTarget.WallBody("wall"), Vec2(0.0, 0.0), Vec2(0.0, 0.0))),
+            EditorState(tool = ToolType.SELECT, dimensionGesture = DimensionGesture(Vec2(0.0, 0.0), Vec2(0.0, 0.0), Vec2(0.0, 0.0), null)),
+            EditorState(tool = ToolType.SELECT, wallEditPreviewing = true),
+            EditorState(tool = ToolType.SELECT, wallEditSession = WallEditSession(WallEditOperation.TRIM)),
+            EditorState(tool = ToolType.WALL, wallAnchor = Vec2(0.0, 0.0)),
+            EditorState(tool = ToolType.BOARD, boardPoints = quad),
+        )) {
+            assertFalse(sketchCanRedo(state, documentCanRedo = true), state.toString())
+        }
+    }
+
+    @Test fun roomQuickRowExposesNameUnitDeleteAndPropertiesWithoutOpeningTheFullPanel() {
+        val room = RoomLabel("room-id", "Study", Vec2(500.0, 500.0))
+        val roomDocument = document.copy(rooms = mapOf(room.id to room))
+        val model = sketchContextRowModel(EditorState(tool = ToolType.SELECT, selectedRoomId = room.id), roomDocument)
+        assertEquals(SketchContextKind.QUICK_ROOM, model.kind)
+        assertTrue(model.visible && model.quickRow)
+        assertEquals(listOf(SketchContextActionId.ROOM_NAME, SketchContextActionId.ROOM_UNIT,
+            SketchContextActionId.DELETE, SketchContextActionId.PROPERTIES), model.actions.map { it.id })
+        assertTrue(model.showProperties && model.has(SketchContextActionId.PROPERTIES))
+        assertTrue(model.deleteVisible && !model.deleteInObjectMenu)
+        // Room selection without the label is not a room quick row; leaving SELECT keeps the old behavior.
+        assertFalse(sketchContextRowModel(EditorState(tool = ToolType.SELECT, selectedRoomId = "missing"), roomDocument).visible)
+        assertEquals(SketchContextKind.PARAM_WALL, sketchContextRowModel(EditorState(tool = ToolType.WALL, selectedRoomId = room.id), roomDocument).kind)
+    }
+
+    @Test fun shapeSelectionFollowsPlacementStateAndOpenCeilingLineHasNoClosedShapeSelected() {
+        val rect = sketchContextRowModel(EditorState(tool = ToolType.BOARD), document,
+            boardShape = BoardShape.CIRCLE)
+        assertTrue(rect.isSelected(SketchContextActionId.BOARD_SHAPE_CIRCLE))
+        assertEquals(1, rect.actions.count { it.selected && it.id.name.startsWith("BOARD_SHAPE_") })
+        val polygon = sketchContextRowModel(EditorState(tool = ToolType.BOARD), document,
+            boardShape = BoardShape.POLYGON)
+        assertTrue(polygon.isSelected(SketchContextActionId.BOARD_SHAPE_POLYGON))
+        val rectangle = sketchContextRowModel(EditorState(tool = ToolType.BOARD), document,
+            boardShape = BoardShape.RECTANGLE)
+        assertTrue(rectangle.isSelected(SketchContextActionId.BOARD_SHAPE_RECT))
+
+        val ceilingRect = sketchContextRowModel(EditorState(tool = ToolType.LINE), document,
+            ceilingShape = com.example.boschlaser.shared.model.LineShape.RECTANGLE)
+        assertTrue(ceilingRect.isSelected(SketchContextActionId.CEILING_SHAPE_RECT))
+        assertEquals(1, ceilingRect.actions.count { it.selected && it.id.name.startsWith("CEILING_SHAPE_") })
+        val ceilingCircle = sketchContextRowModel(EditorState(tool = ToolType.LINE), document,
+            ceilingShape = com.example.boschlaser.shared.model.LineShape.CIRCLE)
+        assertTrue(ceilingCircle.isSelected(SketchContextActionId.CEILING_SHAPE_CIRCLE))
+        val ceilingPolygon = sketchContextRowModel(EditorState(tool = ToolType.LINE), document,
+            ceilingShape = com.example.boschlaser.shared.model.LineShape.POLYGON)
+        assertTrue(ceilingPolygon.isSelected(SketchContextActionId.CEILING_SHAPE_POLYGON))
+
+        val openLine = SketchLine("open-line", quad.take(3), closed = false,
+            purpose = LinePurpose.CEILING_PROJECTION, shape = com.example.boschlaser.shared.model.LineShape.POLYGON)
+        val openDoc = document.copy(lines = document.lines + (openLine.id to openLine))
+        val openModel = sketchContextRowModel(EditorState(tool = ToolType.SELECT, selection = Selection.Line(openLine.id)), openDoc)
+        assertEquals(0, openModel.actions.count { it.id.name.startsWith("CEILING_SHAPE_") && it.selected })
+        val closedModel = sketchContextRowModel(EditorState(tool = ToolType.SELECT, selection = Selection.Line("ceiling")), document)
+        assertTrue(closedModel.isSelected(SketchContextActionId.CEILING_SHAPE_POLYGON))
+    }
+
+    @Test fun stairQuickContextExposesTypeDirectionMirrorAndDimensionsFromPlacement() {
+        val stair = Stair("placement", shape = StairShape.RETURN, direction = StairDirection.DOWN, mirrored = true)
+        val model = sketchContextRowModel(EditorState(tool = ToolType.STAIR), document, stair = stair)
+        assertEquals(SketchContextKind.PARAM_STAIR, model.kind)
+        assertTrue(model.isSelected(SketchContextActionId.STAIR_RETURN))
+        assertFalse(model.isSelected(SketchContextActionId.STAIR_STRAIGHT))
+        assertTrue(model.isSelected(SketchContextActionId.STAIR_DOWN))
+        assertFalse(model.isSelected(SketchContextActionId.STAIR_UP))
+        assertTrue(model.isSelected(SketchContextActionId.STAIR_MIRROR))
+        assertTrue(model.has(SketchContextActionId.STAIR_DIMENSIONS))
+        assertTrue(model.finishVisible)
+        assertEquals(3, model.actions.count { it.selected && it.id.name.startsWith("STAIR_") })
+
+        val straight = sketchContextRowModel(EditorState(tool = ToolType.STAIR), document,
+            stair = Stair("placement", shape = StairShape.STRAIGHT, direction = StairDirection.UP))
+        assertTrue(straight.isSelected(SketchContextActionId.STAIR_STRAIGHT))
+        assertTrue(straight.isSelected(SketchContextActionId.STAIR_UP))
+        assertFalse(straight.has(SketchContextActionId.STAIR_MIRROR))
+        // Selected existing stair (placing another) still exposes delete; placement settings never touch history.
+        val selected = sketchContextRowModel(EditorState(tool = ToolType.STAIR, selection = Selection.Stair("stair")),
+            document, stair = straight.let { Stair("placement") })
+        assertTrue(selected.has(SketchContextActionId.DELETE))
+        assertEquals(1, document.stairs.size)
+    }
+
+    @Test fun stairDimensionValidationReusesDocumentBoundsAndRejectsInvalidFields() {
+        val stair = Stair("stair", shape = StairShape.RETURN, width = 1200.0, length = 3200.0,
+            rise = 2800.0, steps = 12, landing = 1100.0, gap = 80.0, rotation = 15.0)
+        val values = stairDimensionValues(stair).map { it.toString() }
+        assertEquals(stair, parseStairDimensions(stair, values))
+        val straight = stair.copy(shape = StairShape.STRAIGHT)
+        assertEquals(straight, parseStairDimensions(straight, values))
+        assertNull(parseStairDimensions(stair, values.toMutableList().apply { this[0] = "" }))
+        assertNull(parseStairDimensions(stair, values.toMutableList().apply { this[3] = "2.5" }))
+        assertNull(parseStairDimensions(stair, values.toMutableList().apply { this[3] = "1" }))
+        assertNull(parseStairDimensions(stair, values.toMutableList().apply { this[1] = "NaN" }))
+        assertNull(parseStairDimensions(stair, values.toMutableList().apply { this[0] = "50" }))
+        assertNull(parseStairDimensions(stair, values.toMutableList().apply { this[6] = "Infinity" }))
+        assertNull(parseStairDimensions(stair, values.dropLast(1)))
     }
 }

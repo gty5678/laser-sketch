@@ -200,8 +200,9 @@
     <string name="sketch_opening_placement_width_updated">New placements will use %1$d mm</string>
     <string name="sketch_place_door_hint">Place door · tap a wall</string>
     <string name="sketch_place_window_hint">Place window · tap a wall</string>
-    <string name="sketch_column_width">Width/diameter</string>
-    <string name="sketch_column_depth">Depth</string>
+    <string name="sketch_column_width">Width (mm)</string>
+    <string name="sketch_column_depth">Depth (mm)</string>
+    <string name="sketch_column_diameter">Diameter (mm)</string>
     <string name="sketch_column_size_invalid">Enter valid dimensions</string>
     <string name="sketch_wall_length">Length (mm)</string>
     <string name="sketch_drawing_wall_thickness">Thickness %1$s mm</string>

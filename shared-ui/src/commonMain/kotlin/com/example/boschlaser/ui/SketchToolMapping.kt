@@ -7,6 +7,11 @@ import com.example.boschlaser.shared.editor.ToolType
 import com.example.boschlaser.shared.editor.WallEditOperation
 import com.example.boschlaser.shared.model.OpeningType
 import com.example.boschlaser.shared.model.SketchDocument
+import com.example.boschlaser.shared.model.BoardShape
+import com.example.boschlaser.shared.model.LineShape
+import com.example.boschlaser.shared.model.Stair
+import com.example.boschlaser.shared.model.StairDirection
+import com.example.boschlaser.shared.model.StairShape
 
 /** Stable command identities shared by command mapping, accessibility and host dispatch. */
 enum class SketchUiCommand {
@@ -20,10 +25,12 @@ enum class SketchUiCommand {
 enum class SketchContextActionId {
     WALL_CONTINUOUS, WALL_THICKNESS, WALL_CONTROL_LINE, WALL_FILL,
     STRAIGHTEN, DELETE, DELETE_VERTEX, PROPERTIES, OBJECT_MENU,
+    ROOM_NAME, ROOM_UNIT,
     WIDTH, DOOR_STYLE, FLIP_HINGE, FLIP_SIDE,
     COLUMN_SHAPE_SQUARE, COLUMN_SHAPE_ROUND, COLUMN_SIZE, COLUMN_ANGLE, COLUMN_FILL,
     BOARD_SHAPE_RECT, BOARD_SHAPE_POLYGON, BOARD_SHAPE_CIRCLE, BOARD_FILL, FLOOR_FILL,
     CEILING_SHAPE_RECT, CEILING_SHAPE_POLYGON, CEILING_SHAPE_CIRCLE,
+    STAIR_STRAIGHT, STAIR_RETURN, STAIR_MIRROR, STAIR_UP, STAIR_DOWN, STAIR_DIMENSIONS,
     DIMENSION_LINEAR, DIMENSION_ANGLE,
     FINISH,
 }
@@ -33,6 +40,7 @@ enum class SketchContextKind {
     DRAGGING,
     QUICK_WALL, QUICK_DOOR, QUICK_WINDOW, QUICK_STAIR, QUICK_COLUMN, QUICK_BOARD,
     QUICK_FLOOR, QUICK_LINE, QUICK_NOTE, QUICK_DECORATION, QUICK_DIMENSION, QUICK_VERTEX,
+    QUICK_ROOM,
     BOX_SELECT, WALL_EDIT,
     PARAM_PAN, PARAM_WALL, PARAM_COLUMN, PARAM_DOOR, PARAM_WINDOW, PARAM_BOARD,
     PARAM_FLOOR, PARAM_STAIR, PARAM_CEILING, PARAM_DIMENSION, PARAM_ROOM, PARAM_NOTE,
@@ -222,23 +230,25 @@ fun sketchSelectedToolCommand(state: EditorState, boardFloor: Boolean = false): 
 fun sketchSnapModel(gridEnabled: Boolean, detachMultiWayEndpoints: Boolean): SketchSnapModel =
     SketchSnapModel(gridEnabled = gridEnabled, moveTogetherEnabled = !detachMultiWayEndpoints)
 
-/** Active draft/preview state. Undo may step back a draft, but redo must never commit it. */
-fun sketchHasUnfinishedDraft(state: EditorState): Boolean {
-    if (state.preview != null) return true
-    if (state.wallAnchor != null || state.stairAnchor != null) return true
-    if (state.boardPoints.isNotEmpty() || state.linePoints.isNotEmpty() || state.linePending != null) return true
-    if (state.dimensionFirst != null) return true
-    if (state.wallEditSession != null || state.wallEditPreviewing) return true
-    return when (state.preview) {
-        is SketchPreview.Measurement, is SketchPreview.Note, is SketchPreview.Dimension -> true
-        else -> false
-    }
-}
-
-fun sketchCanUndo(state: EditorState, documentCanUndo: Boolean): Boolean =
-    documentCanUndo || state.preview != null || state.wallAnchor != null || state.stairAnchor != null ||
+/** Active draft/preview/edit transaction or drag. Undo may step back a draft, but redo must never commit it. */
+fun sketchHasUnfinishedDraft(state: EditorState): Boolean =
+    state.preview != null || state.dragging || state.selectionGesture != null || state.dimensionGesture != null ||
+        state.wallAnchor != null || state.stairAnchor != null ||
         state.boardPoints.isNotEmpty() || state.linePoints.isNotEmpty() || state.linePending != null ||
-        state.dimensionFirst != null
+        state.dimensionFirst != null || state.wallEditSession != null || state.wallEditPreviewing
+
+/** Read-only undo availability matching [com.example.boschlaser.shared.editor.SketchEditor.undoPlacement]. */
+fun sketchCanUndo(state: EditorState, documentCanUndo: Boolean, boardFloor: Boolean = false): Boolean =
+    when (state.tool) {
+        ToolType.STAIR -> state.stairAnchor != null || documentCanUndo
+        ToolType.BOARD -> (!boardFloor && state.boardPoints.isNotEmpty()) || documentCanUndo
+        ToolType.WALL -> if (state.wallChainStarts.isNotEmpty()) documentCanUndo else state.wallAnchor != null
+        ToolType.MEASURE -> state.preview is SketchPreview.Measurement
+        ToolType.DIMENSION -> state.dimensionFirst != null || documentCanUndo
+        ToolType.NOTE -> state.preview is SketchPreview.Note || documentCanUndo
+        ToolType.LINE -> state.linePoints.isNotEmpty() || state.linePending != null || documentCanUndo
+        else -> documentCanUndo
+    }
 
 fun sketchCanRedo(state: EditorState, documentCanRedo: Boolean): Boolean =
     documentCanRedo && !sketchHasUnfinishedDraft(state)
@@ -247,6 +257,9 @@ fun sketchContextRowModel(
     state: EditorState,
     document: SketchDocument?,
     boardFloor: Boolean = false,
+    boardShape: BoardShape = BoardShape.RECTANGLE,
+    ceilingShape: LineShape = LineShape.POLYGON,
+    stair: Stair = Stair("placement"),
 ): SketchContextRowModel {
     val tool = state.tool
     val deleteControls = sketchDeleteControls(
@@ -324,8 +337,17 @@ fun sketchContextRowModel(
                 objectMenu = false,
             )
         }
-        if (state.selectedRoomId != null) {
-            return model(SketchContextKind.NONE, delete = false, objectMenu = false)
+        if (state.selectedRoomId != null && document?.rooms?.containsKey(state.selectedRoomId) == true) {
+            return model(
+                SketchContextKind.QUICK_ROOM,
+                actions = listOf(
+                    SketchContextAction(SketchContextActionId.ROOM_NAME),
+                    SketchContextAction(SketchContextActionId.ROOM_UNIT),
+                    SketchContextAction(SketchContextActionId.DELETE),
+                    SketchContextAction(SketchContextActionId.PROPERTIES),
+                ),
+                quick = true, properties = true, delete = true, objectMenu = false,
+            )
         }
         if (deleteControls.showVertexDelete) {
             return model(
@@ -427,12 +449,13 @@ fun sketchContextRowModel(
                 actions = buildList {
                     if (selectedLine?.purpose == com.example.boschlaser.shared.model.LinePurpose.CEILING_PROJECTION) {
                         val shape = selectedLine.shape
+                        val closed = selectedLine.closed
                         add(SketchContextAction(SketchContextActionId.CEILING_SHAPE_RECT,
-                            selected = shape == com.example.boschlaser.shared.model.LineShape.RECTANGLE))
+                            selected = closed && shape == com.example.boschlaser.shared.model.LineShape.RECTANGLE))
                         add(SketchContextAction(SketchContextActionId.CEILING_SHAPE_POLYGON,
-                            selected = shape == com.example.boschlaser.shared.model.LineShape.POLYGON))
+                            selected = closed && shape == com.example.boschlaser.shared.model.LineShape.POLYGON))
                         add(SketchContextAction(SketchContextActionId.CEILING_SHAPE_CIRCLE,
-                            selected = shape == com.example.boschlaser.shared.model.LineShape.CIRCLE))
+                            selected = closed && shape == com.example.boschlaser.shared.model.LineShape.CIRCLE))
                     }
                     add(SketchContextAction(SketchContextActionId.DELETE))
                     add(SketchContextAction(SketchContextActionId.PROPERTIES))
@@ -523,9 +546,9 @@ fun sketchContextRowModel(
         ) else model(
             SketchContextKind.PARAM_BOARD,
             actions = listOf(
-                SketchContextAction(SketchContextActionId.BOARD_SHAPE_RECT),
-                SketchContextAction(SketchContextActionId.BOARD_SHAPE_POLYGON),
-                SketchContextAction(SketchContextActionId.BOARD_SHAPE_CIRCLE),
+                SketchContextAction(SketchContextActionId.BOARD_SHAPE_RECT, selected = boardShape == BoardShape.RECTANGLE),
+                SketchContextAction(SketchContextActionId.BOARD_SHAPE_POLYGON, selected = boardShape == BoardShape.POLYGON),
+                SketchContextAction(SketchContextActionId.BOARD_SHAPE_CIRCLE, selected = boardShape == BoardShape.CIRCLE),
                 SketchContextAction(SketchContextActionId.BOARD_FILL),
                 SketchContextAction(SketchContextActionId.FINISH),
             ),
@@ -536,6 +559,17 @@ fun sketchContextRowModel(
             model(
                 SketchContextKind.PARAM_STAIR,
                 actions = buildList {
+                    add(SketchContextAction(SketchContextActionId.STAIR_STRAIGHT,
+                        selected = stair.shape == StairShape.STRAIGHT))
+                    add(SketchContextAction(SketchContextActionId.STAIR_RETURN,
+                        selected = stair.shape == StairShape.RETURN))
+                    add(SketchContextAction(SketchContextActionId.STAIR_UP,
+                        selected = stair.direction == StairDirection.UP))
+                    add(SketchContextAction(SketchContextActionId.STAIR_DOWN,
+                        selected = stair.direction == StairDirection.DOWN))
+                    if (stair.shape == StairShape.RETURN) add(SketchContextAction(SketchContextActionId.STAIR_MIRROR,
+                        selected = stair.mirrored))
+                    add(SketchContextAction(SketchContextActionId.STAIR_DIMENSIONS))
                     if (hasStair) add(SketchContextAction(SketchContextActionId.DELETE))
                     add(SketchContextAction(SketchContextActionId.FINISH))
                 },
@@ -545,9 +579,9 @@ fun sketchContextRowModel(
         ToolType.LINE -> model(
             SketchContextKind.PARAM_CEILING,
             actions = listOf(
-                SketchContextAction(SketchContextActionId.CEILING_SHAPE_RECT),
-                SketchContextAction(SketchContextActionId.CEILING_SHAPE_POLYGON),
-                SketchContextAction(SketchContextActionId.CEILING_SHAPE_CIRCLE),
+                SketchContextAction(SketchContextActionId.CEILING_SHAPE_RECT, selected = ceilingShape == LineShape.RECTANGLE),
+                SketchContextAction(SketchContextActionId.CEILING_SHAPE_POLYGON, selected = ceilingShape == LineShape.POLYGON),
+                SketchContextAction(SketchContextActionId.CEILING_SHAPE_CIRCLE, selected = ceilingShape == LineShape.CIRCLE),
                 SketchContextAction(SketchContextActionId.FINISH),
             ),
             finish = true, delete = false, objectMenu = false,

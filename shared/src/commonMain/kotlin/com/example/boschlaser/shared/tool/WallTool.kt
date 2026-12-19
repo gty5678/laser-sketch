@@ -7,10 +7,8 @@ import com.example.boschlaser.shared.model.Wall
 
 class WallTool : SketchTool {
     private var hadAnchor = false
-    private val starts = ArrayDeque<Vec2>()
     fun resetChain(editor: SketchEditor) {
-        starts.clear()
-        editor.updateState(editor.state.copy(wallAnchor = null, preview = null))
+        editor.updateState(editor.state.copy(wallAnchor = null, wallChainStarts = emptyList(), preview = null))
     }
     fun resume(editor: SketchEditor, point: Vec2) {
         editor.updateState(editor.state.copy(wallAnchor = point, preview = SketchPreview.Wall(Segment2(point, point))))
@@ -43,7 +41,10 @@ class WallTool : SketchTool {
             val settings = editor.placement
             val wall = Wall(editor.nextId(), line.start, line.end, settings.wallThickness, settings.alignment, fill = settings.wallFill)
             changed = editor.execute(AddWallCommand(wall))
-            if (changed) { starts.addLast(line.start); editor.select(Selection.Wall(wall.id)) }
+            if (changed) {
+                editor.updateState(editor.state.copy(wallChainStarts = editor.state.wallChainStarts + line.start))
+                editor.select(Selection.Wall(wall.id))
+            }
         }
         val anchor = if (!hadAnchor || changed) line.end else line.start
         if (changed && !editor.continuousWallDrawing) {
@@ -60,9 +61,12 @@ class WallTool : SketchTool {
             snap = null, magnifierTarget = null))
     }
     fun undoPlacement(editor: SketchEditor): Boolean {
+        val starts = editor.state.wallChainStarts
         if (starts.isNotEmpty()) {
             if (!editor.undo()) return false
-            resume(editor, starts.removeLast())
+            val previous = starts.last()
+            editor.updateState(editor.state.copy(wallChainStarts = starts.dropLast(1)))
+            resume(editor, previous)
             return true
         }
         if (editor.state.wallAnchor != null) { resetChain(editor); return true }

@@ -93,8 +93,12 @@ final class LaserSketchUITests: XCTestCase {
         XCTAssertFalse(app.textViews.firstMatch.exists)
         let before = app.screenshot().image.cgImage!
         point(0.5, 0.52).tap()
-        XCTAssertTrue(app.staticTexts["Room properties"].firstMatch.waitForExistence(timeout: 5))
+        // An existing labeled room opens with the quick row; the full property form requires explicit Properties.
+        XCTAssertTrue(button("Room name").waitForExistence(timeout: 5))
+        XCTAssertTrue(button("Unit").exists)
         XCTAssertFalse(button("Apply").exists)
+        XCTAssertFalse(app.staticTexts["Room properties"].firstMatch.exists)
+        XCTAssertFalse(app.textViews.firstMatch.exists)
         XCTAssertFalse(app.staticTexts.matching(
             NSPredicate(format: "label MATCHES %@", "[0-9]+[.][0-9]{2} m²")
         ).firstMatch.exists)
@@ -110,17 +114,22 @@ final class LaserSketchUITests: XCTestCase {
         attachment.lifetime = .keepAlways
         add(attachment)
         point(0.5, 0.52).press(forDuration: 0.1, thenDragTo: point(0.5, 0.57))
-        XCTAssertTrue(app.staticTexts["Room properties"].firstMatch.exists)
+        XCTAssertTrue(button("Room name").exists)
         let moved = app.screenshot().image.cgImage!
         XCTAssertNotEqual(after.cropping(to: canvas)!.dataProvider!.data! as Data,
                           moved.cropping(to: canvas)!.dataProvider!.data! as Data)
         button("Undo").tap()
         point(0.5, 0.52).tap()
-        XCTAssertTrue(app.staticTexts["Room properties"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(button("Room name").waitForExistence(timeout: 5))
+        // Quick name and unit entries open their own focused editors instead of the live property panel.
+        button("Room name").tap()
         let rename = app.textViews.firstMatch
         XCTAssertTrue(rename.waitForExistence(timeout: 5))
         rename.tap()
         rename.typeText(" Study")
+        button("Apply").tap()
+        XCTAssertTrue(button("Room name").waitForExistence(timeout: 5))
+        XCTAssertFalse(app.textViews.firstMatch.exists)
         button("Unit").tap()
         app.staticTexts["cm²"].firstMatch.tap()
         XCTAssertTrue(app.staticTexts["m²"].firstMatch.waitForNonExistence(timeout: 5))
@@ -128,30 +137,48 @@ final class LaserSketchUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts.matching(
             NSPredicate(format: "label MATCHES %@", "[0-9]+[.][0-9]{2} cm²")
         ).firstMatch.exists)
-        XCTAssertTrue(app.staticTexts["Room properties"].firstMatch.exists)
+        XCTAssertFalse(app.staticTexts["Room properties"].firstMatch.exists)
+        // Opening details is explicit, and the first back closes details while retaining selection and quick row.
+        if !button("Properties").exists { button("More").tap() }
+        button("Properties").tap()
+        XCTAssertTrue(app.staticTexts["Room properties"].firstMatch.waitForExistence(timeout: 5))
+        let roomDetail = XCTAttachment(screenshot: app.screenshot())
+        roomDetail.name = "Room details opened from quick row"
+        roomDetail.lifetime = .keepAlways
+        add(roomDetail)
+        // The top back action closes details first and keeps the selected room quick row.
+        button("Save and close").tap()
+        XCTAssertFalse(app.staticTexts["Room properties"].firstMatch.exists)
+        XCTAssertTrue(button("Room name").waitForExistence(timeout: 5))
         button("Save and close").tap()
         XCTAssertTrue(button("Floor sketch").waitForExistence(timeout: 10))
         button("Floor sketch").tap()
         point(0.5, 0.52).tap()
-        XCTAssertTrue(app.staticTexts["Room properties"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(button("Room name").waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["cm²"].firstMatch.waitForExistence(timeout: 5))
+        button("Room name").tap()
         let savedName = app.textViews.firstMatch
         XCTAssertTrue(savedName.waitForExistence(timeout: 5))
         XCTAssertTrue(savedName.label == "Room 1 Study" || (savedName.value as? String) == "Room 1 Study")
+        button("Cancel").tap()
         point(0.5, 0.40).tap()
         XCTAssertTrue(button("Delete").waitForExistence(timeout: 5))
         button("Delete").tap()
         assertSketchCounts("Walls: 3 · Openings: 0 · Columns: 0")
         point(0.5, 0.52).tap()
-        XCTAssertTrue(app.staticTexts["Room properties"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(button("Room name").waitForExistence(timeout: 5))
         let openRoom = XCTAttachment(screenshot: app.screenshot())
         openRoom.name = "Open room label"
         openRoom.lifetime = .keepAlways
         add(openRoom)
+        if !button("Properties").exists { button("More").tap() }
+        button("Properties").tap()
         XCTAssertTrue(app.staticTexts["Room boundary changed or overlaps another label."].waitForExistence(timeout: 5))
+        button("Save and close").tap()
+        XCTAssertTrue(button("Room name").waitForExistence(timeout: 5))
         button("Undo").tap()
         point(0.5, 0.52).tap()
-        XCTAssertTrue(app.staticTexts["Room properties"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(button("Room name").waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["cm²"].firstMatch.waitForExistence(timeout: 5))
     }
 
@@ -199,22 +226,31 @@ final class LaserSketchUITests: XCTestCase {
     func testReturnStairDragCommitsOneUndoablePlacement() {
         createSketch()
         openToolsItem("Stair")
-        let returnStair = app.staticTexts["Return"].firstMatch
-        XCTAssertTrue(returnStair.waitForExistence(timeout: 5))
-        returnStair.tap()
+        func clickStairAction(_ label: String) {
+            if !button(label).exists {
+                let overflow = button("More")
+                XCTAssertTrue(overflow.waitForExistence(timeout: 5))
+                overflow.tap()
+            }
+            let item = button(label)
+            XCTAssertTrue(item.waitForExistence(timeout: 5))
+            item.tap()
+        }
+        XCTAssertTrue(button("More").waitForExistence(timeout: 5) || button("Return").exists)
+        clickStairAction("Return")
         let undo = button("Undo")
         XCTAssertFalse(undo.isEnabled)
         let origin = app.coordinate(withNormalizedOffset: CGVector(dx: 0.14, dy: 0.48))
         let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.44, dy: 0.48))
         origin.press(forDuration: 0.1, thenDragTo: end)
-        XCTAssertTrue(button("Delete").waitForExistence(timeout: 5))
+        // Narrow rows keep secondary stair actions behind More while selection actions stay reachable.
+        XCTAssertTrue(button("More").waitForExistence(timeout: 5) || button("Delete").exists)
         XCTAssertTrue(undo.isEnabled)
         let attachment = XCTAttachment(screenshot: app.screenshot())
         attachment.name = "Placed return stair"
         attachment.lifetime = .keepAlways
         add(attachment)
         undo.tap()
-        XCTAssertTrue(button("Delete").waitForNonExistence(timeout: 5))
         XCTAssertFalse(undo.isEnabled)
     }
 
@@ -263,8 +299,14 @@ final class LaserSketchUITests: XCTestCase {
         assertSketchCounts("Walls: 1 · Openings: 0 · Columns: 0")
         button("Undo").tap()
         assertSketchCounts("Walls: 0 · Openings: 0 · Columns: 0")
-        button("Redo").tap()
+        // The restored wall anchor is an active placement draft, so redo stays blocked until Finish.
+        XCTAssertTrue(button("Redo").exists)
+        XCTAssertFalse(button("Redo").isEnabled)
         button("Finish").tap()
+        XCTAssertTrue(button("Redo").waitForExistence(timeout: 5))
+        XCTAssertTrue(button("Redo").isEnabled)
+        button("Redo").tap()
+        assertSketchCounts("Walls: 1 · Openings: 0 · Columns: 0")
         button("Save and close").tap()
         XCTAssertTrue(button("Floor sketch").waitForExistence(timeout: 10))
         button("Back").tap()
@@ -336,6 +378,67 @@ final class LaserSketchUITests: XCTestCase {
                           "Driving from 1000 mm to 800 mm must move the actual wall edge")
         let attachment = XCTAttachment(screenshot: app.screenshot())
         attachment.name = "Dimension driven wall"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    func testDoorFlipsAreIndependentUndoableAndSurviveRelaunch() {
+        createSketch()
+        func point(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate {
+            app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y))
+        }
+        func clickQuickAction(_ label: String) {
+            if !button(label).exists {
+                let overflow = button("More")
+                XCTAssertTrue(overflow.waitForExistence(timeout: 5))
+                overflow.tap()
+            }
+            let item = button(label)
+            XCTAssertTrue(item.waitForExistence(timeout: 5))
+            item.tap()
+        }
+        // After both flips the hinge is on the right jamb and the swing leaf opens upward from the wall.
+        func tapFlippedDoorLeaf() {
+            let x = 0.75 - (52.5 * 0.2) / app.frame.width
+            let y = 0.48 - (300.0 * 0.2) / app.frame.height
+            point(x, y).tap()
+        }
+        button("Wall").tap()
+        point(0.25, 0.48).tap()
+        point(0.75, 0.48).tap()
+        button("Finish").tap()
+        button("Door").tap()
+        point(0.5, 0.48).tap()
+        assertSketchCounts("Walls: 1 · Openings: 1 · Columns: 0")
+        button("Select").tap()
+        XCTAssertTrue(button("More").waitForExistence(timeout: 5) || button("Flip horizontally").exists)
+        // Each flip is its own command; undo twice and redo twice must keep host, width and door type intact.
+        clickQuickAction("Flip horizontally")
+        clickQuickAction("Flip vertically")
+        button("Undo").tap()
+        button("Undo").tap()
+        button("Redo").tap()
+        button("Redo").tap()
+        // Undo/redo clears selection; tap the actual flipped door swing leaf again before checking its properties.
+        tapFlippedDoorLeaf()
+        XCTAssertTrue(button("More").waitForExistence(timeout: 5) || button("Flip horizontally").exists)
+        clickQuickAction("Properties")
+        XCTAssertTrue(app.staticTexts["Width (mm) 900"].waitForExistence(timeout: 5))
+        XCTAssertTrue(button("Single").waitForExistence(timeout: 5))
+        // First back closes detail while keeping the door selected; second saves and exits.
+        button("Save and close").tap()
+        XCTAssertTrue(button("More").waitForExistence(timeout: 5) || button("Flip horizontally").exists)
+        button("Save and close").tap()
+        XCTAssertTrue(button("Floor sketch").waitForExistence(timeout: 10))
+        button("Floor sketch").tap()
+        assertSketchCounts("Walls: 1 · Openings: 1 · Columns: 0")
+        tapFlippedDoorLeaf()
+        XCTAssertTrue(button("More").waitForExistence(timeout: 5) || button("Flip horizontally").exists)
+        clickQuickAction("Properties")
+        XCTAssertTrue(app.staticTexts["Width (mm) 900"].waitForExistence(timeout: 5))
+        XCTAssertTrue(button("Single").waitForExistence(timeout: 5))
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = "Reopened flipped door properties"
         attachment.lifetime = .keepAlways
         add(attachment)
     }

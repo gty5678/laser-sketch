@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
@@ -22,6 +24,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -30,11 +33,11 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -46,6 +49,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
@@ -57,6 +61,10 @@ import com.example.boschlaser.shared.model.BoardShape
 import com.example.boschlaser.shared.model.ColumnFill
 import com.example.boschlaser.shared.model.DoorStyle
 import com.example.boschlaser.shared.model.LineShape
+import com.example.boschlaser.shared.model.RoomUnit
+import com.example.boschlaser.shared.model.Stair
+import com.example.boschlaser.shared.model.StairDirection
+import com.example.boschlaser.shared.model.StairShape
 import com.example.boschlaser.shared.model.WallAlignment
 import com.example.boschlaser.shared.model.WallFill
 
@@ -85,8 +93,13 @@ data class SketchContextLabels(
     val wallThicknessInvalid: String = "",
     val widthTitle: String = "",
     val widthInvalid: String = "",
+    val roomNameTitle: String = "",
+    val roomNameInvalid: String = "",
+    val roomUnitTitle: String = "",
+    val stairLabels: Map<String, String> = emptyMap(),
     val columnWidthTitle: String = "",
     val columnDepthTitle: String = "",
+    val columnDiameterTitle: String = "",
     val columnSizeInvalid: String = "",
     val angleTitle: String = "",
     val angleInvalid: String = "",
@@ -120,6 +133,10 @@ data class SketchContextState(
     val objectMenuDeleteLabel: String = "",
     val deleteVertexReason: String = "",
     val objectMenuIdentity: String = "",
+    val roomName: String = "",
+    val roomUnit: RoomUnit = RoomUnit.METERS,
+    val stair: Stair = Stair("placement"),
+    val ceilingClosed: Boolean = true,
 )
 
 class SketchContextCallbacks(
@@ -131,7 +148,10 @@ class SketchContextCallbacks(
     val onDelete: () -> Unit = {},
     val onDeleteVertex: () -> Unit = {},
     val onProperties: () -> Unit = {},
-    val onObjectMenuDelete: () -> Unit = {},
+    val onObjectMenuDelete: (String) -> Unit = {},
+    val onRoomNameChange: (String) -> Boolean = { false },
+    val onRoomUnitChange: (RoomUnit) -> Boolean = { false },
+    val onStairChange: (Stair) -> Unit = {},
     val onOpeningWidthChange: (Double) -> Boolean = { false },
     val onDoorStyleChange: (DoorStyle) -> Unit = {},
     val onFlipHinge: () -> Unit = {},
@@ -154,6 +174,8 @@ private sealed interface SketchContextEdit {
     data class OpeningWidth(val initial: Double) : SketchContextEdit
     data class ColumnSize(val width: Double, val depth: Double, val circular: Boolean) : SketchContextEdit
     data class ColumnAngle(val initial: Double) : SketchContextEdit
+    data class RoomName(val initial: String) : SketchContextEdit
+    data class StairDimensions(val stair: Stair) : SketchContextEdit
 }
 
 private fun numberText(value: Double): String = when {
@@ -171,7 +193,6 @@ fun SketchContextControls(
     labels: SketchContextLabels,
     callbacks: SketchContextCallbacks,
     modifier: Modifier = Modifier,
-    extraParameterContent: (@Composable () -> Unit)? = null,
 ) {
     val model = state.model
     if (!model.visible) return
@@ -179,9 +200,17 @@ fun SketchContextControls(
     var edit by remember(state.contextKey) { mutableStateOf<SketchContextEdit?>(null) }
     var alignmentOpen by remember(state.contextKey) { mutableStateOf(false) }
     var doorStyleOpen by remember(state.contextKey) { mutableStateOf(false) }
+    var roomUnitOpen by remember(state.contextKey) { mutableStateOf(false) }
+    var objectMenuOpen by remember { mutableStateOf(false) }
+    var objectMenuOpenedIdentity by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(state.contextKey) {
         alignmentOpen = false
         doorStyleOpen = false
+        roomUnitOpen = false
+    }
+    LaunchedEffect(state.objectMenuIdentity) {
+        objectMenuOpen = false
+        objectMenuOpenedIdentity = null
     }
 
     fun display(id: SketchContextActionId): String =
@@ -266,8 +295,58 @@ fun SketchContextControls(
                     }
                 })
                 SketchContextActionId.OBJECT_MENU -> add(SketchRowItem("object-menu") {
-                    SketchObjectMenuChip(labels.objectMenu, state.objectMenuDeleteLabel, state.objectMenuIdentity) {
-                        callbacks.onObjectMenuDelete()
+                    SketchObjectMenuChip(labels.objectMenu, state.objectMenuIdentity) { opened ->
+                        objectMenuOpenedIdentity = opened
+                        objectMenuOpen = true
+                    }
+                })
+                SketchContextActionId.ROOM_NAME -> add(SketchRowItem("room-name") {
+                    val value = display(id)
+                    QuickActionChip(id, value.ifBlank { labels.roomNameTitle.ifBlank { labels.actionLabel(id) } },
+                        labels.roomNameTitle.ifBlank { labels.actionDescription(id) }, enabled = action.enabled) {
+                        edit = SketchContextEdit.RoomName(value)
+                    }
+                })
+                SketchContextActionId.ROOM_UNIT -> add(SketchRowItem("room-unit") {
+                    val value = display(id)
+                    QuickActionChip(id, value.ifBlank { labels.roomUnitTitle.ifBlank { labels.actionLabel(id) } },
+                        labels.roomUnitTitle.ifBlank { labels.actionDescription(id) }, enabled = action.enabled) {
+                        roomUnitOpen = true
+                    }
+                })
+                SketchContextActionId.STAIR_STRAIGHT -> add(SketchRowItem("stair-straight") {
+                    QuickActionChip(id, labels.actionLabel(id), labels.actionDescription(id),
+                        selected = state.stair.shape == StairShape.STRAIGHT, enabled = action.enabled) {
+                        callbacks.onStairChange(state.stair.copy(shape = StairShape.STRAIGHT))
+                    }
+                })
+                SketchContextActionId.STAIR_RETURN -> add(SketchRowItem("stair-return") {
+                    QuickActionChip(id, labels.actionLabel(id), labels.actionDescription(id),
+                        selected = state.stair.shape == StairShape.RETURN, enabled = action.enabled) {
+                        callbacks.onStairChange(state.stair.copy(shape = StairShape.RETURN))
+                    }
+                })
+                SketchContextActionId.STAIR_MIRROR -> add(SketchRowItem("stair-mirror") {
+                    QuickActionChip(id, labels.actionLabel(id), labels.actionDescription(id),
+                        selected = state.stair.mirrored, enabled = action.enabled) {
+                        callbacks.onStairChange(state.stair.copy(mirrored = !state.stair.mirrored))
+                    }
+                })
+                SketchContextActionId.STAIR_UP -> add(SketchRowItem("stair-up") {
+                    QuickActionChip(id, labels.actionLabel(id), labels.actionDescription(id),
+                        selected = state.stair.direction == StairDirection.UP, enabled = action.enabled) {
+                        callbacks.onStairChange(state.stair.copy(direction = StairDirection.UP))
+                    }
+                })
+                SketchContextActionId.STAIR_DOWN -> add(SketchRowItem("stair-down") {
+                    QuickActionChip(id, labels.actionLabel(id), labels.actionDescription(id),
+                        selected = state.stair.direction == StairDirection.DOWN, enabled = action.enabled) {
+                        callbacks.onStairChange(state.stair.copy(direction = StairDirection.DOWN))
+                    }
+                })
+                SketchContextActionId.STAIR_DIMENSIONS -> add(SketchRowItem("stair-dimensions") {
+                    QuickActionChip(id, labels.actionLabel(id), labels.actionDescription(id), enabled = action.enabled) {
+                        edit = SketchContextEdit.StairDimensions(state.stair)
                     }
                 })
                 SketchContextActionId.WIDTH -> add(SketchRowItem("width") {
@@ -323,7 +402,7 @@ fun SketchContextControls(
                         else -> BoardShape.RECTANGLE
                     }
                     QuickActionChip(id, labels.shapeLabels.getOrElse(shape.ordinal) { labels.actionLabel(id) },
-                        labels.actionDescription(id), selected = action.selected, enabled = action.enabled) {
+                        labels.actionDescription(id), selected = state.boardShape == shape, enabled = action.enabled) {
                         callbacks.onBoardShapeChange(shape)
                     }
                 })
@@ -335,7 +414,8 @@ fun SketchContextControls(
                         else -> LineShape.RECTANGLE
                     }
                     QuickActionChip(id, labels.shapeLabels.getOrElse(shape.ordinal) { labels.actionLabel(id) },
-                        labels.actionDescription(id), selected = action.selected, enabled = action.enabled) {
+                        labels.actionDescription(id), selected = state.ceilingClosed && state.ceilingShape == shape,
+                        enabled = action.enabled) {
                         callbacks.onCeilingShapeChange(shape)
                     }
                 })
@@ -376,23 +456,32 @@ fun SketchContextControls(
         }
     } else null
 
-    Surface(modifier.fillMaxWidth().testTag("sketch-context-row"),
-        color = MaterialTheme.colorScheme.surface, shadowElevation = 1.dp) {
-        Column(Modifier.fillMaxWidth()) {
-            HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-            if (model.kind == SketchContextKind.PARAM_STAIR && extraParameterContent != null) {
-                Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.CenterStart) {
-                        extraParameterContent()
-                    }
-                    optionalItems.forEach { item -> key(item.id) { item.content() } }
-                    finishItem?.let { item -> key(item.id) { item.content() } }
-                }
-            } else {
+    Box {
+        Surface(modifier.fillMaxWidth().testTag("sketch-context-row"),
+            color = MaterialTheme.colorScheme.surface, shadowElevation = 1.dp) {
+            Column(Modifier.fillMaxWidth()) {
+                HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                 SketchAdaptiveRow(
                     optional = optionalItems,
                     fixedEnd = listOfNotNull(finishItem),
                     moreLabel = labels.more,
+                )
+            }
+        }
+        if (objectMenuOpen && objectMenuOpenedIdentity != null) {
+            DropdownMenu(expanded = true, onDismissRequest = {
+                objectMenuOpen = false
+                objectMenuOpenedIdentity = null
+            }) {
+                DropdownMenuItem(
+                    text = { Text(state.objectMenuDeleteLabel, color = MaterialTheme.colorScheme.error) },
+                    onClick = {
+                        val opened = objectMenuOpenedIdentity
+                        objectMenuOpen = false
+                        objectMenuOpenedIdentity = null
+                        if (opened != null) callbacks.onObjectMenuDelete(opened)
+                    },
+                    modifier = Modifier.semantics { contentDescription = state.objectMenuDeleteLabel },
                 )
             }
         }
@@ -437,6 +526,24 @@ fun SketchContextControls(
                 },
                 onDismiss = { edit = null },
             )
+            is SketchContextEdit.RoomName -> SketchRoomNameDialog(
+                currentEdit.initial, labels,
+                onApply = { value ->
+                    val ok = callbacks.onRoomNameChange(value)
+                    if (ok) edit = null
+                    ok
+                },
+                onDismiss = { edit = null },
+            )
+            is SketchContextEdit.StairDimensions -> SketchStairDimensionsDialog(
+                currentEdit.stair, labels,
+                onApply = { updated ->
+                    callbacks.onStairChange(updated)
+                    edit = null
+                    true
+                },
+                onDismiss = { edit = null },
+            )
         }
     }
 
@@ -465,6 +572,25 @@ fun SketchContextControls(
                 DoorStylePicker(state.doorStyle, labels.doorStyleLabels) { selected ->
                     callbacks.onDoorStyleChange(selected)
                     doorStyleOpen = false
+                }
+            },
+        )
+    }
+    if (roomUnitOpen) {
+        AlertDialog(
+            onDismissRequest = { roomUnitOpen = false },
+            confirmButton = {},
+            dismissButton = { TextButton(onClick = { roomUnitOpen = false }) { Text(labels.cancel) } },
+            title = { Text(labels.roomUnitTitle.ifBlank { labels.actionLabel(SketchContextActionId.ROOM_UNIT) }) },
+            text = {
+                Column {
+                    RoomUnit.entries.forEach { unit ->
+                        TextButton(onClick = {
+                            if (callbacks.onRoomUnitChange(unit)) roomUnitOpen = false
+                        }, modifier = Modifier.semantics { contentDescription = unit.areaSymbol }) {
+                            Text(unit.areaSymbol)
+                        }
+                    }
                 }
             },
         )
@@ -621,39 +747,14 @@ private fun SketchFinishChip(label: String, description: String, enabled: Boolea
 }
 
 @Composable
-private fun SketchObjectMenuChip(label: String, deleteLabel: String, identity: String, onDelete: () -> Unit) {
+private fun SketchObjectMenuChip(label: String, identity: String, onOpen: (String) -> Unit) {
     val dismissOverflow = LocalSketchOverflowDismiss.current
-    var expanded by remember { mutableStateOf(false) }
-    var openedIdentity by remember { mutableStateOf<String?>(null) }
-    androidx.compose.runtime.LaunchedEffect(identity) {
-        expanded = false
-        openedIdentity = null
-    }
-    Box {
-        IconButton(onClick = {
-            openedIdentity = identity
-            expanded = true
-        }, modifier = Modifier.size(48.dp).semantics { contentDescription = label }) {
-            DrawingIcon("more_vert", Modifier.size(22.dp))
-        }
-        DropdownMenu(expanded = expanded, onDismissRequest = {
-            expanded = false
-            openedIdentity = null
-        }) {
-            DropdownMenuItem(
-                text = { Text(deleteLabel, color = MaterialTheme.colorScheme.error) },
-                onClick = {
-                    val opened = openedIdentity
-                    expanded = false
-                    openedIdentity = null
-                    if (opened != null && opened == identity) {
-                        dismissOverflow()
-                        onDelete()
-                    }
-                },
-                modifier = Modifier.semantics { contentDescription = deleteLabel },
-            )
-        }
+    IconButton(onClick = {
+        val opened = identity
+        dismissOverflow()
+        onOpen(opened)
+    }, modifier = Modifier.size(48.dp).semantics { contentDescription = label }) {
+        DrawingIcon("more_vert", Modifier.size(22.dp))
     }
 }
 
@@ -729,8 +830,10 @@ private fun SketchColumnSizeDialog(width: Double, depth: Double, circular: Boole
     }
     AlertDialog(onDismissRequest = onDismiss, confirmButton = {},
         dismissButton = { TextButton(onClick = onDismiss) { Text(labels.cancel) } }, text = {
+        val widthLabel = if (circular) labels.columnDiameterTitle.ifBlank { labels.columnWidthTitle }
+            else labels.columnWidthTitle
         ColumnSizeProperty(widthDraft, if (circular) null else depthDraft,
-            labels.columnWidthTitle, labels.columnDepthTitle, labels.apply,
+            widthLabel, labels.columnDepthTitle, labels.apply,
             onWidth = { widthDraft = it; error = null },
             onDepth = { depthDraft = it; error = null },
             onApply = { apply() }, error = error)
@@ -755,4 +858,53 @@ private fun SketchColumnAngleDialog(initial: Double, labels: SketchContextLabels
             onApply = { apply(draft.text) }, error = error,
             columnAnglePresets = true)
     })
+}
+
+@Composable
+private fun SketchRoomNameDialog(initial: String, labels: SketchContextLabels,
+    onApply: (String) -> Boolean, onDismiss: () -> Unit) {
+    var draft by remember { mutableStateOf(TextFieldValue(initial, TextRange(initial.length))) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val title = labels.roomNameTitle.ifBlank { labels.actionLabel(SketchContextActionId.ROOM_NAME) }
+    AlertDialog(onDismissRequest = onDismiss, confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Text(labels.cancel) } }, text = {
+        Column {
+            OutlinedTextField(draft, { draft = it; error = null },
+                label = { Text(title) }, singleLine = true, isError = error != null,
+                supportingText = error?.let { message -> { Text(message) } })
+            TextButton(onClick = {
+                val value = draft.text
+                val ok = onApply(value)
+                error = if (ok) null else labels.roomNameInvalid
+            }, modifier = Modifier.padding(top = 8.dp)) { Text(labels.apply) }
+        }
+    })
+}
+
+@Composable
+private fun SketchStairDimensionsDialog(stair: Stair, labels: SketchContextLabels,
+    onApply: (Stair) -> Boolean, onDismiss: () -> Unit) {
+    val keys = stairDimensionFieldKeys
+    val initial = stairDimensionValues(stair)
+    val values = remember(stair.id, stair.shape) { initial.map { it.toString() }.toMutableStateList() }
+    var invalid by remember { mutableStateOf(false) }
+    fun label(key: String) = labels.stairLabels[key] ?: key
+    val title = labels.actionLabel(SketchContextActionId.STAIR_DIMENSIONS)
+    AlertDialog(onDismissRequest = onDismiss, title = { Text(title) }, text = {
+        Column(Modifier.heightIn(max = 400.dp).verticalScroll(rememberScrollState())) {
+            keys.forEachIndexed { index, key ->
+                if (stair.shape == StairShape.RETURN || index !in 4..5) {
+                    OutlinedTextField(values[index], { values[index] = it; invalid = false },
+                        label = { Text(label(key)) }, singleLine = true, isError = invalid)
+                }
+            }
+            if (invalid) Text(label("stair_invalid"), color = MaterialTheme.colorScheme.error)
+        }
+    }, confirmButton = {
+        TextButton(onClick = {
+            val updated = parseStairDimensions(stair, values)
+            invalid = updated == null
+            if (updated != null) onApply(updated)
+        }) { Text(labels.apply) }
+    }, dismissButton = { TextButton(onClick = onDismiss) { Text(labels.cancel) } })
 }

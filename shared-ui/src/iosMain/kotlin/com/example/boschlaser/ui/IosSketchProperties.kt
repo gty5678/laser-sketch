@@ -99,7 +99,9 @@ internal fun IosSketchProperties(editor: SketchEditor, accept: (SketchCommand) -
                 val rectangle = column as? RectColumn
                 var property by remember(column.id) { mutableStateOf<Int?>(null) }
                 ColumnPropertyTools(column.fill, listOf(label("column_fill_white"), label("column_fill_black")),
-                    listOfNotNull("${label("column_size")} ${decimal(width)} × ${decimal(rectangle?.depth ?: width)}",
+                    listOfNotNull(
+                        if (rectangle == null) "${label("diameter")} ${decimal(width)}"
+                        else "${label("column_size")} " + label("length_mm").replace("%s", "${decimal(width)} × ${decimal(rectangle.depth)}"),
                         rectangle?.let { "${label("rotation")} ${decimal(it.rotationDegrees)}°" }),
                     { accept(ChangeColumnFillCommand(column.id, it)) }, { property = it })
                 property?.let { editing ->

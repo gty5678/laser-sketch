@@ -199,8 +199,9 @@
     <string name="sketch_opening_placement_width_updated">以降の配置に%1$d mmを使用します</string>
     <string name="sketch_place_door_hint">ドア配置 · 壁をタップ</string>
     <string name="sketch_place_window_hint">窓配置 · 壁をタップ</string>
-    <string name="sketch_column_width">幅／直径</string>
-    <string name="sketch_column_depth">奥行き</string>
+    <string name="sketch_column_width">幅 (mm)</string>
+    <string name="sketch_column_depth">奥行き (mm)</string>
+    <string name="sketch_column_diameter">直径 (mm)</string>
     <string name="sketch_column_size_invalid">有効な寸法を入力してください</string>
     <string name="sketch_wall_length">長さ (mm)</string>
     <string name="sketch_drawing_wall_thickness">壁厚 %1$s mm</string>

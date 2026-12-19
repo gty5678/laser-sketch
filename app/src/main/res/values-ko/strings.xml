@@ -199,8 +199,9 @@
     <string name="sketch_opening_placement_width_updated">이후 배치에 %1$d mm를 사용합니다</string>
     <string name="sketch_place_door_hint">문 배치 · 벽을 탭하세요</string>
     <string name="sketch_place_window_hint">창문 배치 · 벽을 탭하세요</string>
-    <string name="sketch_column_width">너비/지름</string>
-    <string name="sketch_column_depth">깊이</string>
+    <string name="sketch_column_width">너비 (mm)</string>
+    <string name="sketch_column_depth">깊이 (mm)</string>
+    <string name="sketch_column_diameter">지름 (mm)</string>
     <string name="sketch_column_size_invalid">유효한 치수를 입력하세요</string>
     <string name="sketch_wall_length">길이 (mm)</string>
     <string name="sketch_drawing_wall_thickness">벽 두께 %1$s mm</string>

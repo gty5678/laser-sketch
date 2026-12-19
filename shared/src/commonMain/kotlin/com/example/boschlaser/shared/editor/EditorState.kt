@@ -81,6 +81,7 @@ data class EditorState(
     val preview: SketchPreview? = null,
     val snap: SnapResult? = null,
     val wallAnchor: Vec2? = null,
+    val wallChainStarts: List<Vec2> = emptyList(),
     val stairAnchor: Vec2? = null,
     val boardPoints: List<Vec2> = emptyList(),
     val selectedBoardVertex: Int? = null,

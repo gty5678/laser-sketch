@@ -23,8 +23,6 @@ import android.widget.Toast
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import com.example.boschlaser.ui.CreationPropertyTools
-import com.example.boschlaser.ui.DrawingWallTools
 import androidx.compose.material3.AlertDialog
 import com.example.boschlaser.ui.WallControlLinePicker
 import com.example.boschlaser.ui.DrawingSettingsDialog
@@ -67,14 +65,6 @@ import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.colorResource
-import com.example.boschlaser.ui.SketchToolbar
-import com.example.boschlaser.ui.SketchToolItem
-import com.example.boschlaser.ui.SketchToolButtons
-import com.example.boschlaser.ui.SketchEditTools
-import com.example.boschlaser.ui.SketchBottomControls
-import com.example.boschlaser.ui.EditorActions
-import com.example.boschlaser.ui.SelectionActions
-import com.example.boschlaser.ui.SelectionActionTarget
 import com.example.boschlaser.shared.editor.ToolType
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
@@ -129,7 +119,6 @@ class SketchActivity : AppCompatActivity() {
     private var propertySelection by mutableStateOf<SketchSelection?>(null)
     private var propertyPanelVisible by mutableStateOf(false)
     private var boxSelectionActive by mutableStateOf(false)
-    private var selectionActionTarget by mutableStateOf(SelectionActionTarget.NONE)
     private var gridSnapEnabled by mutableStateOf(true)
     private var projectId: String? = null
     private var settingsVisible by mutableStateOf(false)
@@ -143,8 +132,6 @@ class SketchActivity : AppCompatActivity() {
     private var settingsAutomaticDimensions = true
     private var detachMultiWayEndpoints by mutableStateOf(true)
     private var currentMode by mutableStateOf(SketchMode.SELECT)
-    private var creationProperty by mutableStateOf<Int?>(null)
-    private var creationSettingsRevision by mutableIntStateOf(0)
     private var drawingColumnFill by mutableStateOf(com.example.boschlaser.shared.model.ColumnFill.BLACK)
     private var continuousWallDrawing by mutableStateOf(true)
     private var drawingFill by mutableStateOf(com.example.boschlaser.shared.model.WallFill.BLANK)
@@ -413,7 +400,9 @@ class SketchActivity : AppCompatActivity() {
 
         @Composable fun ContextRow() {
             val coreState = sketchView.editorState()
-            val model = sketchContextRowModel(coreState, sketchView.renderDocument(), sketchView.boardFloor)
+            val model = sketchContextRowModel(coreState, sketchView.renderDocument(), sketchView.boardFloor,
+                boardShape = sketchView.boardShape, ceilingShape = sketchView.ceilingShape,
+                stair = sketchView.placementStair)
             val state = sketchContextState(model)
             val labels = sketchContextLabels(model)
             val callbacks = sketchContextCallbacks(model, state)
@@ -421,9 +410,6 @@ class SketchActivity : AppCompatActivity() {
                 state = state,
                 labels = labels,
                 callbacks = callbacks,
-                extraParameterContent = if (model.kind == SketchContextKind.PARAM_STAIR) {
-                    { StairControls() }
-                } else null,
             )
         }
 
@@ -460,20 +446,20 @@ class SketchActivity : AppCompatActivity() {
                     LaunchedEffect(dragging) {
                         if (dragging) hideProperties()
                     }
-                    val contextModel = sketchContextRowModel(sketchView.editorState(), sketchView.renderDocument(), sketchView.boardFloor)
-                    val showProperties = selectedRoom != null || propertyPanelVisible || propertyPanelPresent
+                    val contextModel = sketchContextRowModel(sketchView.editorState(), sketchView.renderDocument(),
+                        sketchView.boardFloor, boardShape = sketchView.boardShape, ceilingShape = sketchView.ceilingShape,
+                        stair = sketchView.placementStair)
+                    val showProperties = propertyPanelVisible || propertyPanelPresent
                     val showContext = contextModel.visible && !showProperties
                     SketchScreen(
                         showProperties = showProperties,
                         topInset = (systemTopInset / density).dp,
                         bottomInset = (systemBottomInset / density).dp,
                         style = screenStyle(),
-                        showEditToolbar = false,
                         canvas = { bounds ->
                             AndroidView(factory = { sketchView }, modifier = Modifier.fillMaxSize(),
                                 update = { it.scaleBarBounds = bounds })
                         },
-                        toolbar = {}, editToolbar = {}, actions = {}, selectionActions = {}, gridSnap = {},
                         commandBar = { CommandBar() },
                         contextRow = if (showContext) { { ContextRow() } } else null,
                         mainToolbar = { MainToolbar() },
@@ -510,18 +496,13 @@ class SketchActivity : AppCompatActivity() {
     @Composable
     private fun screenStyle() = SketchScreenStyle(
         colorResource(R.color.sketch_toolbar_background), dimensionResource(R.dimen.sketch_toolbar_elevation),
-        dimensionResource(R.dimen.sketch_edit_toolbar_height),
-        dimensionResource(R.dimen.sketch_actions_end),
-        dimensionResource(R.dimen.sketch_selection_actions_end),
-        dimensionResource(R.dimen.sketch_bottom_margin), dimensionResource(R.dimen.sketch_properties_horizontal_margin),
-        dimensionResource(R.dimen.sketch_properties_gap),
+        dimensionResource(R.dimen.sketch_properties_horizontal_margin), dimensionResource(R.dimen.sketch_properties_gap),
     )
 
     private fun setMode(mode: SketchMode) {
         if (joinWallsActive) stopWallJoinMode()
         if (extendWallActive) stopWallExtendMode()
         if (perpendicularWallActive) stopWallPerpendicularMode()
-        creationProperty = null
         drawingThicknessVisible = false
         if (mode != SketchMode.NOTE) noteDraft = null
         currentMode = mode
@@ -640,7 +621,8 @@ class SketchActivity : AppCompatActivity() {
         val currentIdentity = com.example.boschlaser.ui.sketchActionMenuIdentity(projectId, state)
         val liveControls = com.example.boschlaser.ui.sketchDeleteControls(sketchView.renderDocument(),
             state.selection, state.selectedBoardVertex, state.selectedLineVertex,
-            state.boxSelection != null, state.boxSelection?.selected?.size ?: 0, state.selectedRoomId, state.tool)
+            state.boxSelection != null, state.boxSelection?.selected?.size ?: 0, state.selectedRoomId, state.tool,
+            allowWholeDeleteWhilePlacing = true)
         if (!com.example.boschlaser.ui.sketchMenuWholeDeleteAllowed(opened, currentIdentity, liveControls)) return
         guidanceNotice = null
         if (!sketchView.deleteSelected()) toast(getString(R.string.sketch_selection_required))
@@ -676,13 +658,6 @@ class SketchActivity : AppCompatActivity() {
         val identity = propertyIdentityFor(selection)
         val identityChanged = identity != propertyPanelIdentity
         propertySelection = selection
-        selectionActionTarget = when {
-            currentMode != SketchMode.SELECT -> SelectionActionTarget.NONE
-            selection is SketchSelection.Wall -> SelectionActionTarget.WALL
-            selection is SketchSelection.Stair -> SelectionActionTarget.STAIR
-            selection is SketchSelection.Opening && selection.opening.type == SketchOpeningType.DOOR -> SelectionActionTarget.DOOR
-            else -> SelectionActionTarget.NONE
-        }
         if (identityChanged) {
             propertyPanelIdentity = identity
             propertyPanelResetKey++
@@ -1060,87 +1035,16 @@ class SketchActivity : AppCompatActivity() {
     }
 
     @Composable
-    private fun CreationTools() {
-        // Reading this revision refreshes summaries after applying creation settings.
-        val revision = creationSettingsRevision
-        val column = currentMode == SketchMode.RECT_COLUMN || currentMode == SketchMode.CIRCLE_COLUMN
-        val circular = currentMode == SketchMode.CIRCLE_COLUMN
-        val door = currentMode == SketchMode.DOOR
-        val type = if (door) SketchOpeningType.DOOR else SketchOpeningType.WINDOW
-        val labels = if (column) listOfNotNull(
-            getString(R.string.sketch_creation_column_size,
-                formatSketchMillimeters(sketchView.placementColumnWidth),
-                formatSketchMillimeters(sketchView.placementColumnDepth)),
-            if (!circular) getString(R.string.sketch_creation_column_angle,
-                sketchView.placementColumnRotation.toString().removeSuffix(".0")) else null)
-        else listOfNotNull(getString(R.string.sketch_creation_opening_width,
-            formatSketchMillimeters(sketchView.placementOpeningWidth(type).toDouble())),
-            if (door) getString(when (sketchView.placementDoorStyle) {
-                com.example.boschlaser.shared.model.DoorStyle.SINGLE -> R.string.sketch_door_single
-                com.example.boschlaser.shared.model.DoorStyle.DOUBLE -> R.string.sketch_door_double
-                com.example.boschlaser.shared.model.DoorStyle.SLIDING -> R.string.sketch_door_sliding
-                com.example.boschlaser.shared.model.DoorStyle.OPENING -> R.string.sketch_door_opening
-            }) else null)
-        key(revision) {
-            if (column) com.example.boschlaser.ui.ColumnPropertyTools(drawingColumnFill,
-                listOf(getString(R.string.column_fill_white), getString(R.string.column_fill_black)), labels,
-                onFill = { drawingColumnFill = it; sketchView.drawingColumnFill = it },
-                onProperty = { creationProperty = it })
-            else CreationPropertyTools(labels) { creationProperty = it }
-        }
-        val property = creationProperty ?: return
-        fun applied() { creationSettingsRevision++; creationProperty = null }
-        AlertDialog(onDismissRequest = { creationProperty = null }, confirmButton = {},
-            dismissButton = {
-                androidx.compose.material3.TextButton(onClick = { creationProperty = null }) {
-                    Text(getString(R.string.sketch_settings_cancel))
-                }
-            }, text = {
-            when {
-                column && property == 0 -> {
-                    var width by remember { mutableStateOf(TextFieldValue(formatSketchMillimeters(sketchView.placementColumnWidth))) }
-                    var depth by remember { mutableStateOf(TextFieldValue(formatSketchMillimeters(sketchView.placementColumnDepth))) }
-                    var error by remember { mutableStateOf<String?>(null) }
-                    ColumnSizeProperty(width, if (circular) null else depth,
-                        getString(R.string.sketch_column_width), getString(R.string.sketch_column_depth),
-                        getString(R.string.sketch_property_apply),
-                        onWidth = { width = it; error = null }, onDepth = { depth = it; error = null },
-                        onApply = {
-                            val w = width.text.toDoubleOrNull()
-                            val d = if (circular) w else depth.text.toDoubleOrNull()
-                            if (w != null && d != null && sketchView.updatePlacementColumnSize(w, d)) applied()
-                            else error = getString(R.string.sketch_column_size_invalid)
-                        }, error = error)
-                }
-                column -> NumberInput(sketchView.placementColumnRotation.toString().removeSuffix(".0"),
-                    getString(R.string.column_rotation_angle), errorLabel = getString(R.string.column_rotation_invalid), columnAnglePresets = true) {
-                    val success = it.toDoubleOrNull()?.let(sketchView::updatePlacementColumnRotation) == true
-                    if (success) applied()
-                    success
-                }
-                property == 0 -> NumberInput(formatSketchMillimeters(sketchView.placementOpeningWidth(type).toDouble()),
-                    getString(R.string.sketch_opening_width), errorLabel = getString(R.string.sketch_opening_placement_width_invalid), openingWidthPresets = true) {
-                    val success = it.toFloatOrNull()?.let { width -> sketchView.updatePlacementOpeningWidth(type, width) } == true
-                    if (success) applied()
-                    success
-                }
-                else -> DoorStylePicker(sketchView.placementDoorStyle) {
-                    sketchView.updatePlacementDoorStyle(it)
-                    applied()
-                }
-            }
-        })
-    }
-
-    @Composable
     private fun ColumnProperties(columnId: String) {
         val column = sketchView.renderDocument().columns[columnId] ?: return
         val rectangle = column as? com.example.boschlaser.shared.model.RectColumn
         val columnWidth = rectangle?.width ?: (column as com.example.boschlaser.shared.model.CircularColumn).diameter
         val columnDepth = rectangle?.depth ?: columnWidth
         var property by remember(columnId) { mutableStateOf<Int?>(null) }
-        val labels = listOfNotNull(getString(R.string.sketch_creation_column_size,
-            formatSketchMillimeters(columnWidth), formatSketchMillimeters(columnDepth)),
+        val labels = listOfNotNull(
+            if (rectangle == null) getString(R.string.sketch_column_diameter) + " " + formatSketchMillimeters(columnWidth)
+            else getString(R.string.sketch_creation_column_size,
+                formatSketchMillimeters(columnWidth), formatSketchMillimeters(columnDepth)),
             rectangle?.let { getString(R.string.sketch_creation_column_angle, formatSketchMillimeters(it.rotationDegrees)) })
         com.example.boschlaser.ui.ColumnPropertyTools(column.fill,
             listOf(getString(R.string.column_fill_white), getString(R.string.column_fill_black)), labels,
@@ -1155,7 +1059,8 @@ class SketchActivity : AppCompatActivity() {
                     var depth by remember { mutableStateOf(TextFieldValue(formatSketchMillimeters(columnDepth))) }
                     var sizeError by remember { mutableStateOf<String?>(null) }
                     ColumnSizeProperty(width, if (rectangle != null) depth else null,
-                        getString(R.string.sketch_column_width), getString(R.string.sketch_column_depth),
+                        getString(if (rectangle == null) R.string.sketch_column_diameter else R.string.sketch_column_width),
+                        getString(R.string.sketch_column_depth),
                         getString(R.string.sketch_property_apply), onWidth = { width = it; sizeError = null }, onDepth = { depth = it; sizeError = null },
                         onApply = {
                             val w = width.text.toDoubleOrNull()
@@ -1432,6 +1337,14 @@ class SketchActivity : AppCompatActivity() {
             SketchContextActionId.COLUMN_SHAPE_ROUND to getString(R.string.sketch_column_shape_round),
             SketchContextActionId.COLUMN_SIZE to getString(R.string.sketch_action_column_size),
             SketchContextActionId.COLUMN_ANGLE to getString(R.string.column_rotation_angle),
+            SketchContextActionId.ROOM_NAME to getString(R.string.room_name),
+            SketchContextActionId.ROOM_UNIT to getString(R.string.room_unit),
+            SketchContextActionId.STAIR_STRAIGHT to getString(R.string.stair_straight),
+            SketchContextActionId.STAIR_RETURN to getString(R.string.stair_return),
+            SketchContextActionId.STAIR_MIRROR to getString(R.string.stair_mirror),
+            SketchContextActionId.STAIR_UP to getString(R.string.stair_up),
+            SketchContextActionId.STAIR_DOWN to getString(R.string.stair_down),
+            SketchContextActionId.STAIR_DIMENSIONS to getString(R.string.stair_dimensions),
             SketchContextActionId.BOARD_SHAPE_RECT to shapeLabels[0],
             SketchContextActionId.BOARD_SHAPE_POLYGON to shapeLabels[1],
             SketchContextActionId.BOARD_SHAPE_CIRCLE to shapeLabels[2],
@@ -1487,9 +1400,23 @@ class SketchActivity : AppCompatActivity() {
             widthInvalid = getString(R.string.sketch_opening_width_invalid),
             columnWidthTitle = getString(R.string.sketch_column_width),
             columnDepthTitle = getString(R.string.sketch_column_depth),
+            columnDiameterTitle = getString(R.string.sketch_column_diameter),
             columnSizeInvalid = getString(R.string.sketch_column_size_invalid),
             angleTitle = getString(R.string.column_rotation_angle),
             angleInvalid = getString(R.string.column_rotation_invalid),
+            roomNameTitle = getString(R.string.room_name),
+            roomNameInvalid = getString(R.string.room_invalid),
+            roomUnitTitle = getString(R.string.room_unit),
+            stairLabels = mapOf(
+                "stair_width" to getString(R.string.stair_width),
+                "stair_length" to getString(R.string.stair_length),
+                "stair_rise" to getString(R.string.stair_rise),
+                "stair_steps" to getString(R.string.stair_steps),
+                "stair_landing" to getString(R.string.stair_landing),
+                "stair_gap" to getString(R.string.stair_gap),
+                "stair_rotation" to getString(R.string.stair_rotation),
+                "stair_invalid" to getString(R.string.stair_invalid),
+            ),
             apply = getString(R.string.sketch_property_apply),
             cancel = getString(R.string.sketch_settings_cancel),
         )
@@ -1514,6 +1441,11 @@ class SketchActivity : AppCompatActivity() {
         val board = (selection as? com.example.boschlaser.shared.editor.Selection.Board)?.let { coreDoc.boards[it.id] }
         val floor = (selection as? com.example.boschlaser.shared.editor.Selection.Floor)?.let { coreDoc.floors[it.id] }
         val line = (selection as? com.example.boschlaser.shared.editor.Selection.Line)?.let { coreDoc.lines[it.id] }
+        val room = coreState.selectedRoomId?.let { coreDoc.rooms[it] }
+        if (kind == SketchContextKind.QUICK_ROOM) {
+            display[SketchContextActionId.ROOM_NAME] = room?.name.orEmpty()
+            display[SketchContextActionId.ROOM_UNIT] = room?.unit?.areaSymbol.orEmpty()
+        }
         val wallThickness = if (kind == SketchContextKind.QUICK_WALL) wall?.thickness ?: 240.0
             else sketchView.drawingWallThickness().toDouble()
         display[SketchContextActionId.WALL_THICKNESS] =
@@ -1543,7 +1475,9 @@ class SketchActivity : AppCompatActivity() {
         }
         val columnFill = if (kind == SketchContextKind.QUICK_COLUMN) column?.fill ?: com.example.boschlaser.shared.model.ColumnFill.BLACK
             else drawingColumnFill
-        display[SketchContextActionId.COLUMN_SIZE] = getString(R.string.sketch_creation_column_size,
+        display[SketchContextActionId.COLUMN_SIZE] = if (circular)
+            getString(R.string.sketch_column_diameter) + " " + formatSketchMillimeters(columnWidth)
+        else getString(R.string.sketch_creation_column_size,
             formatSketchMillimeters(columnWidth), formatSketchMillimeters(columnDepth))
         display[SketchContextActionId.COLUMN_ANGLE] = getString(R.string.sketch_creation_column_angle,
             columnRotation.toString().removeSuffix(".0"))
@@ -1603,6 +1537,10 @@ class SketchActivity : AppCompatActivity() {
             objectMenuDeleteLabel = deleteLabel,
             deleteVertexReason = vertexReason,
             objectMenuIdentity = identity,
+            roomName = room?.name.orEmpty(),
+            roomUnit = room?.unit ?: com.example.boschlaser.shared.model.RoomUnit.METERS,
+            stair = sketchView.placementStair,
+            ceilingClosed = if (kind == SketchContextKind.QUICK_LINE) line?.closed == true else true,
         )
     }
 
@@ -1662,15 +1600,29 @@ class SketchActivity : AppCompatActivity() {
             propertyPanelVisible = true
             uiRevision++
         },
-        onObjectMenuDelete = {
-            guidanceNotice = null
-            val stateNow = sketchView.editorState()
-            if (model.deleteInObjectMenu) {
-                deleteWholeFromMenu(sketchActionMenuIdentity(projectId, stateNow))
-            } else {
-                if (!sketchView.deleteSelected()) toast(getString(R.string.sketch_selection_required))
-            }
+        onObjectMenuDelete = { opened ->
+            deleteWholeFromMenu(opened)
             uiRevision++
+        },
+        onRoomNameChange = { name ->
+            val target = sketchView.selectedRoom()
+            val ok = target != null && sketchView.saveRoom(target, name, null)
+            if (ok) { guidanceNotice = null; uiRevision++ }
+            ok
+        },
+        onRoomUnitChange = { unit ->
+            val target = sketchView.selectedRoom()
+            val label = target?.label
+            val ok = target != null && label != null && sketchView.saveRoom(target, label.name, unit)
+            if (ok) { guidanceNotice = null; uiRevision++ }
+            ok
+        },
+        onStairChange = { updated ->
+            if (model.kind == SketchContextKind.PARAM_STAIR) {
+                sketchView.placementStair = updated
+                guidanceNotice = null
+                uiRevision++
+            }
         },
         onOpeningWidthChange = { value ->
             val ok = when (model.kind) {
@@ -1680,8 +1632,7 @@ class SketchActivity : AppCompatActivity() {
                 else -> false
             }
             if (ok) {
-                creationSettingsRevision++
-                guidanceNotice = null
+                        guidanceNotice = null
                 uiRevision++
             }
             ok
@@ -1692,7 +1643,7 @@ class SketchActivity : AppCompatActivity() {
                     sketchView.updatePlacementDoorStyle(style)
                     true
                 }
-            if (ok) { creationSettingsRevision++; guidanceNotice = null; uiRevision++ }
+            if (ok) { guidanceNotice = null; uiRevision++ }
         },
         onFlipHinge = {
             val opening = (sketchView.editorState().selection as? com.example.boschlaser.shared.editor.Selection.Opening)
@@ -1713,13 +1664,13 @@ class SketchActivity : AppCompatActivity() {
         onColumnSizeChange = { width, depth ->
             val ok = if (model.kind == SketchContextKind.QUICK_COLUMN) sketchView.updateSelectedColumnSize(width, depth)
                 else sketchView.updatePlacementColumnSize(width, depth)
-            if (ok) { creationSettingsRevision++; guidanceNotice = null; uiRevision++ }
+            if (ok) { guidanceNotice = null; uiRevision++ }
             ok
         },
         onColumnAngleChange = { degrees ->
             val ok = if (model.kind == SketchContextKind.QUICK_COLUMN) sketchView.updateSelectedColumnRotation(degrees)
                 else sketchView.updatePlacementColumnRotation(degrees)
-            if (ok) { creationSettingsRevision++; guidanceNotice = null; uiRevision++ }
+            if (ok) { guidanceNotice = null; uiRevision++ }
             ok
         },
         onColumnFillChange = { fill ->
@@ -1731,29 +1682,25 @@ class SketchActivity : AppCompatActivity() {
             val id = (sketchView.editorState().selection as? com.example.boschlaser.shared.editor.Selection.Board)?.id
             if (model.kind == SketchContextKind.QUICK_BOARD && id != null) sketchView.setBoardShape(id, shape)
             else { sketchView.boardFloor = false; sketchView.boardShape = shape }
-            creationSettingsRevision++
-            uiRevision++
+                uiRevision++
         },
         onBoardFillChange = { fill ->
             val id = (sketchView.editorState().selection as? com.example.boschlaser.shared.editor.Selection.Board)?.id
             if (model.kind == SketchContextKind.QUICK_BOARD && id != null) sketchView.setBoardFill(id, fill)
             else sketchView.boardFill = fill
-            creationSettingsRevision++
-            uiRevision++
+                uiRevision++
         },
         onFloorFillChange = { fill ->
             val id = (sketchView.editorState().selection as? com.example.boschlaser.shared.editor.Selection.Floor)?.id
             if (model.kind == SketchContextKind.QUICK_FLOOR && id != null) sketchView.setFloorFill(id, fill)
             else { sketchView.boardFloor = true; sketchView.floorFill = fill }
-            creationSettingsRevision++
-            uiRevision++
+                uiRevision++
         },
         onCeilingShapeChange = { shape ->
             val id = (sketchView.editorState().selection as? com.example.boschlaser.shared.editor.Selection.Line)?.id
             if (model.kind == SketchContextKind.QUICK_LINE && id != null) sketchView.setLineShape(id, shape)
             else sketchView.ceilingShape = shape
-            creationSettingsRevision++
-            uiRevision++
+                uiRevision++
         },
         onAngularDimensionChange = { angular ->
             angularDimension = angular

@@ -12,6 +12,10 @@ import com.example.boschlaser.shared.model.LineShape
 import com.example.boschlaser.shared.model.RectColumn
 import com.example.boschlaser.shared.model.WallAlignment
 import com.example.boschlaser.shared.model.WallFill
+import com.example.boschlaser.shared.model.RoomUnit
+import com.example.boschlaser.shared.model.Stair
+import com.example.boschlaser.shared.model.StairDirection
+import com.example.boschlaser.shared.model.StairShape
 
 internal fun iosChromeLabels(): SketchChromeLabels = SketchChromeLabels(
     commandLabels = mapOf(
@@ -106,6 +110,14 @@ internal fun iosContextLabels(model: SketchContextRowModel): SketchContextLabels
         SketchContextActionId.COLUMN_SHAPE_ROUND to label("sketch_column_shape_round"),
         SketchContextActionId.COLUMN_SIZE to label("sketch_action_column_size"),
         SketchContextActionId.COLUMN_ANGLE to label("rotation"),
+        SketchContextActionId.ROOM_NAME to label("room_name"),
+        SketchContextActionId.ROOM_UNIT to label("unit"),
+        SketchContextActionId.STAIR_STRAIGHT to label("stair_straight"),
+        SketchContextActionId.STAIR_RETURN to label("stair_return"),
+        SketchContextActionId.STAIR_MIRROR to label("stair_mirror"),
+        SketchContextActionId.STAIR_UP to label("stair_up"),
+        SketchContextActionId.STAIR_DOWN to label("stair_down"),
+        SketchContextActionId.STAIR_DIMENSIONS to label("stair_dimensions"),
         SketchContextActionId.BOARD_SHAPE_RECT to shapeLabels[0],
         SketchContextActionId.BOARD_SHAPE_POLYGON to shapeLabels[1],
         SketchContextActionId.BOARD_SHAPE_CIRCLE to shapeLabels[2],
@@ -155,9 +167,23 @@ internal fun iosContextLabels(model: SketchContextRowModel): SketchContextLabels
         widthInvalid = label("invalid_value"),
         columnWidthTitle = label("width"),
         columnDepthTitle = label("depth"),
+        columnDiameterTitle = label("diameter"),
         columnSizeInvalid = label("invalid_value"),
         angleTitle = label("rotation"),
         angleInvalid = label("invalid_value"),
+        roomNameTitle = label("room_name"),
+        roomNameInvalid = label("room_invalid"),
+        roomUnitTitle = label("unit"),
+        stairLabels = mapOf(
+            "stair_width" to label("stair_width"),
+            "stair_length" to label("stair_length"),
+            "stair_rise" to label("stair_rise"),
+            "stair_steps" to label("stair_steps"),
+            "stair_landing" to label("stair_landing"),
+            "stair_gap" to label("stair_gap"),
+            "stair_rotation" to label("stair_rotation"),
+            "stair_invalid" to label("stair_invalid"),
+        ),
         apply = label("apply"),
         cancel = label("cancel"),
     )
@@ -176,6 +202,11 @@ internal fun iosContextState(editor: SketchEditor, model: SketchContextRowModel,
     val board = (selection as? Selection.Board)?.let { coreDoc.boards[it.id] }
     val floor = (selection as? Selection.Floor)?.let { coreDoc.floors[it.id] }
     val line = (selection as? Selection.Line)?.let { coreDoc.lines[it.id] }
+    val room = coreState.selectedRoomId?.let { coreDoc.rooms[it] }
+    if (kind == SketchContextKind.QUICK_ROOM) {
+        display[SketchContextActionId.ROOM_NAME] = room?.name.orEmpty()
+        display[SketchContextActionId.ROOM_UNIT] = room?.unit?.areaSymbol.orEmpty()
+    }
     val wallThickness = if (kind == SketchContextKind.QUICK_WALL) wall?.thickness ?: 240.0 else placement.wallThickness
     display[SketchContextActionId.WALL_THICKNESS] = millimeters(wallThickness)
     val alignment = if (kind == SketchContextKind.QUICK_WALL) wall?.alignment ?: WallAlignment.CENTER else placement.alignment
@@ -192,7 +223,9 @@ internal fun iosContextState(editor: SketchEditor, model: SketchContextRowModel,
     val columnRotation = if (kind == SketchContextKind.QUICK_COLUMN) (column as? RectColumn)?.rotationDegrees ?: 0.0
         else placement.columnRotation
     val columnFill = if (kind == SketchContextKind.QUICK_COLUMN) column?.fill ?: ColumnFill.BLACK else placement.columnFill
-    display[SketchContextActionId.COLUMN_SIZE] = "${decimal(columnWidth)}×${decimal(columnDepth)}"
+    display[SketchContextActionId.COLUMN_SIZE] = if (circular)
+        "${label("diameter")} ${decimal(columnWidth)}"
+    else label("length_mm").replace("%s", "${decimal(columnWidth)} × ${decimal(columnDepth)}")
     display[SketchContextActionId.COLUMN_ANGLE] = "${decimal(columnRotation)}°"
     val openingWidth = when (kind) {
         SketchContextKind.QUICK_DOOR, SketchContextKind.QUICK_WINDOW -> opening?.width ?: 900.0
@@ -244,5 +277,9 @@ internal fun iosContextState(editor: SketchEditor, model: SketchContextRowModel,
         objectMenuDeleteLabel = deleteLabel,
         deleteVertexReason = vertexReason,
         objectMenuIdentity = identity,
+        roomName = room?.name.orEmpty(),
+        roomUnit = room?.unit ?: RoomUnit.METERS,
+        stair = placement.stair,
+        ceilingClosed = if (kind == SketchContextKind.QUICK_LINE) line?.closed == true else true,
     )
 }

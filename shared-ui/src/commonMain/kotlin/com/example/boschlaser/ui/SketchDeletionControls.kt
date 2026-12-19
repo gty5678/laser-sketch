@@ -90,5 +90,4 @@ fun sketchDeleteControls(
 /** A menu item may delete only the object/selection captured when that menu was opened. */
 fun sketchMenuWholeDeleteAllowed(openedIdentity: String?, currentIdentity: String?,
     controls: SketchDeleteControls): Boolean =
-    openedIdentity != null && openedIdentity == currentIdentity &&
-        controls.showWholeDelete && controls.wholeInObjectMenu
+    openedIdentity != null && openedIdentity == currentIdentity && controls.showWholeDelete

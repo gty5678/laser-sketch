@@ -76,6 +76,7 @@ class SelectionActionsInstrumentedTest {
                 selectedBoardVertex = vertex.value), document),
             contextKey = "${selection.value}:${vertex.value}",
             objectMenuDeleteLabel = "Delete fixture",
+            objectMenuIdentity = "captured:${selection.value}:${vertex.value}",
             displayLabels = mapOf(
                 SketchContextActionId.WALL_THICKNESS to "Thickness 240 mm",
                 SketchContextActionId.WALL_CONTROL_LINE to "Center",
@@ -95,7 +96,7 @@ class SelectionActionsInstrumentedTest {
                             onProperties = { actions += "properties" },
                             onFlipHinge = { actions += "hinge" },
                             onFlipSide = { actions += "side" },
-                            onObjectMenuDelete = { actions += "menu-delete" },
+                            onObjectMenuDelete = { opened -> actions += "menu-delete:$opened" },
                         ),
                     )
                 } }
@@ -129,8 +130,42 @@ class SelectionActionsInstrumentedTest {
         compose.onNodeWithContentDescription("Delete fixture").performClick()
         compose.runOnIdle {
             assertEquals("delete-vertex", actions[actions.size - 2])
-            assertEquals("menu-delete", actions.last())
+            assertEquals("menu-delete:captured:Board(id=board):1", actions.last())
         }
         compose.onNodeWithContentDescription("Properties fixture").assertIsDisplayed()
+    }
+
+    @Test fun objectMenuInsideRowOverflowStillLocksCapturedIdentity() {
+        val actions = mutableListOf<String>()
+        val model = sketchContextRowModel(EditorState(ToolType.SELECT, selection = Selection.Opening("door")), document)
+        compose.setContent {
+            MaterialTheme {
+                Box(Modifier.width(220.dp).fillMaxWidth()) {
+                    SketchContextControls(
+                        state = SketchContextState(
+                            model = model,
+                            contextKey = "door-overflow",
+                            objectMenuDeleteLabel = "Delete fixture",
+                            objectMenuIdentity = "door-captured-identity",
+                            displayLabels = mapOf(
+                                SketchContextActionId.WIDTH to "Width 900 mm",
+                                SketchContextActionId.DOOR_STYLE to "Single door",
+                            ),
+                        ),
+                        labels = labels,
+                        callbacks = SketchContextCallbacks(
+                            onObjectMenuDelete = { opened -> actions += opened },
+                        ),
+                    )
+                }
+            }
+        }
+        compose.onNodeWithTag("sketch-context-row").assertExists()
+        if (compose.onAllNodesWithContentDescription("Object menu fixture").fetchSemanticsNodes().isEmpty()) {
+            compose.onNodeWithContentDescription("More fixture").performClick()
+        }
+        compose.onNodeWithContentDescription("Object menu fixture").performClick()
+        compose.onNodeWithContentDescription("Delete fixture").performClick()
+        compose.runOnIdle { assertEquals(listOf("door-captured-identity"), actions) }
     }
 }

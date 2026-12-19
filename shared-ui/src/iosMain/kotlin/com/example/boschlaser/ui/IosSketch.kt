@@ -195,7 +195,9 @@ private fun IosSketchContent(project: Project, platform: IosPlatform, services: 
     val noteLabels = NotePropertyLabels(label("note_properties"), label("note_text"), label("apply"),
         label("note_invalid"), label("note_add_leader"), label("note_remove_leader"),
         label("note_height"), label("note_height_hint"), label("note_height_invalid"))
-    val contextModel = sketchContextRowModel(editor.state, editor.document, editor.placement.boardFloor)
+    val contextModel = sketchContextRowModel(editor.state, editor.document, editor.placement.boardFloor,
+        boardShape = editor.placement.boardShape, ceilingShape = editor.placement.ceilingShape,
+        stair = editor.placement.stair)
     val chromeLabels = iosChromeLabels()
     val contextLabels = iosContextLabels(contextModel)
     val contextState = iosContextState(editor, contextModel, project.manifest.projectId)
@@ -206,9 +208,9 @@ private fun IosSketchContent(project: Project, platform: IosPlatform, services: 
             focus.clearFocus()
         }
     }
-    fun updatePlacement(transform: (PlacementSettings) -> PlacementSettings): Boolean {
-        editor.cancelPointer()
+    fun updatePlacement(cancelDraft: Boolean = true, transform: (PlacementSettings) -> PlacementSettings): Boolean {
         val updated = runCatching { transform(editor.placement) }.getOrNull() ?: return false
+        if (cancelDraft) editor.cancelPointer()
         editor.placement = updated
         notice = null
         update()
@@ -285,9 +287,34 @@ private fun IosSketchContent(project: Project, platform: IosPlatform, services: 
             if (changed) update()
         },
         onProperties = { properties = true; update() },
-        onObjectMenuDelete = {
-            notice = null
-            if (editor.deleteSelection()) update()
+        onObjectMenuDelete = { opened ->
+            val live = editor.state
+            val liveIdentity = sketchActionMenuIdentity(project.manifest.projectId, live)
+            val liveControls = sketchDeleteControls(editor.document, live.selection,
+                live.selectedBoardVertex, live.selectedLineVertex, live.boxSelection != null,
+                live.boxSelection?.selected?.size ?: 0, live.selectedRoomId, live.tool,
+                allowWholeDeleteWhilePlacing = true)
+            if (sketchMenuWholeDeleteAllowed(opened, liveIdentity, liveControls)) delete()
+        },
+        onRoomNameChange = { name ->
+            val target = editor.selectedRoom()
+            val ok = target != null && editor.saveRoom(target, name, null)
+            if (ok) { notice = null; update() }
+            ok
+        },
+        onRoomUnitChange = { unit ->
+            val target = editor.selectedRoom()
+            val label = target?.label
+            val ok = target != null && label != null && editor.saveRoom(target, label.name, unit)
+            if (ok) { notice = null; update() }
+            ok
+        },
+        onStairChange = { updated ->
+            if (editor.state.tool == ToolType.STAIR) {
+                notice = null
+                editor.placement = editor.placement.copy(stair = updated)
+                update()
+            }
         },
         onOpeningWidthChange = { value ->
             val ok = when (contextModel.kind) {
@@ -357,7 +384,7 @@ private fun IosSketchContent(project: Project, platform: IosPlatform, services: 
             if (contextModel.kind == SketchContextKind.QUICK_BOARD) {
                 val board = (editor.state.selection as? Selection.Board)?.let { editor.document.boards[it.id] }
                 if (board != null) accept(UpdateBoardCommand(board.copy(fill = fill)))
-            } else updatePlacement { it.copy(boardFill = fill) }
+            } else updatePlacement(cancelDraft = false) { it.copy(boardFill = fill) }
         },
         onFloorFillChange = { fill ->
             if (contextModel.kind == SketchContextKind.QUICK_FLOOR) {
@@ -396,8 +423,8 @@ private fun IosSketchContent(project: Project, platform: IosPlatform, services: 
         },
         onExit = { tool(ToolType.SELECT) },
     )
-    val showProperties = selectedRoom != null || ((properties || propertyPresent) && editor.state.tool == ToolType.SELECT &&
-        editor.state.selection != null && editor.state.selection !is Selection.Dimension)
+    val showProperties = (properties || propertyPresent) && editor.state.tool == ToolType.SELECT &&
+        (selectedRoom != null || (editor.state.selection != null && editor.state.selection !is Selection.Dimension))
     val showContext = contextModel.visible && !showProperties
     MaterialTheme(colorScheme = lightColorScheme(
         primary = Color(0xFF007A5C), onPrimary = Color.White,
@@ -410,9 +437,7 @@ private fun IosSketchContent(project: Project, platform: IosPlatform, services: 
     Box(Modifier.fillMaxSize().safeDrawingPadding()) {
         SketchScreen(showProperties = showProperties,
             topInset = 0.dp, bottomInset = 0.dp,
-            style = SketchScreenStyle(colors.surface, 2.dp, 48.dp,
-                12.dp, 12.dp, 6.dp, 12.dp, 6.dp),
-            showEditToolbar = false,
+            style = SketchScreenStyle(colors.surface, 2.dp, 12.dp, 6.dp),
             canvas = { bounds ->
                 SketchCanvas(snapshot = {
                     revision // Observe editor invalidation in the draw phase, including strongly skipped compositions.
@@ -495,13 +520,13 @@ private fun IosSketchContent(project: Project, platform: IosPlatform, services: 
                         }
                     }
                 })
-            }, toolbar = {}, editToolbar = {}, actions = {}, selectionActions = {}, gridSnap = {},
+            },
             commandBar = {
                 SketchTopCommandBar(
                     mode = sketchTopModeModel(editor.state, editor.placement.boardFloor),
                     labels = chromeLabels,
-                    canUndo = sketchCanUndo(editor.state, editor.canUndo),
-                    canRedo = sketchCanRedo(editor.state, editor.canRedo),
+                    canUndo = editor.canUndoPlacement,
+                    canRedo = editor.canRedoPlacement,
                     snap = sketchSnapModel(snap, editor.detachMultiWayEndpoints),
                     onBack = {
                         if (properties || propertyPresent) {
@@ -513,8 +538,12 @@ private fun IosSketchContent(project: Project, platform: IosPlatform, services: 
                             save(editor.document, true)
                         }
                     },
-                    onUndo = { notice = null; editor.undoPlacement(); update() },
-                    onRedo = { notice = null; editor.redo(); update() },
+                    onUndo = {
+                        if (editor.canUndoPlacement) { notice = null; editor.undoPlacement(); update() }
+                    },
+                    onRedo = {
+                        if (editor.canRedoPlacement) { notice = null; if (editor.redo()) update() }
+                    },
                     onModeCommand = { command ->
                         notice = null
                         when (command) {
@@ -547,9 +576,6 @@ private fun IosSketchContent(project: Project, platform: IosPlatform, services: 
                     state = contextState,
                     labels = contextLabels,
                     callbacks = contextCallbacks,
-                    extraParameterContent = if (contextModel.kind == SketchContextKind.PARAM_STAIR) {
-                        { StairTools(editor.placement.stair, ::label) { editor.placement = editor.placement.copy(stair = it); update() } }
-                    } else null,
                 )
             } } else null,
             mainToolbar = {

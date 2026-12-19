@@ -69,8 +69,12 @@ class CreationSettingsTest {
             val created = editor.document
             assertTrue(editor.undo())
             assertEquals(original, editor.document)
+            // Redo is unavailable while the wall placement draft is active; reset the draft, not history.
+            assertFalse(editor.canRedoPlacement)
+            editor.setTool(ToolType.WALL)
             assertTrue(editor.redo())
             assertEquals(created, editor.document)
+            editor.resumeWallChain(created.walls.values.last().end)
         }
     }
 

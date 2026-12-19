@@ -469,16 +469,45 @@ class SketchActivityProjectInstrumentedTest {
             awaitDocument(scenario, document)
             compose.onNodeWithContentDescription(context.getString(R.string.sketch_action_delete)).assertDoesNotExist()
             scenario.onActivity { view(it).selectRoom(label.id) }
-            compose.onNodeWithText(context.getString(R.string.room_properties)).assertExists()
+            // Existing room labels open with the quick row, not the full property form.
+            compose.onNodeWithTag("sketch-context-row").assertExists()
+            compose.onNodeWithText(context.getString(R.string.room_properties)).assertDoesNotExist()
+            compose.onNodeWithContentDescription(context.getString(R.string.room_name)).assertExists()
+            compose.onNodeWithContentDescription(context.getString(R.string.room_unit)).assertExists()
             compose.onNodeWithText("10.64 m²").assertDoesNotExist()
             compose.onNodeWithText(context.getString(R.string.sketch_property_apply)).assertDoesNotExist()
-            compose.onNode(hasSetTextAction()).performTextReplacement("Study")
-            scenario.onActivity { assertEquals("Study", view(it).snapshotDocument().rooms.getValue(label.id).name) }
+            // Full details are opened explicitly and the first Back closes them while keeping selection and quick row.
+            clickQuickAction(context.getString(R.string.sketch_properties_action))
+            compose.onNodeWithText(context.getString(R.string.room_properties)).assertExists()
+            pressBack()
+            compose.onNodeWithText(context.getString(R.string.room_properties)).assertDoesNotExist()
+            compose.onNodeWithTag("sketch-context-row").assertExists()
+            scenario.onActivity {
+                assertEquals(label.id, view(it).editorState().selectedRoomId)
+                assertEquals(document, view(it).snapshotDocument())
+            }
+            // Invalid quick-name input never reaches the document or history.
+            clickQuickAction(context.getString(R.string.room_name))
+            val nameField = compose.onNode(hasSetTextAction())
+            nameField.performTextReplacement("   ")
+            compose.onNodeWithText(context.getString(R.string.sketch_property_apply)).performClick()
+            scenario.onActivity {
+                assertEquals("Study", view(it).snapshotDocument().rooms.getValue(label.id).name)
+                assertFalse(view(it).canUndo())
+            }
+            nameField.performTextReplacement("Study 2")
+            compose.onNodeWithText(context.getString(R.string.sketch_property_apply)).performClick()
+            scenario.onActivity {
+                val updated = view(it).snapshotDocument().rooms.getValue(label.id)
+                assertEquals("Study 2", updated.name)
+                assertEquals(RoomUnit.METERS, updated.unit)
+                assertTrue(view(it).canUndo())
+            }
             compose.onNodeWithContentDescription(context.getString(R.string.room_unit)).performClick()
             compose.onNodeWithText("cm²").performClick()
             scenario.onActivity {
                 val updated = view(it).snapshotDocument().rooms.getValue(label.id)
-                assertEquals("Study", updated.name)
+                assertEquals("Study 2", updated.name)
                 assertEquals(RoomUnit.CENTIMETERS, updated.unit)
             }
             compose.onNodeWithText(context.getString(R.string.sketch_action_delete)).assertDoesNotExist()
@@ -491,6 +520,13 @@ class SketchActivityProjectInstrumentedTest {
             }
             compose.onNodeWithText(context.getString(R.string.room_properties)).assertDoesNotExist()
             compose.onNodeWithContentDescription(context.getString(R.string.sketch_action_delete)).assertDoesNotExist()
+            compose.onNodeWithContentDescription(context.getString(R.string.sketch_action_undo)).performClick()
+            scenario.onActivity {
+                val restored = view(it).snapshotDocument().rooms.getValue(label.id)
+                assertEquals("Study 2", restored.name)
+                assertEquals(RoomUnit.CENTIMETERS, restored.unit)
+            }
+            compose.onNodeWithContentDescription(context.getString(R.string.sketch_action_undo)).performClick()
             compose.onNodeWithContentDescription(context.getString(R.string.sketch_action_undo)).performClick()
             scenario.onActivity { assertEquals(document, view(it).snapshotDocument()) }
         } finally {
@@ -694,13 +730,19 @@ class SketchActivityProjectInstrumentedTest {
                 assertEquals(sizedDocument, view(it).snapshotDocument())
             }
             select(circle)
+            val diameterLabel = context.getString(R.string.sketch_column_diameter)
+            val applyDiameter = context.getString(R.string.sketch_property_apply) + " " + diameterLabel
+            val diameterSummary = diameterLabel + " 501"
             compose.onNodeWithContentDescription(depthLabel).assertDoesNotExist()
             compose.onNodeWithContentDescription(angleLabel).assertDoesNotExist()
             compose.onNodeWithContentDescription(widthLabel).assertDoesNotExist()
-            clickQuickAction(context.getString(R.string.sketch_creation_column_size, "501", "501"))
+            compose.onNodeWithContentDescription(applyDiameter).assertDoesNotExist()
+            clickQuickAction(diameterSummary)
             compose.onNodeWithContentDescription(depthLabel).assertDoesNotExist()
-            compose.onNodeWithContentDescription(widthLabel).performTextReplacement("700.123456789")
-            compose.onNodeWithContentDescription(applySize).performClick()
+            compose.onNodeWithContentDescription(widthLabel).assertDoesNotExist()
+            compose.onNodeWithContentDescription(diameterLabel).assertTextContains("501")
+            compose.onNodeWithContentDescription(diameterLabel).performTextReplacement("700.123456789")
+            compose.onNodeWithContentDescription(applyDiameter).performClick()
             val expected = sizedDocument.copy(columns = sizedDocument.columns +
                 (circle.id to circle.copy(diameter = 700.123456789)))
             scenario.onActivity { assertEquals(expected, view(it).snapshotDocument()) }

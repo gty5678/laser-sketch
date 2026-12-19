@@ -411,6 +411,30 @@ class SketchEditor(initial: SketchDocument = SketchDocument(), private val histo
         cancelEdit()
         state = state.copy(snap = null, magnifierTarget = null, dragging = false, dimensionGesture = null)
     }
+    /** Read-only availability matching [undoPlacement] for the current tool, draft and history. */
+    val canUndoPlacement: Boolean
+        get() = when (state.tool) {
+            ToolType.STAIR -> state.stairAnchor != null || commands.canUndo
+            ToolType.BOARD -> (!placement.boardFloor && state.boardPoints.isNotEmpty()) || commands.canUndo
+            ToolType.WALL -> if (state.wallChainStarts.isNotEmpty()) commands.canUndo else state.wallAnchor != null
+            ToolType.MEASURE -> state.preview is SketchPreview.Measurement
+            ToolType.DIMENSION -> state.dimensionFirst != null || commands.canUndo
+            ToolType.NOTE -> state.preview is SketchPreview.Note || commands.canUndo
+            ToolType.LINE -> state.linePoints.isNotEmpty() || state.linePending != null || commands.canUndo
+            else -> commands.canUndo
+        }
+
+    /** An open edit transaction or drag must never be interrupted by redo. */
+    val hasActiveEditTransaction: Boolean
+        get() = preview != null || state.dragging || state.selectionGesture != null ||
+            state.dimensionGesture != null || state.wallEditSession != null || state.wallEditPreviewing ||
+            state.preview != null || state.wallAnchor != null || state.stairAnchor != null ||
+            state.boardPoints.isNotEmpty() || state.linePoints.isNotEmpty() || state.linePending != null ||
+            state.dimensionFirst != null
+
+    /** Read-only redo availability: history plus no active draft/edit transaction/drag. */
+    val canRedoPlacement: Boolean get() = commands.canRedo && !hasActiveEditTransaction
+
     fun undoPlacement(): Boolean = when (state.tool) {
         ToolType.STAIR -> if (state.stairAnchor != null) { cancelPointer(); true } else undo()
         ToolType.BOARD -> if (!placement.boardFloor && state.boardPoints.isNotEmpty()) {
@@ -567,7 +591,10 @@ class SketchEditor(initial: SketchDocument = SketchDocument(), private val histo
         return if (orphaned.isEmpty()) document else document.copy(floors = document.floors.filterKeys { it !in orphaned })
     }
     fun undo(): Boolean = navigateHistory(undoing = true)
-    fun redo(): Boolean = navigateHistory(undoing = false)
+    fun redo(): Boolean {
+        if (hasActiveEditTransaction) return false
+        return navigateHistory(undoing = false)
+    }
 
     private fun navigateHistory(undoing: Boolean): Boolean {
         cancelEdit()
@@ -586,6 +613,6 @@ class SketchEditor(initial: SketchDocument = SketchDocument(), private val histo
         wallTool.resetChain(this)
         state = state.copy(failedFloorTap = null, removedFloorAnchors = emptyList(),
             selection = null, selectedRoomId = null, preview = null, wallAnchor = null, wallEditSession = null, boxSelection = null,
-            linePoints = emptyList(), linePending = null, selectedLineVertex = null)
+            linePoints = emptyList(), linePending = null, selectedLineVertex = null, wallChainStarts = emptyList())
     }
 }

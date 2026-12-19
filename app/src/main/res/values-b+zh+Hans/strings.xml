@@ -199,8 +199,9 @@
     <string name="sketch_opening_placement_width_updated">后续放置将使用 %1$d mm</string>
     <string name="sketch_place_door_hint">放置门 · 点击墙体确定位置</string>
     <string name="sketch_place_window_hint">放置窗 · 点击墙体确定位置</string>
-    <string name="sketch_column_width">宽/直径</string>
-    <string name="sketch_column_depth">深</string>
+    <string name="sketch_column_width">宽度(mm)</string>
+    <string name="sketch_column_depth">深度(mm)</string>
+    <string name="sketch_column_diameter">直径(mm)</string>
     <string name="sketch_column_size_invalid">请输入有效尺寸</string>
     <string name="sketch_wall_length">长度(mm)</string>
     <string name="sketch_drawing_wall_thickness">墙厚 %1$s mm</string>

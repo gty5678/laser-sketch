@@ -88,6 +88,16 @@ class SketchDeletionControlsTest {
         assertFalse(sketchMenuWholeDeleteAllowed(id, "q|SELECT|board:b|1|null|0", controls))
         assertFalse(sketchMenuWholeDeleteAllowed(id, "p|SELECT|board:c|1|null|0", controls))
         assertFalse(sketchMenuWholeDeleteAllowed(id, id, SketchDeleteControls(showWholeDelete = false)))
+        // Door/window object menus keep the delete item directly rather than moving it into a vertex submenu.
+        val doorControls = sketchDeleteControls(document, Selection.Opening("door"), null, null, false, 0, null, ToolType.SELECT)
+        assertTrue(doorControls.showWholeDelete && !doorControls.wholeInObjectMenu)
+        val doorId = "p|SELECT|opening:door|null|null|0"
+        assertTrue(sketchMenuWholeDeleteAllowed(doorId, doorId, doorControls))
+        assertFalse(sketchMenuWholeDeleteAllowed(doorId, "p|SELECT|opening:other|null|null|0", doorControls))
+        // Vertex selection still locks the captured board + vertex identity and deletes the whole board only.
+        val vertexControls = sketchDeleteControls(document, Selection.Board(board.id), 1, null, false, 0, null, ToolType.SELECT)
+        assertTrue(vertexControls.showVertexDelete && sketchMenuWholeDeleteAllowed(id, id, vertexControls))
+        assertFalse(sketchMenuWholeDeleteAllowed(id, id, vertexControls.copy(showWholeDelete = false)))
     }
 
     @Test fun legacyArchiveClosedPlanAndCeilingLinesKeepTheirPurposeSpecificDeleteLabels() {

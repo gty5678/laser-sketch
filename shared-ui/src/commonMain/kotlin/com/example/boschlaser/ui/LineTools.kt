@@ -67,7 +67,7 @@ fun LinePropertiesPanel(
     CompactPropertyPanel {
         Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
             verticalArrangement = Arrangement.spacedBy(propertyPanelRowSpacing)) {
-            if (editable && shapeLabels.size == LineShape.entries.size && onUpdateShape != null) {
+            if (editable && line.closed && shapeLabels.size == LineShape.entries.size && onUpdateShape != null) {
                 CeilingShapeTools(line.shape, shapeLabels) { shape ->
                     if (shape != line.shape) onUpdateShape(shape)
                 }
