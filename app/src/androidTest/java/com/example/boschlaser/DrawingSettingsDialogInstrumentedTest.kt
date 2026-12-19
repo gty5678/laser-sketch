@@ -18,35 +18,52 @@ import org.junit.runner.RunWith
 class DrawingSettingsDialogInstrumentedTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
     @After fun finishScreen() { finishAndCloseScenario(compose.activityRule.scenario) }
-    @Test fun draftsSubmitTogetherAndDismissNeverSubmits() {
+
+    private val labels = DrawingSettingsLabels("Settings fixture", "Grid fixture", "Grid hint",
+        "Magnifier fixture", "Magnifier hint", "Apply fixture", "Cancel fixture", "Automatic dimensions fixture",
+        "Invalid grid", "Invalid magnifier", showAnnotations = "Show annotations",
+        groupDrawing = "Drawing group", groupAnnotation = "Annotation group", groupLighting = "Lighting group",
+        summaryDrawing = "%1\$s · %2\$s", summaryAnnotation = "%1\$s · %2\$s", summaryLighting = "%1\$s · %2\$s",
+        onLabel = "On", offLabel = "Off")
+
+    @Test fun groupedDraftsValidateTogetherExpandErrorsAndCancelWithoutSideEffects() {
         val visible = mutableStateOf(true)
         val applied = mutableListOf<Triple<String, String, Boolean>>()
         val visibility = mutableListOf<Boolean>()
         var dismissed = 0
         compose.setContent { MaterialTheme { if (visible.value) {
-            DrawingSettingsDialog("100", "2.6", true, DrawingSettingsLabels("Settings fixture", "Grid fixture", "Grid hint",
-                "Magnifier fixture", "Magnifier hint", "Apply fixture", "Cancel fixture", "Automatic dimensions fixture", "Invalid grid", "Invalid magnifier",
-                showAnnotations = "Show annotations"),
+            DrawingSettingsDialog("100", "2.6", true, labels,
                 { grid, magnifier, automatic, show -> visibility += show; applied += Triple(grid, magnifier, automatic); visible.value = false },
                 { dismissed++; visible.value = false })
         } } }
+        // Only the common Drawing group is expanded first; other groups show summaries and keep drafts.
+        compose.onNodeWithContentDescription("Automatic dimensions fixture").assertDoesNotExist()
+        compose.onNodeWithText("Drawing group").assertIsDisplayed()
+        compose.onNodeWithText("Annotation group").assertIsDisplayed()
+        compose.onNodeWithText("Lighting group").assertIsDisplayed()
         compose.onNodeWithContentDescription("Grid fixture").performTextReplacement("250.25")
         compose.onNodeWithContentDescription("Magnifier fixture").performTextReplacement("")
+        compose.onNodeWithText("Annotation group").performClick()
         compose.onNodeWithText("Automatic dimensions fixture").performScrollTo().assertIsOn().performClick().assertIsOff()
         compose.onNodeWithText("Show annotations").performScrollTo().assertIsOn().performClick().assertIsOff()
         compose.onNodeWithText("Automatic dimensions fixture").assertIsNotEnabled()
-        compose.runOnIdle { assertEquals(emptyList<Triple<String, String, Boolean>>(), applied) }
+        // Collapsing a group keeps its drafts while hidden.
+        compose.onNodeWithText("Drawing group").performClick()
+        compose.onNodeWithContentDescription("Grid fixture").assertDoesNotExist()
         compose.onNodeWithText("Apply fixture").performClick()
+        // Hidden error group auto-expands and keeps the draft for correction.
+        compose.onNodeWithContentDescription("Grid fixture").assertExists().assertTextContains("250.25")
         compose.onNodeWithText("Invalid magnifier").assertIsDisplayed()
-        compose.onNodeWithContentDescription("Grid fixture").assertTextContains("250.25")
         compose.runOnIdle { assertEquals(0, applied.size); assertEquals(0, visibility.size) }
         compose.onNodeWithContentDescription("Magnifier fixture").performTextReplacement("3")
         compose.onNodeWithText("Apply fixture").performClick()
-        compose.runOnIdle { assertEquals(listOf(Triple("250.25", "3", false)), applied); visible.value = true }
+        compose.runOnIdle { assertEquals(listOf(Triple("250.25", "3", false)), applied); assertEquals(listOf(false), visibility); visible.value = true }
         compose.onNodeWithContentDescription("Grid fixture").assertTextContains("100")
-        compose.onNodeWithText("Automatic dimensions fixture").performScrollTo().assertIsOn().performClick()
+        compose.onNodeWithText("Annotation group").performClick()
+        compose.onNodeWithText("Automatic dimensions fixture").performScrollTo().assertIsOn()
+        compose.onNodeWithText("Show annotations").performScrollTo().assertIsOn()
         compose.onNodeWithText("Cancel fixture").performClick()
-        compose.runOnIdle { assertEquals(listOf(false), visibility); assertEquals(1, dismissed); assertEquals(1, applied.size) }
+        compose.runOnIdle { assertEquals(1, dismissed); assertEquals(1, applied.size) }
         compose.onNodeWithText("Settings fixture").assertDoesNotExist()
     }
 }

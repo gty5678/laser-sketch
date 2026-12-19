@@ -49,6 +49,8 @@ AndroidBleTransport（Android Bluetooth API）
 
 `DeviceScreenInstrumentedTest` 覆盖控件可用性、宿主动作回调和状态刷新，不代表已进行真实 Bosch GLM 扫描、测量或重连验证。真实 Android 12+ 设备和 GLM 硬件仍需按 BLE 验收流程验证。
 
+应用级 `MeasurementAcquisitionState` 为首页和草图提供跨页面只读就绪状态与会话编号：就绪、断开、错误、宿主销毁和重连都由现有连接回调/状态流更新，不保存 Activity，不新建第二条连接或第二条写库链路。草图“等待下一笔测量”只订阅保存成功的采集结果，不调用 `measure()`，也不直接修改墙体。
+
 ## 权限撤销与异步回调
 
 扫描结果读取设备名称/地址、连接后的服务发现以及旧版通知值读取，均通过 Android Transport 内的权限异常边界执行。当前扫描/GATT 身份检查先于该边界，旧对象的回调不会触发新连接失败。平台调用抛出 SecurityException 时，Transport 统一报告 PERMISSION，结束扫描/连接/订阅/写入等待，递增会话并清理 GATT；不让权限异常逸出回调。订阅与写入也保护权限检查之后的平台操作，并在权限失效时释放已有连接。其他异常不会被通用吞掉。

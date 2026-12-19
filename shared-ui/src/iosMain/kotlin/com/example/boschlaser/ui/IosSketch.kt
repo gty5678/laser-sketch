@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.sp
 import com.example.boschlaser.shared.command.*
 import com.example.boschlaser.shared.editor.*
 import com.example.boschlaser.shared.geometry.*
+import com.example.boschlaser.shared.measurement.LaserDevicePhase
 import com.example.boschlaser.shared.model.*
 import com.example.boschlaser.shared.tool.*
 import platform.Foundation.*
@@ -92,14 +93,7 @@ internal fun iosWallEditFailureKey(status: WallEditStatus, operation: WallEditOp
 @Composable
 internal fun IosSketch(project: Project, platform: IosPlatform, services: IosAppServices,
     save: (SketchDocument, Boolean) -> Unit) {
-    MaterialTheme(colorScheme = lightColorScheme(
-        primary = Color(0xFF007A5C), onPrimary = Color.White,
-        primaryContainer = Color(0xFFE1F3EC), onPrimaryContainer = Color(0xFF005A42),
-        error = Color(0xFFBE3737), onError = Color.White,
-        surface = Color.White, onSurface = Color(0xFF191919),
-        surfaceVariant = Color(0xFFF1F4F3), onSurfaceVariant = Color(0xFF191919),
-        outlineVariant = Color(0xFFD8E0DD),
-    )) {
+    MaterialTheme(colorScheme = appLightColorScheme()) {
         IosSketchContent(project, platform, services, save)
     }
 }
@@ -119,6 +113,7 @@ private fun IosSketchContent(project: Project, platform: IosPlatform, services: 
     val density = displayDensity.density.toDouble()
     val focus = LocalFocusManager.current
     var viewport by remember { mutableStateOf(Viewport(.2 * density, Vec2(30.0, 180.0) * density)) }
+    val editorSession = remember { (NSProcessInfo.processInfo.systemUptime * 1_000_000_000).toLong().let { if (it == 0L) 1L else it } }
     var grid by remember { mutableDoubleStateOf(defaults.doubleForKey("gridStep").takeIf { it in 10.0..2000.0 } ?: 100.0) }
     var zoom by remember { mutableDoubleStateOf(defaults.doubleForKey("magnifierZoom").takeIf { it in 1.0..8.0 } ?: 2.6) }
     var lighting by remember { mutableStateOf(com.example.boschlaser.shared.geometry.PlanLighting(defaults.boolForKey("planShadow"),
@@ -178,6 +173,7 @@ private fun IosSketchContent(project: Project, platform: IosPlatform, services: 
     }
     revision
     editor.detachMultiWayEndpoints = !together
+    LaunchedEffect(editor.state.tool) { if (editor.state.tool != ToolType.SELECT) dimension = null }
     val propertyIdentity = sketchPropertyIdentity(project.manifest.projectId, editor.state.selection, editor.state.selectedRoomId)
     LaunchedEffect(propertyIdentity, editor.state.tool, editor.state.boxSelection != null) {
         propertyResetKey++
@@ -188,7 +184,7 @@ private fun IosSketchContent(project: Project, platform: IosPlatform, services: 
         if (editor.deleteSelection()) update()
     }
     val box = editor.state.boxSelection
-    fun tool(type: ToolType) { focus.clearFocus(); editor.setTool(type); notice = null; update() }
+    fun tool(type: ToolType) { focus.clearFocus(); dimension = null; editor.setTool(type); notice = null; update() }
     val selectedRoom = editor.selectedRoom()
     val roomLabels = RoomPropertyLabels(label("room_properties"), label("room_name"), label("unit"),
         label("room_invalid"), label("room_unresolved"), label("apply"), label("delete"))
@@ -426,15 +422,114 @@ private fun IosSketchContent(project: Project, platform: IosPlatform, services: 
     val showProperties = (properties || propertyPresent) && editor.state.tool == ToolType.SELECT &&
         (selectedRoom != null || (editor.state.selection != null && editor.state.selection !is Selection.Dimension))
     val showContext = contextModel.visible && !showProperties
-    MaterialTheme(colorScheme = lightColorScheme(
-        primary = Color(0xFF007A5C), onPrimary = Color.White,
-        primaryContainer = Color(0xFFE1F3EC), onPrimaryContainer = Color(0xFF005A42),
-        error = Color(0xFFBE3737), onError = Color.White,
-        surface = Color.White, onSurface = Color(0xFF191919),
-        surfaceVariant = Color(0xFFF1F4F3), onSurfaceVariant = Color(0xFF191919),
-        outlineVariant = Color(0xFFD8E0DD),
-    )) {
-    Box(Modifier.fillMaxSize().safeDrawingPadding()) {
+    val editingDimension = dimension
+    val editingSummary = editingDimension?.let { mark ->
+        if (isDimensionEditTargetValid(editor.document, mark, editor.state.selection))
+            dimensionEditSummary(editor.document, mark, editor.state.selection)
+        else null
+    }
+    LaunchedEffect(editingDimension, revision, editor.state.selection, editor.state.tool) {
+        if (editingDimension != null && editingSummary == null) dimension = null
+    }
+    @Composable fun DimensionEditorPanel(mark: WallDimension, summary: DimensionEditSummary) {
+        val records by services.measurements.records.collectAsState()
+        val device by services.device.state.collectAsState()
+        val deviceStatus by services.acquisition.status.collectAsState()
+        val input = remember(mark) { DimensionInputState(decimal(summary.currentValueMm), summary.angular) }
+        var waitState by remember(mark) { mutableStateOf(DimensionMeasurementWaitState()) }
+        val liveDocument = editor.document
+        val selection = editor.state.selection
+        val ready = device.phase == LaserDevicePhase.READY
+        val liveTarget = if (!summary.angular && ready) dimensionWaitTarget(project.manifest.projectId, editorSession,
+            liveDocument, mark, selection, deviceStatus.session) else null
+        val movingText = iosDimensionReferenceText(summary.moving)
+        val labels = iosDimensionInputLabels(summary.angular)
+        val recent = if (summary.angular) emptyList() else records.asReversed().take(3).map { record ->
+            DimensionRecentValue(record.measurement.id, millimeters(record.measurement.valueMm),
+                decimal(record.measurement.valueMm))
+        }
+        val waitPanel = if (summary.angular) null else {
+            val errorText = when (waitState.error) {
+                DimensionWaitError.SAVE_FAILED -> labels.waitSaveFailedLabel
+                DimensionWaitError.INVALID_VALUE -> labels.waitInvalidValueLabel
+                null -> null
+            }
+            DimensionWaitPanel(
+                waiting = waitState.waiting,
+                enabled = waitState.waiting || (ready && liveTarget != null),
+                buttonLabel = if (waitState.waiting) labels.cancelWaitLabel else labels.receiveLabel,
+                statusText = when {
+                    waitState.waiting -> labels.waitingTargetLabel.replace("%1\$s", movingText)
+                    waitState.received != null -> labels.receivedSourceLabel
+                    else -> null
+                },
+                hintText = errorText ?: if (!waitState.waiting && !ready) labels.waitUnavailableLabel else null,
+            )
+        }
+        LaunchedEffect(services.acquisition, mark) {
+            services.acquisition.outcomes.collect { outcome ->
+                val current = waitState
+                if (!current.waiting) return@collect
+                val result = onDimensionWaitOutcome(current, outcome)
+                if (result.state != current) {
+                    waitState = result.state
+                    result.receivedValueMm?.let { input.replaceText(decimal(it)) }
+                }
+            }
+        }
+        LaunchedEffect(ready, deviceStatus.session, waitState.waiting) {
+            val target = waitState.target
+            if (waitState.waiting && target != null && (!ready || target.connectionSession != deviceStatus.session)) {
+                waitState = cancelDimensionWait(waitState)
+            }
+        }
+        LaunchedEffect(liveTarget, waitState.waiting) {
+            val target = waitState.target
+            if (waitState.waiting && target != null && ready &&
+                !isDimensionWaitTargetCurrent(target, project.manifest.projectId, editorSession, ready = true,
+                    deviceStatus.session, editor.document, mark, editor.state.selection)) {
+                waitState = cancelDimensionWait(waitState)
+                notice = label("wait_target_invalid")
+            }
+        }
+        DimensionInputPanel(
+            state = input,
+            labels = labels,
+            fixedText = iosDimensionReferenceText(summary.fixed),
+            movingText = movingText,
+            onApply = { amount ->
+                if (dimension != mark || !isDimensionEditTargetValid(editor.document, mark, editor.state.selection)) false
+                else {
+                    val accepted = accept(if (mark.id in editor.document.dimensions) DriveWallDimensionCommand(mark.id, amount)
+                        else DriveWallFaceDistanceCommand(mark, amount))
+                    if (accepted) dimension = null
+                    accepted
+                }
+            },
+            onDismiss = { dimension = null },
+            recentValues = recent,
+            waitPanel = waitPanel,
+            onToggleWait = if (summary.angular) null else ({
+                if (waitState.waiting) {
+                    waitState = cancelDimensionWait(waitState)
+                } else {
+                    val target = dimensionWaitTarget(project.manifest.projectId, editorSession, editor.document, mark,
+                        editor.state.selection, deviceStatus.session)
+                    if (target != null && ready) {
+                        waitState = startDimensionWait(target, services.acquisition.currentSequence(),
+                            records.map { it.measurement.id })
+                    }
+                }
+            }),
+            onManualEdit = {
+                if (waitState.waiting || waitState.received != null || waitState.error != null) {
+                    waitState = clearDimensionWait(waitState)
+                }
+            },
+        )
+    }
+    MaterialTheme(colorScheme = appLightColorScheme()) {
+    Box(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
         SketchScreen(showProperties = showProperties,
             topInset = 0.dp, bottomInset = 0.dp,
             style = SketchScreenStyle(colors.surface, 2.dp, 12.dp, 6.dp),
@@ -443,7 +538,7 @@ private fun IosSketchContent(project: Project, platform: IosPlatform, services: 
                     revision // Observe editor invalidation in the draw phase, including strongly skipped compositions.
                     SketchCanvasSnapshot(editor.renderDocument, editor.state, editor.placement, viewport, style,
                         SketchSceneOptions(grid, rotationHandleOffsetPx = 30.0 * density, showAutomaticDimensions = automatic, lighting = lighting,
-                            scaleBarBounds = bounds, showCeilingShadow = ceilingShadow).withAnnotationVisibility(editor.annotationsVisible), colors.surface,
+                            scaleBarBounds = bounds, showCeilingShadow = ceilingShadow).withAnnotationVisibility(editor.annotationsVisible), UiTokens.CanvasBackground,
                         MagnifierDrawingStyle(colors.surface, colors.onSurface.copy(alpha = .2f), colors.outline),
                         editor.state.magnifierTarget?.let { SketchMagnifier(it, zoom) },
                         magnifierPlacementFor(bounds))
@@ -453,9 +548,6 @@ private fun IosSketchContent(project: Project, platform: IosPlatform, services: 
                         notice = null
                         var navigating = false
                         fun point(change: PointerInputChange) = Vec2(change.position.x.toDouble(), change.position.y.toDouble())
-                        fun contains(bounds: Rect2?, screen: Vec2) = bounds != null && screen.x in bounds.min.x..bounds.max.x && screen.y in bounds.min.y..bounds.max.y
-                        fun labelHit(mark: WallDimension, screen: Vec2): Boolean = contains(sketchDimensionLabelBounds(editor.document, mark, viewport,
-                            measurer, style.label, displayDensity, WallDimensionGeometry.forMovingSelection(mark, editor.state.selection) != null, format = ::millimeters), screen)
                         fun context(screen: Vec2, down: Boolean = false, up: Boolean = false): PointerContext {
                             val selectedWall = (editor.state.selection as? Selection.Wall)?.id
                             val selectedColumn = (editor.state.selection as? Selection.Column)?.id
@@ -464,18 +556,28 @@ private fun IosSketchContent(project: Project, platform: IosPlatform, services: 
                                 columnDrawingLayout(it, viewport, 30.0 * density).rotationHandle?.let { handle ->
                                     Geometry.distance(handle, screen) <= 18 * density
                                 } == true }?.id
+                            val candidates = dimensionLabelCandidates(editor.document, editor.state.selection, editor.state.tool,
+                                editor.state.wallEditSession != null, viewport, measurer, style.label, displayDensity,
+                                ::millimeters, editor.annotationsVisible, automatic)
+                            val pick = pickDimensionLabel(candidates, screen)
+                            val expandedPermanent = pick?.takeIf { it.expanded && it.kind == DimensionLabelKind.PERMANENT }?.id
+                            val expandedTemporary = pick?.takeIf { it.expanded && it.kind == DimensionLabelKind.TEMPORARY }?.id
                             return PointerContext(screen, 16 * density / viewport.scale, 14 * density / viewport.scale,
                                 14 * density / viewport.scale, 16 * density / viewport.scale, 12 * density / viewport.scale,
                                 12 * density / viewport.scale, gridStep = if (snap) gridStepForScale(grid, viewport.scale.toFloat()) else null,
                                 rotationHandleColumnId = rotation, dragThreshold = viewConfiguration.touchSlop.toDouble(), viewportScale = viewport.scale,
-                                dimensionLabelId = if (!editor.annotationsVisible) null else editor.document.dimensions.values.lastOrNull { labelHit(it, screen) }?.id,
-                                faceDimensionLabelId = if (editor.annotationsVisible && automatic && selectedWall != null) WallDimensionGeometry.forSelectedWall(editor.document, selectedWall)
-                                    .firstOrNull { labelHit(it, screen) }?.id else null,
+                                dimensionLabelId = pick?.takeIf { !it.expanded && it.kind == DimensionLabelKind.PERMANENT }?.id,
+                                faceDimensionLabelId = pick?.takeIf { !it.expanded && it.kind == DimensionLabelKind.TEMPORARY }?.id,
+                                expandedDimensionLabelId = expandedPermanent,
+                                expandedFaceDimensionLabelId = expandedTemporary,
                                 roomLabelId = if (editor.annotationsVisible && ((down && editor.state.tool == ToolType.SELECT && editor.state.boxSelection == null) ||
                                     (up && editor.state.tool == ToolType.ROOM)))
                                     sketchRoomLabelHit(editor.roomQuantities(), editor.renderDocument, viewport, screen, measurer, style, displayDensity,
                                         selectedId = editor.state.selectedRoomId) else null,
-                                dimensionPreviewLabelHit = (editor.state.preview as? SketchPreview.Dimension)?.dimension?.let { labelHit(it, screen) } == true,
+                                dimensionPreviewLabelHit = (editor.state.preview as? SketchPreview.Dimension)?.dimension?.let { mark ->
+                                    sketchDimensionLabelGeometry(editor.document, mark, viewport, measurer, style.label, displayDensity,
+                                        editable = true, format = ::millimeters)?.hit(screen)?.expanded != null
+                                } == true,
                                 noteId = if (editor.annotationsVisible && editor.state.tool == ToolType.SELECT && editor.state.boxSelection == null)
                                     sketchNoteHit(editor.renderDocument, viewport, screen, measurer, style, displayDensity,
                                         selectedId = (editor.state.selection as? Selection.Note)?.id) else null)
@@ -529,7 +631,11 @@ private fun IosSketchContent(project: Project, platform: IosPlatform, services: 
                     canRedo = editor.canRedoPlacement,
                     snap = sketchSnapModel(snap, editor.detachMultiWayEndpoints),
                     onBack = {
-                        if (properties || propertyPresent) {
+                        if (editingDimension != null) {
+                            dimension = null
+                            focus.clearFocus()
+                            update()
+                        } else if (properties || propertyPresent) {
                             properties = false
                             focus.clearFocus()
                             update()
@@ -586,6 +692,10 @@ private fun IosSketchContent(project: Project, platform: IosPlatform, services: 
                     onCommand = ::runCornerCommand,
                 )
             },
+            bottomEditor = if (editingDimension != null && editingSummary != null) {
+                { DimensionEditorPanel(editingDimension, editingSummary) }
+            } else null,
+            onBottomEditorOutsidePointer = { dimension = null },
             properties = {
                 if (selectedRoom != null) {
                     RoomPropertiesPanel(selectedRoom, roomLabels,
@@ -640,7 +750,14 @@ private fun IosSketchContent(project: Project, platform: IosPlatform, services: 
                         label("settings_drawing_scale"), label("settings_annotation_heights"),
                         label("settings_dimension_text_height"), label("settings_note_text_height"),
                         label("settings_room_name_height"), label("settings_room_area_height"),
-                        label("settings_paper_height_invalid"), label("show_annotations"), label("ceiling_shadow")),
+                        label("settings_paper_height_invalid"), label("show_annotations"), label("ceiling_shadow"),
+                        groupDrawing = label("settings_group_drawing"),
+                        groupAnnotation = label("settings_group_annotation"),
+                        groupLighting = label("settings_group_lighting"),
+                        summaryDrawing = label("settings_summary_drawing"),
+                        summaryAnnotation = label("settings_summary_annotation"),
+                        summaryLighting = label("settings_summary_lighting"),
+                        onLabel = label("settings_on"), offLabel = label("settings_off")),
                     { g, z, a, visible ->
                         editor.annotationsVisible = visible
                         defaults.setBool(visible, "showAnnotations")
@@ -684,17 +801,49 @@ private fun IosSketchContent(project: Project, platform: IosPlatform, services: 
                         } else false
                     }, { noteDraft = null })
                 }
-                dimension?.let { mark ->
-                    val value = WallDimensionGeometry.layout(editor.document, mark)?.valueMm ?: 0.0
-                    WallFaceDistanceDialog(decimal(value), label("dimension"), label("dimension_hint"), label("length_mm_input"), label("apply"), label("cancel"),
-                        label(if (mark.angular) "angle_drive_failed" else "dimension_drive_failed"),
-                        { input -> input.toDoubleOrNull()?.let { amount ->
-                            val result = accept(if (mark.id in editor.document.dimensions) DriveWallDimensionCommand(mark.id, amount) else DriveWallFaceDistanceCommand(mark, amount))
-                            if (result) dimension = null
-                            result
-                        } ?: false }, { dimension = null })
-                }
             })
     }
     }
+}
+
+private fun iosDimensionInputLabels(angular: Boolean) = DimensionInputLabels(
+    title = label(if (angular) "angle" else "dimension"),
+    valueLabel = label(if (angular) "angle_input" else "length_mm_input"),
+    unit = label(if (angular) "unit_degree" else "unit_mm"),
+    fixedLabel = label("fixed_reference"),
+    movingLabel = label("moving_reference"),
+    rangeLabel = if (angular) label("angle_valid_range") else null,
+    applyLabel = label("apply"),
+    cancelLabel = label("cancel"),
+    recentLabel = label("recent_measurements"),
+    errorInvalid = label(if (angular) "angle_invalid" else "dimension_drive_failed"),
+    errorGeometry = label(if (angular) "angle_drive_failed" else "dimension_drive_failed"),
+    receiveLabel = label("receive_measurement"),
+    cancelWaitLabel = label("cancel_measurement"),
+    waitingTargetLabel = label("waiting_measurement_target"),
+    receivedSourceLabel = label("measurement_received_confirm"),
+    waitUnavailableLabel = label("wait_unavailable"),
+    waitSaveFailedLabel = label("wait_save_failed"),
+    waitInvalidValueLabel = label("wait_invalid_value"),
+)
+
+private fun iosDimensionReferenceText(summary: DimensionReferenceSummary): String {
+    val entity = label(when (summary.entity) {
+        DimensionReferenceEntity.WALL -> "ref_wall"
+        DimensionReferenceEntity.OPENING -> "ref_opening"
+        DimensionReferenceEntity.COLUMN -> "ref_column"
+    }).replace("%1\$d", summary.ordinal.coerceAtLeast(1).toString())
+    val direction = label(when (summary.direction) {
+        DimensionReferenceDirection.LEFT -> "ref_left"
+        DimensionReferenceDirection.RIGHT -> "ref_right"
+        DimensionReferenceDirection.CENTER -> "ref_center"
+        DimensionReferenceDirection.CONTROL -> "ref_control"
+        DimensionReferenceDirection.START -> "ref_start"
+        DimensionReferenceDirection.END -> "ref_end"
+        DimensionReferenceDirection.TOP -> "ref_top"
+        DimensionReferenceDirection.BOTTOM -> "ref_bottom"
+        DimensionReferenceDirection.CENTER_X -> "ref_center_x"
+        DimensionReferenceDirection.CENTER_Y -> "ref_center_y"
+    })
+    return label("ref_format").replace("%1\$s", entity).replace("%2\$s", direction)
 }

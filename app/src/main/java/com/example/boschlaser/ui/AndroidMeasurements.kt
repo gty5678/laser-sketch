@@ -34,9 +34,10 @@ internal fun AndroidMeasurements(service: MeasurementService, canMeasure: Boolea
             null -> R.string.measurement_operation_distance
         })
         val total = item.accumulatedMm?.let { context.getString(R.string.measurement_total, "%.1f".format(Locale.US, it)) }.orEmpty()
-        MeasurementRowState(item.id, context.getString(R.string.measurement_row,
-            SimpleDateFormat("HH:mm:ss.SSS", Locale.getDefault()).format(Date(item.timestamp)), operation,
-            "%.1f".format(Locale.US, item.valueMm), total))
+        val primary = context.getString(R.string.measurement_distance, "%.1f".format(Locale.US, item.valueMm))
+        val secondary = SimpleDateFormat("HH:mm:ss.SSS", Locale.getDefault()).format(Date(item.timestamp)) +
+            " · " + operation + total
+        MeasurementRowState(item.id, primary, secondary)
     }
     val distance = records.lastOrNull()?.measurement?.valueMm?.let { context.getString(R.string.measurement_distance, "%.1f".format(Locale.US, it)) }
         ?: context.getString(R.string.measurement_distance_empty)

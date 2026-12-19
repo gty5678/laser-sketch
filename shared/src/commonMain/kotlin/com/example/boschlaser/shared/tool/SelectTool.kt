@@ -28,6 +28,15 @@ class SelectTool : SketchTool {
                 it.id == context.faceDimensionLabelId
             }
         }
+        val expandedDimension = if (!editor.annotationsVisible || dimension != null) null else
+            context.expandedDimensionLabelId?.let { doc.dimensions[it] }
+                ?.let { WallDimensionGeometry.forMovingSelection(it, editor.state.selection) }
+        val expandedFaceDimension = if (!editor.annotationsVisible || dimension != null || faceDimension != null) null else
+            (editor.state.selection as? Selection.Wall)?.let { selected ->
+                WallDimensionGeometry.forSelectedWall(doc, selected.id).firstOrNull {
+                    it.id == context.expandedFaceDimensionLabelId
+                }
+            }
         val hits = editor.hitTestEngine.hitTest(doc, point, HitTestContext(context.endpointTolerance,
             context.openingTolerance, context.columnTolerance, context.wallTolerance,
             (editor.state.selection as? Selection.Wall)?.id,
@@ -93,6 +102,21 @@ class SelectTool : SketchTool {
             editor.updateState(editor.state.copy(dragging = false,
                 selectionGesture = SelectionGesture(SelectionGestureTarget.Pan, point, context.screenPoint,
                     selectOnTap = true, tapSelection = Selection.Note(noteId))))
+            return ToolUpdate()
+        }
+        val expandedTap = when {
+            rotation != null || decorationRotation || stairEndpoint != null || boardControl != null || edge != null ||
+                lineControl != null || lineEdge != null -> null
+            hit is HitResult.WallEndpoint -> null
+            expandedDimension != null -> expandedDimension
+            expandedFaceDimension != null -> expandedFaceDimension
+            else -> null
+        }
+        if (expandedTap != null) {
+            // The invisible enlarged region only compensates for taps: dragging beyond the threshold pans.
+            editor.updateState(editor.state.copy(dragging = false,
+                selectionGesture = SelectionGesture(SelectionGestureTarget.Pan, point, context.screenPoint,
+                    tapFaceDimension = expandedTap)))
             return ToolUpdate()
         }
         val target = when {
@@ -340,6 +364,7 @@ class SelectTool : SketchTool {
         val tapped = gesture?.selectOnTap == true && !wasDragging
         val faceDimension = (editor.state.selectionGesture?.target as? SelectionGestureTarget.FaceDimension)
             ?.takeUnless { editor.state.dragging }?.dimension
+            ?: gesture?.tapFaceDimension?.takeUnless { wasDragging }
         val changed = if ((editor.state.dragging || editor.state.selectionGesture?.target is SelectionGestureTarget.BoardEdge ||
                 editor.state.selectionGesture?.target is SelectionGestureTarget.LineEdge) &&
             editor.state.selectionGesture?.target != SelectionGestureTarget.Pan) editor.commitEdit() else { editor.cancelEdit(); false }

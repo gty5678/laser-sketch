@@ -121,6 +121,7 @@ class SketchActivity : AppCompatActivity() {
     private var boxSelectionActive by mutableStateOf(false)
     private var gridSnapEnabled by mutableStateOf(true)
     private var projectId: String? = null
+    private val editorSession = System.nanoTime()
     private var settingsVisible by mutableStateOf(false)
     private var roomEdit by mutableStateOf<com.example.boschlaser.shared.geometry.RoomEdit?>(null)
     private var noteDraft by mutableStateOf<com.example.boschlaser.shared.tool.NoteDraft?>(null)
@@ -261,7 +262,7 @@ class SketchActivity : AppCompatActivity() {
                     selectRoom(label.id)
                 }
             }
-            onFaceDimensionRequested = { editingFaceDimension = it }
+            onFaceDimensionRequested = { editingFaceDimension = it; hideProperties() }
             onNoteRequested = { noteDraft = it }
         }
         @Composable fun Settings() {
@@ -280,7 +281,15 @@ class SketchActivity : AppCompatActivity() {
                             getString(R.string.sketch_settings_dimension_text_height), getString(R.string.sketch_settings_note_text_height),
                             getString(R.string.sketch_settings_room_name_height), getString(R.string.sketch_settings_room_area_height),
                             getString(R.string.sketch_settings_paper_height_invalid), getString(R.string.sketch_settings_show_annotations),
-                            getString(R.string.sketch_settings_ceiling_shadow)),
+                            getString(R.string.sketch_settings_ceiling_shadow),
+                            groupDrawing = getString(R.string.sketch_settings_group_drawing),
+                            groupAnnotation = getString(R.string.sketch_settings_group_annotation),
+                            groupLighting = getString(R.string.sketch_settings_group_lighting),
+                            summaryDrawing = getString(R.string.sketch_settings_summary_drawing),
+                            summaryAnnotation = getString(R.string.sketch_settings_summary_annotation),
+                            summaryLighting = getString(R.string.sketch_settings_summary_lighting),
+                            onLabel = getString(R.string.sketch_settings_on),
+                            offLabel = getString(R.string.sketch_settings_off)),
                         initialShowAnnotations = sketchView.annotationsVisible,
                         initialCeilingShadow = ceilingShadowVisible,
                         onCeilingShadow = { enabled ->
@@ -413,6 +422,122 @@ class SketchActivity : AppCompatActivity() {
             )
         }
 
+        @Composable fun DimensionEditorPanel(
+            dimension: com.example.boschlaser.shared.model.WallDimension,
+            summary: com.example.boschlaser.ui.DimensionEditSummary,
+        ) {
+            val services = MeasurementServices.get(this@SketchActivity)
+            val records by services.service.records.collectAsStateWithLifecycle()
+            val deviceStatus by services.acquisition.status.collectAsStateWithLifecycle()
+            val input = remember(dimension) {
+                com.example.boschlaser.ui.DimensionInputState(
+                    if (summary.angular) summary.currentValueMm.toString() else formatSketchMillimeters(summary.currentValueMm),
+                    summary.angular)
+            }
+            var waitState by remember(dimension) { mutableStateOf(com.example.boschlaser.ui.DimensionMeasurementWaitState()) }
+            val liveDocument = sketchView.snapshotDocument()
+            val selection = sketchView.editorState().selection
+            val liveTarget = if (!summary.angular && deviceStatus.phase == com.example.boschlaser.shared.measurement.MeasurementConnectionPhase.READY) {
+                com.example.boschlaser.ui.dimensionWaitTarget(projectId.orEmpty(), editorSession, liveDocument,
+                    dimension, selection, deviceStatus.session)
+            } else null
+            val movingText = dimensionReferenceText(summary.moving)
+            val labels = dimensionInputLabels(summary.angular)
+            val recent = if (summary.angular) emptyList() else records.asReversed().take(3).map { record ->
+                val text = formatAnnotationMillimeters(record.measurement.valueMm)
+                com.example.boschlaser.ui.DimensionRecentValue(record.measurement.id,
+                    getString(R.string.measurement_distance, text), text)
+            }
+            val waitPanel = if (summary.angular) null else {
+                val errorText = when (waitState.error) {
+                    com.example.boschlaser.ui.DimensionWaitError.SAVE_FAILED -> labels.waitSaveFailedLabel
+                    com.example.boschlaser.ui.DimensionWaitError.INVALID_VALUE -> labels.waitInvalidValueLabel
+                    null -> null
+                }
+                com.example.boschlaser.ui.DimensionWaitPanel(
+                    waiting = waitState.waiting,
+                    enabled = waitState.waiting || (deviceStatus.phase == com.example.boschlaser.shared.measurement.MeasurementConnectionPhase.READY && liveTarget != null),
+                    buttonLabel = if (waitState.waiting) labels.cancelWaitLabel else labels.receiveLabel,
+                    statusText = when {
+                        waitState.waiting -> labels.waitingTargetLabel.replace("%1\$s", movingText)
+                        waitState.received != null -> labels.receivedSourceLabel
+                        else -> null
+                    },
+                    hintText = errorText ?: if (!waitState.waiting && deviceStatus.phase != com.example.boschlaser.shared.measurement.MeasurementConnectionPhase.READY)
+                        labels.waitUnavailableLabel else null,
+                )
+            }
+            LaunchedEffect(services.acquisition, dimension) {
+                services.acquisition.outcomes.collect { outcome ->
+                    val current = waitState
+                    if (!current.waiting) return@collect
+                    val result = com.example.boschlaser.ui.onDimensionWaitOutcome(current, outcome)
+                    if (result.state != current) {
+                        waitState = result.state
+                        result.receivedValueMm?.let { input.replaceText(formatAnnotationMillimeters(it)) }
+                    }
+                }
+            }
+            LaunchedEffect(deviceStatus.phase, deviceStatus.session, waitState.waiting) {
+                val target = waitState.target
+                if (waitState.waiting && target != null &&
+                    (deviceStatus.phase != com.example.boschlaser.shared.measurement.MeasurementConnectionPhase.READY ||
+                        target.connectionSession != deviceStatus.session)) {
+                    waitState = com.example.boschlaser.ui.cancelDimensionWait(waitState)
+                }
+            }
+            LaunchedEffect(liveTarget, waitState.waiting) {
+                val target = waitState.target
+                if (waitState.waiting && target != null &&
+                    deviceStatus.phase == com.example.boschlaser.shared.measurement.MeasurementConnectionPhase.READY &&
+                    !com.example.boschlaser.ui.isDimensionWaitTargetCurrent(target, projectId.orEmpty(), editorSession,
+                        ready = true, deviceStatus.session, sketchView.snapshotDocument(), dimension, sketchView.editorState().selection)) {
+                    waitState = com.example.boschlaser.ui.cancelDimensionWait(waitState)
+                    toast(getString(R.string.sketch_wait_target_invalid))
+                }
+            }
+            androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_STOP) {
+                waitState = com.example.boschlaser.ui.cancelDimensionWait(waitState)
+            }
+            com.example.boschlaser.ui.DimensionInputPanel(
+                state = input,
+                labels = labels,
+                fixedText = dimensionReferenceText(summary.fixed),
+                movingText = movingText,
+                onApply = { amount ->
+                    val live = sketchView.snapshotDocument()
+                    val liveSelection = sketchView.editorState().selection
+                    if (editingFaceDimension != dimension ||
+                        !com.example.boschlaser.ui.isDimensionEditTargetValid(live, dimension, liveSelection)) false
+                    else {
+                        val applied = sketchView.applyWallFaceDistance(dimension, amount)
+                        if (applied) editingFaceDimension = null
+                        applied
+                    }
+                },
+                onDismiss = { editingFaceDimension = null },
+                recentValues = recent,
+                waitPanel = waitPanel,
+                onToggleWait = if (summary.angular) null else ({
+                    if (waitState.waiting) {
+                        waitState = com.example.boschlaser.ui.cancelDimensionWait(waitState)
+                    } else {
+                        val target = com.example.boschlaser.ui.dimensionWaitTarget(projectId.orEmpty(), editorSession,
+                            sketchView.snapshotDocument(), dimension, sketchView.editorState().selection, deviceStatus.session)
+                        if (target != null && deviceStatus.phase == com.example.boschlaser.shared.measurement.MeasurementConnectionPhase.READY) {
+                            waitState = com.example.boschlaser.ui.startDimensionWait(target, services.acquisition.currentSequence(),
+                                records.map { it.measurement.id })
+                        }
+                    }
+                }),
+                onManualEdit = {
+                    if (waitState.waiting || waitState.received != null || waitState.error != null) {
+                        waitState = com.example.boschlaser.ui.clearDimensionWait(waitState)
+                    }
+                },
+            )
+        }
+
         getSharedPreferences(PREFS_NAME, MODE_PRIVATE).let { preferences ->
             preferences.getFloat(PREF_GRID_DISPLAY_STEP_MM, SketchView.DEFAULT_GRID_DISPLAY_STEP_MM)
                 .let { sketchView.setGridDisplayStepMm(it) }
@@ -451,6 +576,17 @@ class SketchActivity : AppCompatActivity() {
                         stair = sketchView.placementStair)
                     val showProperties = propertyPanelVisible || propertyPanelPresent
                     val showContext = contextModel.visible && !showProperties
+                    val editingDimension = editingFaceDimension
+                    val editingSummary = editingDimension?.let { dimension ->
+                        val document = sketchView.snapshotDocument()
+                        val selection = sketchView.editorState().selection
+                        if (com.example.boschlaser.ui.isDimensionEditTargetValid(document, dimension, selection))
+                            com.example.boschlaser.ui.dimensionEditSummary(document, dimension, selection)
+                        else null
+                    }
+                    LaunchedEffect(editingDimension, uiRevision, sketchView.editorState().selection) {
+                        if (editingDimension != null && editingSummary == null) editingFaceDimension = null
+                    }
                     SketchScreen(
                         showProperties = showProperties,
                         topInset = (systemTopInset / density).dp,
@@ -476,7 +612,11 @@ class SketchActivity : AppCompatActivity() {
                                     onDelete = { room.label?.let { label -> sketchView.deleteRoom(label.id); uiRevision++ } })
                             }
                         },
-                        dialogs = { Settings(); FaceDistanceDialog(); RoomDialogs(); NoteCreateDialog(); HelpDialog() },
+                        dialogs = { Settings(); RoomDialogs(); NoteCreateDialog(); HelpDialog() },
+                        bottomEditor = if (editingDimension != null && editingSummary != null) {
+                            { DimensionEditorPanel(editingDimension, editingSummary) }
+                        } else null,
+                        onBottomEditorOutsidePointer = { cancelDimensionEditing() },
                     )
                 }
             }
@@ -500,6 +640,7 @@ class SketchActivity : AppCompatActivity() {
     )
 
     private fun setMode(mode: SketchMode) {
+        cancelDimensionEditing()
         if (joinWallsActive) stopWallJoinMode()
         if (extendWallActive) stopWallExtendMode()
         if (perpendicularWallActive) stopWallPerpendicularMode()
@@ -941,32 +1082,50 @@ class SketchActivity : AppCompatActivity() {
         }
     }
 
-    @Composable
-    private fun FaceDistanceDialog() {
-        val dimension = editingFaceDimension ?: return
-        var invalidAngle by remember(dimension) { mutableStateOf(false) }
-        val records by MeasurementServices.get(this).service.records.collectAsStateWithLifecycle()
-        val value = com.example.boschlaser.shared.geometry.WallDimensionGeometry.layout(sketchView.snapshotDocument(), dimension)?.valueMm
-            ?: return
-        MaterialTheme(colorScheme = lightColorScheme(primary = colorResource(R.color.sketch_tool_active))) {
-            com.example.boschlaser.ui.WallFaceDistanceDialog(if (dimension.angular) value.toString() else formatSketchMillimeters(value),
-                getString(if (dimension.angular) R.string.sketch_angle_properties else R.string.sketch_dimension_properties), getString(if (dimension.angular) R.string.sketch_angle_hint else if (dimension.first is com.example.boschlaser.shared.model.WallFaceReference &&
-                    dimension.second is com.example.boschlaser.shared.model.WallFaceReference && dimension.first.entityId == dimension.second.entityId)
-                    R.string.sketch_wall_length_dimension_hint else R.string.sketch_wall_face_drive_hint),
-                getString(if (dimension.angular) R.string.sketch_angle_value else R.string.sketch_dimension_value), getString(R.string.sketch_dimension_apply),
-                getString(R.string.sketch_settings_cancel), getString(if (dimension.angular) {
-                    if (invalidAngle) R.string.sketch_angle_invalid else R.string.sketch_angle_drive_failed
-                } else R.string.sketch_dimension_drive_failed),
-                onApply = { text ->
-                    val requested = text.toDoubleOrNull()
-                    invalidAngle = dimension.angular && (requested == null || !requested.isFinite() || requested <= 0.0 || requested >= 180.0)
-                    val applied = !invalidAngle && requested != null && sketchView.applyWallFaceDistance(dimension, requested)
-                    if (applied) editingFaceDimension = null
-                    applied
-                }, onDismiss = { editingFaceDimension = null },
-                recentMeasurements = if (dimension.angular) emptyList() else records.asReversed().take(3).map { formatSketchMillimeters(it.measurement.valueMm) },
-                recentMeasurementsLabel = getString(R.string.sketch_recent_measurements))
-        }
+    private fun dimensionInputLabels(angular: Boolean) = com.example.boschlaser.ui.DimensionInputLabels(
+        title = getString(if (angular) R.string.sketch_angle_properties else R.string.sketch_dimension_properties),
+        valueLabel = getString(if (angular) R.string.sketch_angle_value else R.string.sketch_dimension_value),
+        unit = getString(if (angular) R.string.sketch_dimension_unit_degree else R.string.sketch_dimension_unit_mm),
+        fixedLabel = getString(R.string.sketch_fixed_reference),
+        movingLabel = getString(R.string.sketch_moving_reference),
+        rangeLabel = if (angular) getString(R.string.sketch_angle_valid_range) else null,
+        applyLabel = getString(R.string.sketch_dimension_apply),
+        cancelLabel = getString(R.string.sketch_settings_cancel),
+        recentLabel = getString(R.string.sketch_recent_measurements),
+        errorInvalid = getString(if (angular) R.string.sketch_angle_invalid else R.string.sketch_dimension_drive_failed),
+        errorGeometry = getString(if (angular) R.string.sketch_angle_drive_failed else R.string.sketch_dimension_drive_failed),
+        receiveLabel = getString(R.string.sketch_measurement_receive),
+        cancelWaitLabel = getString(R.string.sketch_measurement_cancel_wait),
+        waitingTargetLabel = getString(R.string.sketch_waiting_measurement_target),
+        receivedSourceLabel = getString(R.string.sketch_measurement_received),
+        waitUnavailableLabel = getString(R.string.sketch_measurement_wait_unavailable),
+        waitSaveFailedLabel = getString(R.string.sketch_measurement_wait_save_failed),
+        waitInvalidValueLabel = getString(R.string.sketch_measurement_wait_invalid_value),
+    )
+
+    private fun dimensionReferenceText(summary: com.example.boschlaser.ui.DimensionReferenceSummary): String {
+        val entity = getString(when (summary.entity) {
+            com.example.boschlaser.ui.DimensionReferenceEntity.WALL -> R.string.sketch_reference_object_wall
+            com.example.boschlaser.ui.DimensionReferenceEntity.OPENING -> R.string.sketch_reference_object_opening
+            com.example.boschlaser.ui.DimensionReferenceEntity.COLUMN -> R.string.sketch_reference_object_column
+        }, summary.ordinal.coerceAtLeast(1))
+        val direction = getString(when (summary.direction) {
+            com.example.boschlaser.ui.DimensionReferenceDirection.LEFT -> R.string.sketch_reference_left
+            com.example.boschlaser.ui.DimensionReferenceDirection.RIGHT -> R.string.sketch_reference_right
+            com.example.boschlaser.ui.DimensionReferenceDirection.CENTER -> R.string.sketch_reference_center
+            com.example.boschlaser.ui.DimensionReferenceDirection.CONTROL -> R.string.sketch_reference_control
+            com.example.boschlaser.ui.DimensionReferenceDirection.START -> R.string.sketch_reference_start
+            com.example.boschlaser.ui.DimensionReferenceDirection.END -> R.string.sketch_reference_end
+            com.example.boschlaser.ui.DimensionReferenceDirection.TOP -> R.string.sketch_reference_top
+            com.example.boschlaser.ui.DimensionReferenceDirection.BOTTOM -> R.string.sketch_reference_bottom
+            com.example.boschlaser.ui.DimensionReferenceDirection.CENTER_X -> R.string.sketch_reference_center_x
+            com.example.boschlaser.ui.DimensionReferenceDirection.CENTER_Y -> R.string.sketch_reference_center_y
+        })
+        return getString(R.string.sketch_dimension_reference_format, entity, direction)
+    }
+
+    private fun cancelDimensionEditing() {
+        editingFaceDimension = null
     }
 
     @Composable
@@ -1236,6 +1395,10 @@ class SketchActivity : AppCompatActivity() {
 
 
     private fun handleBack() {
+        if (editingFaceDimension != null) {
+            cancelDimensionEditing()
+            return
+        }
         if (propertyPanelVisible) {
             hideProperties()
             return

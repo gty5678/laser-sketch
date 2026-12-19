@@ -8,13 +8,13 @@
     <color name="black">#FF000000</color>
     <color name="white">#FFFFFFFF</color>
     <color name="sketch_tool_active">#007A5C</color>
-    <color name="sketch_tool_selected_background">#E1F3EC</color>
+    <color name="sketch_tool_selected_background">#DFF2EB</color>
     <color name="sketch_tool_selected_content">#005A42</color>
     <color name="sketch_tool_neutral">#F1F4F3</color>
     <color name="editor_action_neutral">#586065</color>
     <color name="editor_action_delete">#BE3737</color>
-    <color name="annotation_tool_active">#007052</color>
-    <color name="annotation_action_delete">#BE232D</color>
+    <color name="annotation_tool_active">#007A5C</color>
+    <color name="annotation_action_delete">#BE3737</color>
     <color name="annotation_color_red">#D6202A</color>
     <color name="annotation_color_blue">#1565C0</color>
     <color name="annotation_color_orange">#EF6C00</color>
@@ -45,7 +45,8 @@
     <color name="sketch_column_fill">#6E7476</color>
     <color name="sketch_grid">#E1E4E4</color>
     <color name="sketch_major_grid">#C8CDCD</color>
-    <color name="home_sketch_action">#1C5B91</color>
-    <color name="home_device_connected">#00825C</color>
+    <color name="home_sketch_action">#007A5C</color>
+    <color name="home_device_connected">#007A5C</color>
     <color name="home_device_disconnected">#5C6369</color>
+    <color name="sketch_canvas_background">#FCFDFC</color>
 </resources>

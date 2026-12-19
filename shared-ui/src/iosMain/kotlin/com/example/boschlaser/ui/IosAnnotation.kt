@@ -95,6 +95,18 @@ internal fun IosAnnotation(project: Project, assetId: String, platform: IosPlatf
     revision
     // Properties copy confirmed entities so an interrupted drag cannot leak preview coordinates.
     val selected = editor.state.selection?.annotationId?.let { editor.document.annotations[it] }
+    fun annotationBarStatus(): String = when {
+        waiting != null -> label("cancel_measurement")
+        notice.isNotBlank() && notice != label("annotation_hint") -> notice
+        editor.state.mode == AnnotationMode.MOVE -> when (selected) {
+            is DimensionAnnotation -> label("annotation_dimension")
+            is TextAnnotation -> label("annotation_text")
+            is AngleAnnotation -> label("annotation_angle")
+            is AreaAnnotation -> label("annotation_area")
+            null -> label("annotation_hint")
+        }
+        else -> notice
+    }
     fun export(): ByteArray {
         val bitmap = ImageBitmap(bitmap.width, bitmap.height)
         CanvasDrawScope().draw(Density(1f), LayoutDirection.Ltr, Canvas(bitmap), Size(bitmap.width.toFloat(), bitmap.height.toFloat())) {
@@ -113,16 +125,17 @@ internal fun IosAnnotation(project: Project, assetId: String, platform: IosPlatf
                 backIcon = { DrawingIcon("back") }, shareIcon = { DrawingIcon("share") },
                 saveIcon = { DrawingIcon("save") }, toolIcon = { DrawingIcon(it.name.lowercase()) },
                 exportLabel = label("share"))
-        }, placementOptions = {
-            AnnotationSecondaryToolbar(scrollable = false) {
+        }, contextBar = {
+            AnnotationContextBar(
+                status = annotationBarStatus(),
+                detailTitle = label("status_detail"),
+                closeLabel = label("close"),
+            ) {
                 if (editor.state.mode != AnnotationMode.MOVE) {
                     PlacementOptions(true, continuous, label("placement"), label("single"), label("continuous"),
                         { continuous = it; defaults.setBool(it, "annotationContinuous") })
                 }
             }
-        }, status = {
-            Text(notice, modifier = Modifier.height(22.dp), style = MaterialTheme.typography.bodySmall,
-                maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
         },
         canvas = {
             AnnotationCanvas(snapshot = { size ->

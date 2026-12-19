@@ -1,5 +1,7 @@
 package com.example.boschlaser.ui
 
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -15,10 +17,12 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
@@ -28,6 +32,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
+
+/** Maximum height for the temporary bottom input panel, keeping its actions inside the screen. */
+val LocalSketchBottomEditorMaxHeight = staticCompositionLocalOf<Dp?> { null }
 
 /** Host-provided resources keep platform appearance separate from page arrangement. */
 data class SketchScreenStyle(
@@ -100,6 +107,8 @@ fun SketchScreen(
     commandBar: @Composable () -> Unit,
     contextRow: (@Composable () -> Unit)? = null,
     mainToolbar: @Composable () -> Unit,
+    bottomEditor: (@Composable () -> Unit)? = null,
+    onBottomEditorOutsidePointer: (() -> Unit)? = null,
 ) {
     val bounds = remember { ScaleBarBounds() }
     val density = LocalDensity.current
@@ -120,6 +129,10 @@ fun SketchScreen(
         (bounds.rootHeightPx - bottomInsetPx - mainToolbarPx - gapPx - bounds.toolbarBottomPx - topGapPx).coerceAtLeast(0)
     } else null
     val propertyMaxHeight: Dp? = propertyLimitPx?.let { with(density) { it.toDp() } }
+    val editorMaxHeight: Dp? = if (bounds.rootHeightPx > 0 && bounds.toolbarBottomPx > 0) {
+        val available = (bounds.rootHeightPx - bottomInsetPx - bounds.toolbarBottomPx - topGapPx - gapPx).coerceAtLeast(0)
+        with(density) { available.toDp() }
+    } else null
 
     Box(modifier.fillMaxSize()
         .onGloballyPositioned {
@@ -128,6 +141,19 @@ fun SketchScreen(
         }
         .onSizeChanged { bounds.updateRoot(it.width, it.height) }) {
         Box(Modifier.fillMaxSize()) { canvas(bounds) }
+        if (bottomEditor != null && onBottomEditorOutsidePointer != null) {
+            // Canvas taps outside the temporary input panel cancel the draft without editing the model.
+            Box(Modifier.fillMaxSize().pointerInput(bottomEditor, onBottomEditorOutsidePointer) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    do {
+                        val event = awaitPointerEvent()
+                        event.changes.forEach { it.consume() }
+                    } while (event.changes.any { it.pressed })
+                    onBottomEditorOutsidePointer.invoke()
+                }
+            })
+        }
         Surface(Modifier.align(Alignment.TopCenter).fillMaxWidth().testTag("sketch-top-overlay")
             .onGloballyPositioned { bounds.updateTopBottom(it.boundsInRoot().bottom.roundToInt()) }
             .consumeSketchOverlayPointer(),
@@ -145,19 +171,25 @@ fun SketchScreen(
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                 .onGloballyPositioned { bounds.updateBottomOverlay(it.boundsInRoot()) },
             ) {
-                if (showProperties) {
-                    CompositionLocalProvider(LocalSketchPropertyMaxHeight provides propertyMaxHeight) {
-                        Box(Modifier.fillMaxWidth().padding(horizontal = style.propertyHorizontalMargin)
-                            .padding(bottom = style.propertyGap)
-                            .then(if (propertyMaxHeight != null) Modifier.heightIn(max = propertyMaxHeight) else Modifier)
-                            .consumeSketchOverlayPointer()) { properties() }
+                if (bottomEditor != null) {
+                    CompositionLocalProvider(LocalSketchBottomEditorMaxHeight provides editorMaxHeight) {
+                        Box(Modifier.fillMaxWidth().consumeSketchOverlayPointer()) { bottomEditor() }
                     }
-                } else if (contextRow != null) {
-                    Box(Modifier.fillMaxWidth().height(style.contextRowHeight)
-                        .consumeSketchOverlayPointer()) { contextRow() }
+                } else {
+                    if (showProperties) {
+                        CompositionLocalProvider(LocalSketchPropertyMaxHeight provides propertyMaxHeight) {
+                            Box(Modifier.fillMaxWidth().padding(horizontal = style.propertyHorizontalMargin)
+                                .padding(bottom = style.propertyGap)
+                                .then(if (propertyMaxHeight != null) Modifier.heightIn(max = propertyMaxHeight) else Modifier)
+                                .consumeSketchOverlayPointer()) { properties() }
+                        }
+                    } else if (contextRow != null) {
+                        Box(Modifier.fillMaxWidth().height(style.contextRowHeight)
+                            .consumeSketchOverlayPointer()) { contextRow() }
+                    }
+                    Box(Modifier.fillMaxWidth().height(style.mainToolbarHeight)
+                        .consumeSketchOverlayPointer()) { mainToolbar() }
                 }
-                Box(Modifier.fillMaxWidth().height(style.mainToolbarHeight)
-                    .consumeSketchOverlayPointer()) { mainToolbar() }
                 Box(Modifier.fillMaxWidth().height(bottomInset))
             }
         }

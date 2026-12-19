@@ -19,6 +19,8 @@ data class PointerContext(
     val dimensionLabelId: String? = null,
     val faceDimensionLabelId: String? = null,
     val dimensionPreviewLabelHit: Boolean = false,
+    val expandedDimensionLabelId: String? = null,
+    val expandedFaceDimensionLabelId: String? = null,
     val roomLabelId: String? = null,
     val noteId: String? = null,
 ) {

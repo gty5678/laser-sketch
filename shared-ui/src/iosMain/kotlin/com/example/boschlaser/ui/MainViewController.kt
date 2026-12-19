@@ -11,7 +11,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.ComposeUIViewController
 import com.example.boschlaser.shared.annotation.AnnotationDocument
+import com.example.boschlaser.shared.measurement.LaserDevicePhase
 import com.example.boschlaser.shared.model.*
+import com.example.boschlaser.shared.storage.toCatalogEntry
 import platform.UIKit.*
 import platform.Foundation.*
 import kotlin.native.Platform
@@ -26,7 +28,7 @@ fun MainViewController(): UIViewController {
             IosAppServices(testRoot).also { selectAppLanguage(it.preferences.stringForKey("appLanguage").orEmpty(), it.preferences) }
         }
         DisposableEffect(services) { onDispose { services.close(); platform.close() } }
-        MaterialTheme { IosApplication(platform, services) }
+        MaterialTheme(colorScheme = appLightColorScheme()) { IosApplication(platform, services) }
     }.also { platform.controller = it }
 }
 
@@ -39,7 +41,9 @@ private fun IosApplication(platform: IosPlatform, services: IosAppServices) {
     var route by remember { mutableStateOf("home") }
     var photo by remember { mutableStateOf<String?>(null) }
     var isNewPhoto by remember { mutableStateOf(false) }
-    var tab by remember { mutableIntStateOf(0) }
+    var showMeasurements by remember { mutableStateOf(false) }
+    var deviceExpanded by remember { mutableStateOf(false) }
+    var projectFilter by remember { mutableStateOf(ProjectFilter.ALL) }
     var error by remember { mutableStateOf<String?>(null) }
     val serviceError by services.failure.collectAsState()
     var naming by remember { mutableStateOf<String?>(null) }
@@ -113,45 +117,88 @@ private fun IosApplication(platform: IosPlatform, services: IosAppServices) {
                     save(close) { services.projects.saveAnnotation(project.manifest.projectId, id, document) }
                 }
             }
-            else -> Column(Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp).verticalScroll(rememberScrollState())) {
-                Text(project?.manifest?.name?.takeIf { route == "detail" } ?: label("app_name"), style = MaterialTheme.typography.headlineMedium)
+            else -> {
                 if (project != null && route == "detail") {
-                    TextButton(onClick = { current = null; route = "home"; work { reload() } }) { Text(label("back")) }
-                    Button(onClick = { route = "sketch" }) { Text(label("sketch")) }
-                    Button(onClick = { addPhoto(project) }) { Text(label("add_photo")) }
-                    project.annotations.keys.forEachIndexed { index, id ->
-                        OutlinedButton(onClick = { photo = id; isNewPhoto = false; route = "photo" }) { Text(label("photo_number").replace("%s", (index + 1).toString())) }
+                    Column(Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp).verticalScroll(rememberScrollState())) {
+                        Text(project.manifest.name, style = MaterialTheme.typography.headlineMedium)
+                        TextButton(onClick = { current = null; route = "home"; work { reload() } }) { Text(label("back")) }
+                        Button(onClick = { route = "sketch" }) { Text(label("sketch")) }
+                        Button(onClick = { addPhoto(project) }) { Text(label("add_photo")) }
+                        project.annotations.keys.forEachIndexed { index, id ->
+                            OutlinedButton(onClick = { photo = id; isNewPhoto = false; route = "photo" }) { Text(label("photo_number").replace("%s", (index + 1).toString())) }
+                        }
+                        TextButton(onClick = { work { platform.share(withContext(Dispatchers.Default) { store.export(project) }, "lsk") } }) { Text(label("export_project")) }
                     }
-                    TextButton(onClick = { work { platform.share(withContext(Dispatchers.Default) { store.export(project) }, "lsk") } }) { Text(label("export_project")) }
+                } else if (showMeasurements) {
+                    Column(Modifier.fillMaxSize().safeDrawingPadding()) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                            TextButton(onClick = { showMeasurements = false }) { Text(label("back")) }
+                            Text(label("measurement_history"), style = MaterialTheme.typography.titleLarge)
+                        }
+                        Box(Modifier.fillMaxWidth().weight(1f)) { IosMeasurementPanel(services, platform) }
+                    }
                 } else {
-                    TextButton(onClick = { appSettings = true }) { Text(label("app_settings")) }
-                    Row {
-                        listOf("projects", "measurements", "devices").forEachIndexed { index, key ->
-                            FilterChip(tab == index, { tab = index }, label = { Text(label(key)) })
-                        }
-                    }
-                    when (tab) {
-                        0 -> {
-                            Row {
-                                Button(enabled = !working, onClick = { name = ""; naming = "" }) { Text(label("new_sketch")) }
-                                TextButton(enabled = !working, onClick = { addPhoto(null) }) { Text(label("add_photo")) }
-                            }
-                            TextButton(enabled = !working, onClick = {
-                                platform.importProject(onError = { error = label("import_error") }, onResult = { bytes -> work {
-                                    current = withContext(Dispatchers.Default) { store.import(bytes) }; route = "detail"; reload()
-                                } })
-                            }) { Text(label("import_project")) }
-                            if (working) LinearProgressIndicator(Modifier.fillMaxWidth())
-                            ProjectScreen(projects.map { ProjectCardState(it.manifest.projectId, it.manifest.name, "") },
-                                ProjectLabels(label("empty_projects"), label("actions"), label("rename"), label("delete"), label("export_project"), label("more")),
-                                onOpen = { id -> current = projects.first { it.manifest.projectId == id }; route = "detail" },
+                    val records by services.measurements.records.collectAsState()
+                    val device by services.device.state.collectAsState()
+                    val transport by services.transport.state.collectAsState()
+                    val catalog = remember(projects) { projects.map { it.toCatalogEntry() } }
+                    val projected = remember(catalog, projectFilter) { projectCatalogProjection(catalog, projectFilter) }
+                    val cards = projected.map { ProjectCardState(it.info.id, it.info.name, iosUpdatedLabel(it.info.updatedAt),
+                        it.hasSketch, it.photoAssetIds) }
+                    val projectLabels = ProjectLabels(label("empty_projects"), label("actions"), label("rename"),
+                        label("delete"), label("export_project"), label("more"), label("badge_sketch"), label("badge_photo"))
+                    val colors = MaterialTheme.colorScheme
+                    HomeScreen(
+                        labels = HomeLabels(
+                            importProject = label("import_project"), addPhoto = label("add_photo"),
+                            addSketch = label("new_sketch"), device = label("devices"), language = label("app_language"),
+                            latestMeasurement = label("latest_reading"), lastMeasurement = label("last_reading"),
+                            measure = label("measure"), history = label("measurement_history"), projects = label("projects"),
+                            filterAll = label("filter_all"), filterSketch = label("filter_sketch"),
+                            filterPhoto = label("filter_photo")),
+                        style = HomeStyle(colors.primary, colors.secondary, colors.primary, colors.outline, colors.onPrimary),
+                        connected = device.phase == LaserDevicePhase.READY,
+                        deviceStatus = label("ble_phase_${transport.phase.name.lowercase()}"),
+                        deviceName = transport.device?.name.orEmpty(),
+                        showDevice = deviceExpanded,
+                        latestValue = records.lastOrNull()?.let { millimeters(it.measurement.valueMm) }
+                            ?: label("measurement_distance_empty"),
+                        canMeasure = device.phase == LaserDevicePhase.READY,
+                        filter = projectFilter, onFilterChange = { projectFilter = it },
+                        onImport = { platform.importProject(onError = { error = label("import_error") }, onResult = { bytes -> work {
+                            current = withContext(Dispatchers.Default) { store.import(bytes) }; route = "detail"; reload()
+                        } }) },
+                        onLanguage = { languageChooser = true },
+                        onMeasure = { services.run { services.device.measure() } },
+                        onOpenHistory = { showMeasurements = true },
+                        onAddPhoto = { addPhoto(null) },
+                        onAddSketch = { name = ""; naming = "" },
+                        onToggleDevice = { deviceExpanded = !deviceExpanded },
+                        projects = {
+                            ProjectScreen(cards, projectLabels,
+                                onOpen = { id ->
+                                    val selected = projects.first { it.manifest.projectId == id }
+                                    when (projectFilter) {
+                                        ProjectFilter.SKETCH -> { current = selected; route = "sketch" }
+                                        ProjectFilter.PHOTO -> {
+                                            current = selected
+                                            val photos = selected.annotations.keys.toList()
+                                            if (photos.size > 1) route = "detail" else {
+                                                photo = photos.firstOrNull(); isNewPhoto = false
+                                                route = if (photo != null) "photo" else "detail"
+                                            }
+                                        }
+                                        ProjectFilter.ALL -> { current = selected; route = "detail" }
+                                    }
+                                },
                                 onRename = { id -> name = projects.first { it.manifest.projectId == id }.manifest.name; naming = id },
-                                onDelete = { deleting = it }, onExport = { id -> work { platform.share(withContext(Dispatchers.Default) { store.export(store.load(id)) }, "lsk") } },
-                                thumbnail = { id -> IosProjectThumbnail(projects.first { it.manifest.projectId == id }, store) })
-                        }
-                        1 -> IosMeasurementPanel(services, platform)
-                        2 -> IosDevicePanel(services)
-                    }
+                                onDelete = { deleting = it },
+                                onExport = { id -> work { platform.share(withContext(Dispatchers.Default) { store.export(store.load(id)) }, "lsk") } },
+                                thumbnail = { card -> projects.firstOrNull { it.manifest.projectId == card.id }?.let { IosProjectThumbnail(it, store) } })
+                        },
+                        device = { IosDevicePanel(services) },
+                        deviceIcon = { DrawingIcon("device") },
+                    )
                 }
             }
         }

@@ -30,12 +30,24 @@ internal fun IosDevicePanel(services: IosAppServices) {
 internal fun IosMeasurementPanel(services: IosAppServices, platform: IosPlatform) {
     val records by services.measurements.records.collectAsState()
     val device by services.device.state.collectAsState()
-    MeasurementScreen(records.asReversed().map { MeasurementRowState(it.measurement.id, millimeters(it.measurement.valueMm)) },
-        records.lastOrNull()?.let { millimeters(it.measurement.valueMm) }.orEmpty(), device.phase == LaserDevicePhase.READY,
+    val rows = records.asReversed().map { record ->
+        val item = record.measurement
+        val operation = record.legacyOperation ?: label(when (item.operation) {
+            com.example.boschlaser.shared.bosch.MeasurementOperation.ADD -> "operation_add"
+            com.example.boschlaser.shared.bosch.MeasurementOperation.SUBTRACT -> "operation_subtract"
+            null -> "operation_distance"
+        })
+        val total = item.accumulatedMm?.let { label("measurement_total").replace("%1\$s", decimal(it)) }.orEmpty()
+        MeasurementRowState(item.id, millimeters(item.valueMm), "${iosTimeLabel(item.timestamp)} · $operation$total")
+    }
+    var confirmClear by remember { mutableStateOf(false) }
+    MeasurementScreen(rows,
+        records.lastOrNull()?.let { millimeters(it.measurement.valueMm) }
+            ?: label("measurement_distance_empty"), device.phase == LaserDevicePhase.READY,
         MeasurementLabels(label("current_measurement"), label("history"), label("measure"), label("clear"), label("export_csv"),
             label("empty_measurements"), label("delete"), label("undo"), label("pending_delete")),
         moreLabel = { label("more") }, onMeasure = { services.run { services.device.measure() } },
-        onClear = { services.run { services.measurements.clear() } },
+        onClear = { confirmClear = true },
         onDelete = { id -> services.run { services.measurements.delete(id) } }, onExport = {
             services.run {
                 val text = StringBuilder()
@@ -45,4 +57,12 @@ internal fun IosMeasurementPanel(services: IosAppServices, platform: IosPlatform
                 platform.share(text.toString().encodeToByteArray(), "csv")
             }
         })
+    if (confirmClear) AlertDialog(onDismissRequest = { confirmClear = false },
+        title = { Text(label("measurement_clear_title")) },
+        text = { Text(label("measurement_clear_message")) },
+        confirmButton = { TextButton(onClick = {
+            confirmClear = false
+            services.run { services.measurements.clear() }
+        }) { Text(label("clear")) } },
+        dismissButton = { TextButton(onClick = { confirmClear = false }) { Text(label("cancel")) } })
 }

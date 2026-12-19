@@ -1,6 +1,8 @@
 package com.example.boschlaser.ui
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
@@ -26,6 +28,11 @@ import kotlinx.coroutines.flow.conflate
 
 data class PhotoCorrectionLabels(val title: String, val hint: String, val lens: String, val reset: String, val original: String, val apply: String, val error: String, val horizontal: String, val vertical: String, val rotation: String,
     val quad: String, val manual: String, val edit: String, val preview: String, val width: String, val height: String, val drag: String, val invalid: String, val dimensions: String)
+
+private fun correctionValueText(value: Double): String {
+    val rounded = kotlin.math.round(value * 100.0) / 100.0
+    return if (rounded == 0.0) "0" else if (rounded == kotlin.math.floor(rounded)) rounded.toLong().toString() else rounded.toString()
+}
 
 @Composable
 fun PhotoCorrectionScreen(image: ImageBitmap, labels: PhotoCorrectionLabels,
@@ -55,17 +62,23 @@ fun PhotoCorrectionScreen(image: ImageBitmap, labels: PhotoCorrectionLabels,
     var failed by remember { mutableStateOf(false) }
     var ready by remember { mutableStateOf(false) }
     var dragging by remember { mutableStateOf(false) }
+    var activeManualTab by remember { mutableIntStateOf(0) }
     fun update(next: PhotoCorrection) {
         if (next != settings) { ready = false; settings = next }
     }
     LaunchedEffect(image) {
         snapshotFlow { settings to dragging }.conflate().collect { (next, moving) ->
             try {
-                rendered = render(next, if (moving) 400 else 700)
+                val result = render(next, if (moving) 400 else 700)
+                // A stale asynchronous result must never overwrite a newer settings request.
+                if (settings != next || dragging != moving) return@collect
+                rendered = result
                 failed = false
                 ready = next == settings
             } catch (cancelled: CancellationException) { throw cancelled }
-            catch (_: Exception) { failed = true }
+            catch (_: Exception) {
+                if (settings == next && dragging == moving) failed = true
+            }
         }
     }
     val scope = rememberCoroutineScope()
@@ -83,6 +96,7 @@ fun PhotoCorrectionScreen(image: ImageBitmap, labels: PhotoCorrectionLabels,
                 focus.clearFocus()
                 four = !four
                 editing = four
+                activeManualTab = 0
                 update(PhotoCorrection())
             }) { Text(if (four) labels.manual else labels.quad) }
             if (four) Button(enabled = !busy && problem == null, onClick = {
@@ -194,19 +208,36 @@ fun PhotoCorrectionScreen(image: ImageBitmap, labels: PhotoCorrectionLabels,
             }
             if (problem != null) Text(problem, color = MaterialTheme.colorScheme.error)
         } else if (!four) {
-            Text(labels.rotation + " · " + ((settings.rotation * 10).toInt() / 10.0) + "°")
-            Slider(settings.rotation.toFloat(), { dragging = true; update(settings.copy(rotation = it.toDouble())) },
-                onValueChangeFinished = { dragging = false }, valueRange = -45f..45f, enabled = !busy,
-                modifier = Modifier.testTag("photo-correction-rotation"))
-            Text(labels.horizontal)
-            Slider(settings.horizontal.toFloat(), { dragging = true; update(settings.copy(horizontal = it.toDouble())) },
-                onValueChangeFinished = { dragging = false }, valueRange = -0.3f..0.3f, enabled = !busy, modifier = Modifier.testTag("photo-correction-horizontal"))
-            Text(labels.vertical)
-            Slider(settings.vertical.toFloat(), { dragging = true; update(settings.copy(vertical = it.toDouble())) },
-                onValueChangeFinished = { dragging = false }, valueRange = -0.3f..0.3f, enabled = !busy, modifier = Modifier.testTag("photo-correction-vertical"))
-            Text(labels.lens)
-            Slider(settings.lens.toFloat(), { dragging = true; update(settings.copy(lens = it.toDouble())) },
-                onValueChangeFinished = { dragging = false }, valueRange = -0.3f..0.3f, enabled = !busy, modifier = Modifier.testTag("photo-correction-lens"))
+            val tabs = listOf(labels.rotation, labels.horizontal, labels.vertical, labels.lens)
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                tabs.forEachIndexed { index, name ->
+                    FilterChip(selected = activeManualTab == index, onClick = { activeManualTab = index },
+                        label = { Text(name, maxLines = 1) },
+                        modifier = Modifier.testTag("photo-correction-tab-$index"))
+                }
+            }
+            val valueText = when (activeManualTab) {
+                0 -> "${correctionValueText(settings.rotation)}°"
+                1 -> correctionValueText(settings.horizontal)
+                2 -> correctionValueText(settings.vertical)
+                else -> correctionValueText(settings.lens)
+            }
+            Text("${tabs[activeManualTab]} · $valueText")
+            when (activeManualTab) {
+                0 -> Slider(settings.rotation.toFloat(), { dragging = true; update(settings.copy(rotation = it.toDouble())) },
+                    onValueChangeFinished = { dragging = false }, valueRange = -45f..45f, enabled = !busy,
+                    modifier = Modifier.testTag("photo-correction-rotation"))
+                1 -> Slider(settings.horizontal.toFloat(), { dragging = true; update(settings.copy(horizontal = it.toDouble())) },
+                    onValueChangeFinished = { dragging = false }, valueRange = -0.3f..0.3f, enabled = !busy,
+                    modifier = Modifier.testTag("photo-correction-horizontal"))
+                2 -> Slider(settings.vertical.toFloat(), { dragging = true; update(settings.copy(vertical = it.toDouble())) },
+                    onValueChangeFinished = { dragging = false }, valueRange = -0.3f..0.3f, enabled = !busy,
+                    modifier = Modifier.testTag("photo-correction-vertical"))
+                else -> Slider(settings.lens.toFloat(), { dragging = true; update(settings.copy(lens = it.toDouble())) },
+                    onValueChangeFinished = { dragging = false }, valueRange = -0.3f..0.3f, enabled = !busy,
+                    modifier = Modifier.testTag("photo-correction-lens"))
+            }
         }
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (failed) Text(labels.error, color = MaterialTheme.colorScheme.error)

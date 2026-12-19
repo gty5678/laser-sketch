@@ -13,12 +13,20 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.foundation.layout.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.colorResource
 import androidx.compose.runtime.Composable
 import com.example.boschlaser.ui.HomeScreen
 import com.example.boschlaser.ui.HomeLabels
 import com.example.boschlaser.ui.HomeStyle
+import com.example.boschlaser.ui.ProjectFilter
+import com.example.boschlaser.ui.ProjectOpenDestination
+import com.example.boschlaser.ui.projectOpenDestinations
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -29,6 +37,8 @@ import com.example.boschlaser.ui.ProjectLabels
 import com.example.boschlaser.ui.DeviceLabels
 import com.example.boschlaser.ui.DeviceScreen
 import com.example.boschlaser.ui.DeviceScreenState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.*
@@ -41,6 +51,8 @@ import java.util.Locale
 class MainActivity : AppCompatActivity(), BoschBleManager.Listener {
     private lateinit var ble: BoschBleManager
     private var showDevice by mutableStateOf(false)
+    private var showMeasurements by mutableStateOf(false)
+    private var projectFilter by mutableStateOf(ProjectFilter.ALL)
     private var deviceUi by mutableStateOf(DeviceScreenState("", ""))
 
     private val measurementScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -177,35 +189,60 @@ class MainActivity : AppCompatActivity(), BoschBleManager.Listener {
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
             setContent {
                 MaterialTheme {
-                    HomeScreen(
-                        labels = HomeLabels(getString(R.string.project_import_copy), getString(R.string.home_photos),
-                            getString(R.string.home_sketches), getString(R.string.home_add_photo),
-                            getString(R.string.home_add_sketch), getString(R.string.device_title), getString(R.string.home_add_symbol)),
-                        style = HomeStyle(colorResource(R.color.annotation_tool_active), colorResource(R.color.home_sketch_action),
-                            colorResource(R.color.home_device_connected), colorResource(R.color.home_device_disconnected), colorResource(R.color.white)),
-                        connected = deviceUi.connected, showDevice = showDevice,
-                        onImport = { projectImportLauncher.launch(arrayOf("*/*")) },
-                        onAddPhoto = ::showImageSourceChooser, onAddSketch = ::createSketchProject,
-                        onToggleDevice = { showDevice = !showDevice },
-                        photos = { ProjectList(sketch = false) }, sketches = { ProjectList(sketch = true) },
-                        measurements = {
-                            AndroidMeasurements(measurementServices.service, deviceUi.connected,
-                                onMeasure = { ble.send(BoschProtocol.greenMeasureKey) }, onClear = ::confirmClearMeasurements,
-                                onExport = { exportLauncher.launch("bosch-glm-${dateForFile()}.csv") },
-                                onDelete = { id -> measurementServices.enqueue { delete(id) } })
-                        },
-                        device = {
-                            DeviceScreen(deviceUi, DeviceLabels(getString(R.string.device_title), getString(R.string.device_scan),
-                                getString(R.string.device_connect_saved), getString(R.string.device_disconnect)),
-                                onScan = { requirePermissionThen(PermissionAction.SCAN) },
-                                onConnectSaved = { requirePermissionThen(PermissionAction.CONNECT_SAVED) },
-                                onDisconnect = { autoReconnectEnabled = false; cancelAutoReconnect(); ble.disconnect(); onDisconnected() })
-                        },
-                        settings = { androidx.compose.material3.TextButton(onClick = ::showAppSettings) {
-                            androidx.compose.material3.Text(getString(R.string.app_settings))
-                        } },
-                        deviceIcon = { Icon(painterResource(R.drawable.ic_device), contentDescription = null) },
-                    )
+                    val records by measurementServices.service.records.collectAsStateWithLifecycle()
+                    if (showMeasurements) {
+                        Column(Modifier.fillMaxSize().systemBarsPadding()) {
+                            Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                TextButton(onClick = { showMeasurements = false }) { Text(getString(R.string.annotation_back)) }
+                                Text(getString(R.string.home_measurement_history), style = MaterialTheme.typography.titleLarge)
+                            }
+                            Box(Modifier.fillMaxWidth().weight(1f)) {
+                                AndroidMeasurements(measurementServices.service, deviceUi.connected,
+                                    onMeasure = { ble.send(BoschProtocol.greenMeasureKey) }, onClear = ::confirmClearMeasurements,
+                                    onExport = { exportLauncher.launch("bosch-glm-${dateForFile()}.csv") },
+                                    onDelete = { id -> measurementServices.enqueue { delete(id) } })
+                            }
+                        }
+                    } else {
+                        val latestValue = records.lastOrNull()?.measurement?.valueMm
+                            ?.let { getString(R.string.measurement_distance, "%.1f".format(Locale.US, it)) }
+                            ?: getString(R.string.measurement_distance_empty)
+                        HomeScreen(
+                            labels = HomeLabels(
+                                importProject = getString(R.string.project_import_copy),
+                                addPhoto = getString(R.string.home_add_photo), addSketch = getString(R.string.home_add_sketch),
+                                device = getString(R.string.device_title), language = getString(R.string.app_language),
+                                latestMeasurement = getString(R.string.home_latest_reading),
+                                lastMeasurement = getString(R.string.home_last_reading),
+                                measure = getString(R.string.measurement_measure),
+                                history = getString(R.string.home_measurement_history),
+                                projects = getString(R.string.home_projects),
+                                filterAll = getString(R.string.project_filter_all),
+                                filterSketch = getString(R.string.project_filter_sketch),
+                                filterPhoto = getString(R.string.project_filter_photo)),
+                            style = HomeStyle(colorResource(R.color.annotation_tool_active), colorResource(R.color.home_sketch_action),
+                                colorResource(R.color.home_device_connected), colorResource(R.color.home_device_disconnected), colorResource(R.color.white)),
+                            connected = deviceUi.connected, deviceStatus = deviceUi.status, deviceName = deviceUi.device,
+                            showDevice = showDevice, latestValue = latestValue, canMeasure = deviceUi.connected,
+                            filter = projectFilter, onFilterChange = { projectFilter = it },
+                            onImport = { projectImportLauncher.launch(arrayOf("*/*")) },
+                            onLanguage = ::showLanguageChooser,
+                            onMeasure = { ble.send(BoschProtocol.greenMeasureKey) },
+                            onOpenHistory = { showMeasurements = true },
+                            onAddPhoto = ::showImageSourceChooser, onAddSketch = ::createSketchProject,
+                            onToggleDevice = { showDevice = !showDevice },
+                            projects = { ProjectList() },
+                            device = {
+                                DeviceScreen(deviceUi, DeviceLabels(getString(R.string.device_title), getString(R.string.device_scan),
+                                    getString(R.string.device_connect_saved), getString(R.string.device_disconnect)),
+                                    onScan = { requirePermissionThen(PermissionAction.SCAN) },
+                                    onConnectSaved = { requirePermissionThen(PermissionAction.CONNECT_SAVED) },
+                                    onDisconnect = { autoReconnectEnabled = false; cancelAutoReconnect(); ble.disconnect(); onDisconnected() })
+                            },
+                            deviceIcon = { Icon(painterResource(R.drawable.ic_device), contentDescription = null) },
+                        )
+                    }
                 }
             }
         })
@@ -261,21 +298,54 @@ class MainActivity : AppCompatActivity(), BoschBleManager.Listener {
     }
 
     @Composable
-    private fun ProjectList(sketch: Boolean) {
-        val labels = ProjectLabels(getString(if (sketch) R.string.project_empty_sketch else R.string.project_empty_photo),
-            getString(R.string.project_actions), getString(R.string.project_rename), getString(R.string.project_delete), getString(R.string.project_export), getString(R.string.project_more))
-        AndroidProjectList(projectServices, sketch, labels,
+    private fun ProjectList() {
+        val filter = projectFilter
+        val empty = when (filter) {
+            ProjectFilter.ALL -> getString(R.string.project_empty_all)
+            ProjectFilter.SKETCH -> getString(R.string.project_empty_sketch)
+            ProjectFilter.PHOTO -> getString(R.string.project_empty_photo)
+        }
+        val labels = ProjectLabels(empty, getString(R.string.project_actions), getString(R.string.project_rename),
+            getString(R.string.project_delete), getString(R.string.project_export), getString(R.string.project_actions),
+            getString(R.string.project_badge_sketch), getString(R.string.project_badge_photo))
+        AndroidProjectList(projectServices, filter, labels,
             updatedLabel = { getString(R.string.project_updated, SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date(it))) },
-            onOpen = { if (sketch) openSketchProject(it) else openAnnotationProject(it) },
+            onOpen = ::openProjectFromHome,
             onRename = { id -> projectServices.projects.value.firstOrNull { it.info.id == id }?.info?.let {
-                if (sketch) showRenameSketchDialog(SketchProjectSummary(it.id, it.name, it.updatedAt))
-                else showRenameProjectDialog(AnnotationProjectSummary(it.id, it.name, it.updatedAt))
+                showRenameSketchDialog(SketchProjectSummary(it.id, it.name, it.updatedAt))
             } },
             onDelete = { id -> projectServices.projects.value.firstOrNull { it.info.id == id }?.info?.let {
-                if (sketch) confirmDeleteSketch(SketchProjectSummary(it.id, it.name, it.updatedAt))
-                else confirmDeleteProject(AnnotationProjectSummary(it.id, it.name, it.updatedAt))
+                confirmDeleteSketch(SketchProjectSummary(it.id, it.name, it.updatedAt))
             } },
             onExport = ::exportProject)
+    }
+
+    private fun openProjectFromHome(id: String) {
+        val entry = projectServices.projects.value.firstOrNull { it.info.id == id } ?: return
+        val destinations = projectOpenDestinations(entry, projectFilter)
+        if (destinations.size <= 1) {
+            when (val destination = destinations.firstOrNull()) {
+                ProjectOpenDestination.Sketch -> openSketchProject(id)
+                is ProjectOpenDestination.Photo -> launchAnnotationProject(id, destination.assetId)
+                null -> if (entry.hasSketch) openSketchProject(id) else launchAnnotationProject(id, null)
+            }
+            return
+        }
+        val labels = destinations.map { destination ->
+            when (destination) {
+                ProjectOpenDestination.Sketch -> getString(R.string.project_open_sketch)
+                is ProjectOpenDestination.Photo -> getString(R.string.project_photo_number,
+                    entry.photoAssetIds.indexOf(destination.assetId) + 1)
+            }
+        }.toTypedArray()
+        AlertDialog.Builder(this).setTitle(R.string.project_choose_content)
+            .setItems(labels) { _, index ->
+                when (val destination = destinations[index]) {
+                    ProjectOpenDestination.Sketch -> openSketchProject(id)
+                    is ProjectOpenDestination.Photo -> launchAnnotationProject(id, destination.assetId)
+                }
+            }
+            .setNegativeButton(R.string.action_cancel, null).show()
     }
 
     private fun showRenameProjectDialog(project: AnnotationProjectSummary) {
@@ -329,6 +399,7 @@ class MainActivity : AppCompatActivity(), BoschBleManager.Listener {
 
     override fun onConnectionStatus(message: String) {
         deviceUi = deviceUi.copy(status = message)
+        if (::ble.isInitialized && !ble.isConnected) measurementServices.acquisition.onConnecting()
     }
 
     override fun onConnected(name: String, address: String) {
@@ -338,17 +409,19 @@ class MainActivity : AppCompatActivity(), BoschBleManager.Listener {
         deviceUi = deviceUi.copy(status = getString(R.string.device_ready))
         deviceUi = deviceUi.copy(device = getString(R.string.device_connected_name, name, address))
         updateConnectedControls()
+        measurementServices.acquisition.onReady()
     }
 
     override fun onDisconnected() {
         handler.removeCallbacksAndMessages(null)
+        measurementServices.acquisition.onDisconnected()
         deviceUi = deviceUi.copy(status = getString(R.string.device_connection_closed))
         updateDisconnectedControls()
         if (autoReconnectEnabled) scheduleAutoReconnect(reconnectDelay())
     }
 
     override fun onMeasurement(measurement: MeasurementRecord) {
-        measurementServices.enqueue { record(measurement) }
+        measurementServices.receive(measurement)
     }
 
     override fun onScanCandidates(devices: List<BoschBleManager.ScanCandidate>) {
@@ -364,6 +437,7 @@ class MainActivity : AppCompatActivity(), BoschBleManager.Listener {
     override fun onError(message: String) {
         deviceUi = deviceUi.copy(status = message)
         if (!ble.isConnected) {
+            measurementServices.acquisition.onFailed()
             updateDisconnectedControls()
             if (autoReconnectEnabled) scheduleAutoReconnect(reconnectDelay()) else toast(message)
         } else {
@@ -456,6 +530,7 @@ class MainActivity : AppCompatActivity(), BoschBleManager.Listener {
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
         if (::ble.isInitialized) ble.close()
+        measurementServices.acquisition.onDisconnected()
         measurementScope.cancel()
         super.onDestroy()
     }

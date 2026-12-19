@@ -7,6 +7,7 @@ import com.example.boschlaser.shared.editor.PlacementSettings
 import com.example.boschlaser.platform.androidSketchDrawingStyle
 import com.example.boschlaser.platform.AndroidCanvasDrawing
 import com.example.boschlaser.ui.columnDrawingLayout
+import com.example.boschlaser.ui.DimensionLabelKind
 import com.example.boschlaser.ui.SketchZoom
 import com.example.boschlaser.ui.gridStepForScale
 import com.example.boschlaser.ui.SketchCanvas
@@ -747,8 +748,8 @@ class SketchView @JvmOverloads constructor(
                     rotationHandleOffsetPx = (COLUMN_ROTATION_HANDLE_OFFSET_DP * density.density).toDouble(),
                     showAutomaticDimensions = automaticDimensionsVisible, lighting = planLighting,
                     scaleBarBounds = scaleBarBounds, showCeilingShadow = ceilingShadowVisible).withAnnotationVisibility(annotationsVisible),
-                androidx.compose.ui.graphics.Color(context.getColor(R.color.white)),
-                MagnifierDrawingStyle(androidx.compose.ui.graphics.Color(context.getColor(R.color.white)),
+                androidx.compose.ui.graphics.Color(context.getColor(R.color.sketch_canvas_background)),
+                MagnifierDrawingStyle(androidx.compose.ui.graphics.Color(context.getColor(R.color.sketch_canvas_background)),
                     androidx.compose.ui.graphics.Color(context.getColor(R.color.sketch_magnifier_shadow)),
                     androidx.compose.ui.graphics.Color(context.getColor(R.color.sketch_magnifier_border))),
                 editor.state.magnifierTarget?.let { SketchMagnifier(it, magnifierZoom.toDouble()) },
@@ -1017,8 +1018,20 @@ class SketchView @JvmOverloads constructor(
         onGuidanceChanged?.invoke()
     }
 
-    private fun pointerContext(event: MotionEvent, rotationHandleId: String? = null) =
-        PointerContext(SketchPoint(event.x, event.y).toVec2(),
+    private fun pointerContext(event: MotionEvent, rotationHandleId: String? = null): PointerContext {
+        val down = event.actionMasked == MotionEvent.ACTION_DOWN
+        val boxUp = editor.state.boxSelection != null && event.actionMasked == MotionEvent.ACTION_UP
+        val labelPick = if (down || boxUp) dimensionLabelPick(event.x, event.y, includeTemporary = down) else null
+        val exactPermanent = when {
+            labelPick == null -> null
+            labelPick.expanded && !boxUp -> null
+            labelPick.kind == DimensionLabelKind.PERMANENT -> labelPick.id
+            else -> null
+        }
+        val exactTemporary = if (down && labelPick?.expanded == false && labelPick.kind == DimensionLabelKind.TEMPORARY) labelPick.id else null
+        val expandedPermanent = if (down && labelPick?.expanded == true && labelPick.kind == DimensionLabelKind.PERMANENT) labelPick.id else null
+        val expandedTemporary = if (down && labelPick?.expanded == true && labelPick.kind == DimensionLabelKind.TEMPORARY) labelPick.id else null
+        return PointerContext(SketchPoint(event.x, event.y).toVec2(),
             (24f / scale).toDouble(), (20f / scale).toDouble(),
             (COLUMN_TOUCH_TOLERANCE_DP * resources.displayMetrics.density / scale).toDouble(),
             (14f / scale).toDouble(), max(18f / scale, 140f).toDouble(), (12f / scale).toDouble(),
@@ -1029,19 +1042,21 @@ class SketchView @JvmOverloads constructor(
                 editor.state.selectionGesture?.target is SelectionGestureTarget.Room || editor.state.selectionGesture?.tapRoomId != null ||
                 editor.state.selection is Selection.Note || editor.state.selection is Selection.Floor || editor.state.selectionGesture?.target is SelectionGestureTarget.Note ||
                 editor.state.selectionGesture?.target is SelectionGestureTarget.NoteLeader ||
-                editor.state.selectionGesture?.tapSelection is Selection.Note || editor.state.selectionGesture?.tapSelection is Selection.Floor)
+                editor.state.selectionGesture?.tapSelection is Selection.Note || editor.state.selectionGesture?.tapSelection is Selection.Floor ||
+                editor.state.selectionGesture?.tapFaceDimension != null)
                 android.view.ViewConfiguration.get(this.context).scaledTouchSlop.toDouble() else 2.0,
-            dimensionLabelId = if (event.actionMasked == MotionEvent.ACTION_DOWN ||
-                (editor.state.boxSelection != null && event.actionMasked == MotionEvent.ACTION_UP))
-                findDimensionLabel(event.x, event.y) else null,
-            faceDimensionLabelId = if (event.actionMasked == MotionEvent.ACTION_DOWN) findDimensionLabel(event.x, event.y, temporary = true) else null,
-            dimensionPreviewLabelHit = event.actionMasked == MotionEvent.ACTION_DOWN && hitsDimensionPreviewLabel(event.x, event.y),
+            dimensionLabelId = exactPermanent,
+            faceDimensionLabelId = exactTemporary,
+            dimensionPreviewLabelHit = down && hitsDimensionPreviewLabel(event.x, event.y),
+            expandedDimensionLabelId = expandedPermanent,
+            expandedFaceDimensionLabelId = expandedTemporary,
             roomLabelId = if (annotationsVisible && editor.document.rooms.isNotEmpty() && (
-                (event.actionMasked == MotionEvent.ACTION_DOWN && mode == SketchMode.SELECT && editor.state.boxSelection == null) ||
+                (down && mode == SketchMode.SELECT && editor.state.boxSelection == null) ||
                     (event.actionMasked == MotionEvent.ACTION_UP && mode == SketchMode.ROOM)))
                 findRoomLabel(event.x, event.y) else null,
-            noteId = if (annotationsVisible && editor.document.notes.isNotEmpty() && event.actionMasked == MotionEvent.ACTION_DOWN &&
+            noteId = if (annotationsVisible && editor.document.notes.isNotEmpty() && down &&
                 mode == SketchMode.SELECT && editor.state.boxSelection == null) findNote(event.x, event.y) else null)
+    }
 
     private fun findRoomLabel(x: Float, y: Float): String? {
         val density = Density(resources.displayMetrics.density, resources.configuration.fontScale)
@@ -1064,29 +1079,23 @@ class SketchView @JvmOverloads constructor(
         val dimension = (editor.state.preview as? SketchPreview.Dimension)?.dimension ?: return false
         val density = Density(resources.displayMetrics.density, resources.configuration.fontScale)
         val style = sceneDrawingStyle(density)
-        val bounds = com.example.boschlaser.ui.sketchDimensionLabelBounds(editor.document, dimension,
+        val geometry = com.example.boschlaser.ui.sketchDimensionLabelGeometry(editor.document, dimension,
             Viewport(scale.toDouble(), Vec2(offsetX.toDouble(), offsetY.toDouble())), wallTextMeasurer,
             style.label, density, editable = true) {
             formatSketchMillimeters(it)
         } ?: return false
-        return x.toDouble() in bounds.min.x..bounds.max.x && y.toDouble() in bounds.min.y..bounds.max.y
+        return geometry.hit(Vec2(x.toDouble(), y.toDouble())).expanded != null
     }
 
-    private fun findDimensionLabel(x: Float, y: Float, temporary: Boolean = false): String? {
+    private fun dimensionLabelPick(x: Float, y: Float, includeTemporary: Boolean): com.example.boschlaser.ui.DimensionLabelPick? {
         if (mode != SketchMode.SELECT) return null
-        if (!annotationsVisible || (temporary && !automaticDimensionsVisible)) return null
         val density = Density(resources.displayMetrics.density, resources.configuration.fontScale)
         val style = sceneDrawingStyle(density)
         val viewport = Viewport(scale.toDouble(), Vec2(offsetX.toDouble(), offsetY.toDouble()))
-        val dimensions = if (temporary) selectedWallId?.let {
-            com.example.boschlaser.shared.geometry.WallDimensionGeometry.forSelectedWall(editor.document, it)
-        }.orEmpty() else editor.document.dimensions.values.toList().asReversed()
-        return dimensions.firstOrNull { dimension ->
-            val editable = temporary || com.example.boschlaser.shared.geometry.WallDimensionGeometry.forMovingSelection(dimension, editor.state.selection) != null
-            val bounds = com.example.boschlaser.ui.sketchDimensionLabelBounds(editor.document, dimension, viewport,
-                wallTextMeasurer, style.label, density, editable = editable) { formatSketchMillimeters(it) }
-            bounds != null && x.toDouble() in bounds.min.x..bounds.max.x && y.toDouble() in bounds.min.y..bounds.max.y
-        }?.id
+        val candidates = com.example.boschlaser.ui.dimensionLabelCandidates(editor.document, editor.state.selection,
+            editor.state.tool, editor.state.wallEditSession != null, viewport, wallTextMeasurer, style.label, density,
+            { formatSketchMillimeters(it) }, annotationsVisible, automaticDimensionsVisible && includeTemporary)
+        return com.example.boschlaser.ui.pickDimensionLabel(candidates, Vec2(x.toDouble(), y.toDouble()))
     }
 
     private fun previewWallEdit(command: SketchCommand, recordUndo: Boolean): Boolean {

@@ -242,6 +242,23 @@ class AnnotationActivity : AppCompatActivity() {
             }
         }
 
+        fun annotationSelectionLabel(): String? = when (pageState.properties.selection) {
+            is AnnotationSelection.Dimension -> getString(R.string.annotation_tool_dimension)
+            is AnnotationSelection.Text -> getString(R.string.annotation_tool_text)
+            is AnnotationSelection.Angle -> getString(R.string.annotation_tool_angle)
+            is AnnotationSelection.Area -> getString(R.string.annotation_tool_area)
+            null -> null
+        }
+
+        fun annotationBarStatus(): String = when {
+            pageState.waitingForMeasurement -> getString(R.string.annotation_waiting_measurement)
+            annotationHint.isNotBlank() && annotationHint != getString(R.string.annotation_move_mode_hint) &&
+                annotationHint != getString(R.string.annotation_initial_hint) -> annotationHint
+            pageState.mode == AnnotationMode.MOVE ->
+                annotationSelectionLabel() ?: getString(R.string.annotation_move_mode_hint)
+            else -> annotationHint
+        }
+
         @Composable fun LabelProperties() {
             MaterialTheme {
                 AnnotationLabelProperties(pageState.properties.text, pageState.properties.angle,
@@ -418,14 +435,14 @@ class AnnotationActivity : AppCompatActivity() {
                 AnnotationScreen(colorResource(R.color.white),
                     dimensionResource(R.dimen.annotation_actions_end_margin),
                     dimensionResource(R.dimen.annotation_properties_margin),
-                    toolbar = { ImageToolbar() }, placementOptions = {
-                        com.example.boschlaser.ui.AnnotationSecondaryToolbar(scrollable = false) {
-                            if (pageState.mode != AnnotationMode.MOVE) PlacementModeOptions()
-                        }
+                    toolbar = { ImageToolbar() },
+                    contextBar = {
+                        com.example.boschlaser.ui.AnnotationContextBar(
+                            status = annotationBarStatus(),
+                            detailTitle = getString(R.string.annotation_status_detail),
+                            closeLabel = getString(R.string.annotation_status_close),
+                        ) { PlacementModeOptions() }
                     },
-                    status = { androidx.compose.material3.Text(if (pageState.waitingForMeasurement) getString(R.string.annotation_waiting_measurement) else annotationHint,
-                        modifier = Modifier.height(22.dp).padding(horizontal = 8.dp, vertical = 2.dp),
-                        style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     canvas = { AndroidView(factory = { annotationView }, modifier = Modifier.fillMaxSize()) },
                     actions = { ImageActionsOverlay() },
                     properties = {

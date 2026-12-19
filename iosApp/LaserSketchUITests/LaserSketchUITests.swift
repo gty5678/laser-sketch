@@ -198,15 +198,13 @@ final class LaserSketchUITests: XCTestCase {
         XCTAssertTrue(button("Back").waitForExistence(timeout: 10))
         button("Back").tap()
         XCTAssertTrue(button("New sketch").waitForExistence(timeout: 10))
-        let choices = [("简体中文", "设置", "语言", "新建草图"),
-                       ("繁體中文", "設定", "語言", "新建草圖"),
-                       ("日本語", "設定", "言語", "新規スケッチ"),
-                       ("한국어", "설정", "언어", "새 스케치"),
-                       ("English", "Settings", "Language", "New sketch")]
-        var settings = "Settings"
+        let choices = [("简体中文", "语言", "新建草图"),
+                       ("繁體中文", "語言", "新建草圖"),
+                       ("日本語", "言語", "新規スケッチ"),
+                       ("한국어", "언어", "새 스케치"),
+                       ("English", "Language", "New sketch")]
         var language = "Language"
-        for (choice, newSettings, newLanguage, newSketch) in choices {
-            button(settings).tap()
+        for (choice, newLanguage, newSketch) in choices {
             button(language).tap()
             button(choice).tap()
             XCTAssertTrue(button(newSketch).waitForExistence(timeout: 5))
@@ -214,10 +212,8 @@ final class LaserSketchUITests: XCTestCase {
             app.launch()
             XCTAssertTrue(button(newSketch).waitForExistence(timeout: 10))
             XCTAssertTrue(app.staticTexts["iOS regression"].exists)
-            settings = newSettings
             language = newLanguage
         }
-        button(settings).tap()
         button(language).tap()
         button("Follow system").tap()
         XCTAssertTrue(button("New sketch").waitForExistence(timeout: 5))
@@ -593,10 +589,12 @@ final class LaserSketchUITests: XCTestCase {
 
     func testMeasurementAndDevicePanelsAreReachableWithoutRequestingBluetooth() throws {
         XCTAssertTrue(button("New sketch").waitForExistence(timeout: 15))
-        button("Measurements").tap()
+        button("Measurement history").tap()
         XCTAssertTrue(app.staticTexts["No measurements"].waitForExistence(timeout: 5))
         XCTAssertFalse(button("Measure").isEnabled)
-        button("Devices").tap()
+        button("Back").tap()
+        XCTAssertTrue(app.buttons["Devices"].waitForExistence(timeout: 5))
+        app.buttons["Devices"].firstMatch.tap()
         XCTAssertTrue(button("Scan devices").waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Disconnected"].exists)
     }

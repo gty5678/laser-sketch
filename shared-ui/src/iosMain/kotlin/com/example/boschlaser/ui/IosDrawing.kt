@@ -27,6 +27,22 @@ import platform.Foundation.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+internal fun iosTimeLabel(epochMillis: Long): String {
+    val formatter = platform.Foundation.NSDateFormatter().apply {
+        locale = platform.Foundation.NSLocale.currentLocale
+        dateFormat = "HH:mm:ss"
+    }
+    return formatter.stringFromDate(platform.Foundation.NSDate.dateWithTimeIntervalSince1970(epochMillis / 1000.0))
+}
+
+internal fun iosUpdatedLabel(epochMillis: Long): String {
+    val formatter = platform.Foundation.NSDateFormatter().apply {
+        locale = platform.Foundation.NSLocale.currentLocale
+        dateFormat = "yyyy-MM-dd HH:mm"
+    }
+    return formatter.stringFromDate(platform.Foundation.NSDate.dateWithTimeIntervalSince1970(epochMillis / 1000.0))
+}
+
 internal fun millimeters(value: Double): String = label("length_mm").replace("%s", decimal(value))
 internal fun decimal(value: Double): String = formatNumber(value, 1, 0)
 internal fun fixedDecimal(value: Double, places: Int): String = formatNumber(value, places, places)
@@ -102,8 +118,10 @@ internal fun IosProjectThumbnail(project: Project, store: IosProjectStore) {
     val style = iosSketchStyle()
     val sketch = remember(project.sketch) { sketchThumbnailDocument(project.sketch) }
     val measurer = rememberTextMeasurer()
-    val assetId = if (sketch.hasGeometry) null else project.annotations.keys.firstOrNull()
-    val photo = if (assetId == null) null else key(project.manifest.projectId, project.manifest.updatedAt, assetId) {
+    val contentSketch = sketch.hasGeometry
+    val assetId = if (contentSketch) null else project.annotations.keys.firstOrNull()
+    val contentType = if (contentSketch) "sketch" else "photo"
+    val photo = if (assetId == null) null else key(project.manifest.projectId, project.manifest.updatedAt, contentType, assetId) {
         produceState<ImageBitmap?>(null) {
             value = withContext(Dispatchers.Default) {
                 runCatching { decodePhoto(store.asset(project, assetId), 512) }.getOrNull()

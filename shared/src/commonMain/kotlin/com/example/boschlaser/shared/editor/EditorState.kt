@@ -69,6 +69,8 @@ data class SelectionGesture(
     val selectOnTap: Boolean = false,
     val tapSelection: Selection? = null,
     val tapRoomId: String? = null,
+    /** Enlarged editable-dimension fallback: tap opens input, dragging or navigation pans instead. */
+    val tapFaceDimension: com.example.boschlaser.shared.model.WallDimension? = null,
 )
 
 data class DimensionGesture(val startScreen: Vec2, val lastScreen: Vec2, val startWorld: Vec2, val previewBefore: SketchPreview.Dimension?,

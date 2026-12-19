@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Text
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -18,7 +19,6 @@ import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.example.boschlaser.ui.AnnotationScreen
 import com.example.boschlaser.ui.AnnotationActions
-import androidx.compose.material3.Text
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -38,7 +38,7 @@ class AnnotationScreenInstrumentedTest {
             Box(Modifier.requiredSize(300.dp, 500.dp)) {
                 AnnotationScreen(Color.White, 12.dp, 10.dp,
                     toolbar = { Box(Modifier.fillMaxWidth().height(40.dp).testTag("toolbar")) },
-                    placementOptions = { Box(Modifier.fillMaxWidth().height(30.dp).testTag("placement")) },
+                    contextBar = { Box(Modifier.fillMaxWidth().height(48.dp).testTag("context")) },
                     canvas = { Box(Modifier.fillMaxSize().testTag("canvas").clickable { canvasClicks++ }) },
                     actions = { Box(Modifier.size(52.dp, 180.dp).testTag("actions")) },
                     properties = { if (showProperties.value) {
@@ -46,7 +46,7 @@ class AnnotationScreenInstrumentedTest {
                     } })
             }
         }
-        compose.onNodeWithTag("canvas").assertWidthIsEqualTo(300.dp).assertHeightIsEqualTo(430.dp)
+        compose.onNodeWithTag("canvas").assertWidthIsEqualTo(300.dp).assertHeightIsEqualTo(412.dp)
         compose.onNodeWithTag("properties").assertDoesNotExist()
         val originalCanvas = compose.onNodeWithTag("canvas").fetchSemanticsNode().boundsInRoot
         val actions = compose.onNodeWithTag("actions").fetchSemanticsNode().boundsInRoot
@@ -74,7 +74,7 @@ class AnnotationScreenInstrumentedTest {
             Box(Modifier.requiredSize(300.dp, 500.dp)) {
                 AnnotationScreen(Color.White, 12.dp, 10.dp,
                     toolbar = { Box(Modifier.height(40.dp)) },
-                    placementOptions = {},
+                    contextBar = { Box(Modifier.height(48.dp)) },
                     canvas = { Box(Modifier.fillMaxSize().clickable { canvasClicks++ }) },
                     actions = {
                         AnnotationActions(false, true, "Finish fixture", "Delete fixture",

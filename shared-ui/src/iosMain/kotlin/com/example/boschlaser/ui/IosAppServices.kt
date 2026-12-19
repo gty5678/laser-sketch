@@ -23,6 +23,8 @@ internal class IosAppServices(private val storageRoot: String? = null) {
     val transport = IosBleTransport()
     val device = BoschLaserDevice(transport, scope, ::now, { (NSProcessInfo.processInfo.systemUptime * 1000).toLong() }, ::uuid)
     val measurements = IosMeasurementRepository(storageRoot?.let { "$it/measurements.json" })
+    /** App-level readiness, connection session and single post-save acquisition outcome stream. */
+    val acquisition = MeasurementAcquisitionState()
     val failure = MutableStateFlow<String?>(null)
     val busy = MutableStateFlow(false)
     val connectionFailure = MutableStateFlow<BleFailure?>(null)
@@ -43,9 +45,25 @@ internal class IosAppServices(private val storageRoot: String? = null) {
             try { measurements.refresh() } catch (_: Exception) { failure.value = label("storage_error") }
         }
         scope.launch {
-            device.events.collect { event -> event.measurement?.let {
-                try { measurements.save(MeasurementRecord(it, event.frame)) }
-                catch (_: Exception) { failure.value = label("storage_error") }
+            device.state.collect { state ->
+                when (state.phase) {
+                    LaserDevicePhase.READY -> acquisition.onReady()
+                    LaserDevicePhase.CONNECTING -> acquisition.onConnecting()
+                    LaserDevicePhase.FAILED -> acquisition.onFailed()
+                    LaserDevicePhase.DISCONNECTED -> acquisition.onDisconnected()
+                }
+            }
+        }
+        scope.launch {
+            device.events.collect { event -> event.measurement?.let { measurement ->
+                val ticket = acquisition.reserve()
+                try {
+                    measurements.save(MeasurementRecord(measurement, event.frame))
+                    acquisition.publishSaved(ticket, measurement.id, measurement.valueMm)
+                } catch (_: Exception) {
+                    acquisition.publishFailed(ticket)
+                    failure.value = label("storage_error")
+                }
             } }
         }
         observers += NSNotificationCenter.defaultCenter.addObserverForName(UIApplicationDidEnterBackgroundNotification, null, NSOperationQueue.mainQueue) {
@@ -129,6 +147,7 @@ internal class IosAppServices(private val storageRoot: String? = null) {
         }
     }
     fun close() {
+        acquisition.onDisconnected()
         observers.forEach { NSNotificationCenter.defaultCenter.removeObserver(it) }; observers.clear()
         scanJob?.cancel()
         scope.launch {

@@ -45,19 +45,27 @@ private fun dimensionLabelTextStyle(document: SketchDocument, viewport: Viewport
     density: Density, editable: Boolean): TextStyle = paperTextStyle(
     dimensionLabelStyle(labelStyle, editable), document.annotationStyle.dimensionTextHeightMm, document, viewport, density)
 
-/** The rotated text rectangle and small transparent touch margins match drawing. */
-fun sketchDimensionLabelBounds(document: SketchDocument, dimension: WallDimension, viewport: Viewport,
+/** True rotated text rectangle, exact 4 dp touch region and editable expanded fallback region. */
+fun sketchDimensionLabelGeometry(document: SketchDocument, dimension: WallDimension, viewport: Viewport,
     measurer: TextMeasurer, labelStyle: TextStyle, density: Density, editable: Boolean = false,
-    format: (Double) -> String): Rect2? {
+    format: (Double) -> String): DimensionLabelHitGeometry? {
     val layout = WallDimensionGeometry.layout(document, dimension) ?: return null
     if (!annotationTextVisible(document.annotationStyle.dimensionTextHeightMm, document, viewport, editable)) return null
     val style = dimensionLabelTextStyle(document, viewport, labelStyle, density, editable)
     val measured = measurer.measure(dimensionLabelText(dimension, layout, format), style, softWrap = false, maxLines = 1, density = density)
     val gap = paperScreenPx(document.annotationStyle.dimensionTextGapMm, document, viewport)
-    return dimensionTextPlacement(dimensionTextLine(layout, viewport),
-        Vec2(measured.size.width.toDouble(), measured.size.height.toDouble()), gap,
-        Vec2(4.0 * density.density, 4.0 * density.density)).bounds
+    val text = dimensionTextPlacement(dimensionTextLine(layout, viewport),
+        Vec2(measured.size.width.toDouble(), measured.size.height.toDouble()), gap, Vec2(0.0, 0.0))
+    return dimensionLabelHitGeometry(RotatedLabelRegion(text.center, text.rotationDegrees,
+        Vec2(measured.size.width.toDouble(), measured.size.height.toDouble())), density.density, editable)
 }
+
+/** Legacy axis-aligned bounds of the exact hit rectangle; hit testing uses rotated regions directly. */
+fun sketchDimensionLabelBounds(document: SketchDocument, dimension: WallDimension, viewport: Viewport,
+    measurer: TextMeasurer, labelStyle: TextStyle, density: Density, editable: Boolean = false,
+    format: (Double) -> String): Rect2? =
+    sketchDimensionLabelGeometry(document, dimension, viewport, measurer, labelStyle, density, editable, format)
+        ?.exact?.axisAlignedBounds()
 
 /** Thin continuous dimensions, medium 45-degree ticks and transparent text above the line. */
 fun DrawScope.drawSketchDimension(document: SketchDocument, dimension: WallDimension, viewport: Viewport,

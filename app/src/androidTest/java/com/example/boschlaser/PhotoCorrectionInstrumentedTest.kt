@@ -86,13 +86,24 @@ class PhotoCorrectionInstrumentedTest {
                 preview.assertIsEnabled().performClick()
                 compose.onNodeWithText(context.getString(R.string.photo_correction_edit)).assertExists()
             } else if (apply) {
+                compose.onNodeWithTag("photo-correction-rotation").assertExists()
+                compose.onNodeWithTag("photo-correction-horizontal").assertDoesNotExist()
+                compose.onNodeWithTag("photo-correction-vertical").assertDoesNotExist()
+                compose.onNodeWithTag("photo-correction-lens").assertDoesNotExist()
                 compose.onNodeWithTag("photo-correction-rotation").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.SetProgress) { it(-15f) }
+                compose.onNodeWithTag("photo-correction-tab-1").performClick()
                 compose.onNodeWithTag("photo-correction-horizontal").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.SetProgress) { it(.2f) }
+                compose.onNodeWithTag("photo-correction-tab-2").performClick()
                 compose.onNodeWithTag("photo-correction-vertical").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.SetProgress) { it(-.1f) }
+                // Switching tabs preserves other manual parameters.
+                compose.onNodeWithTag("photo-correction-tab-0").performClick()
+                compose.onNodeWithTag("photo-correction-rotation").assertRangeInfoEquals(androidx.compose.ui.semantics.ProgressBarRangeInfo(-15f, -45f..45f))
                 compose.onNodeWithText(context.getString(R.string.photo_correction_reset)).performClick()
                 compose.onNodeWithTag("photo-correction-rotation").assertRangeInfoEquals(androidx.compose.ui.semantics.ProgressBarRangeInfo(0f, -45f..45f))
                 compose.onNodeWithTag("photo-correction-rotation").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.SetProgress) { it(10f) }
+                compose.onNodeWithTag("photo-correction-tab-1").performClick()
                 compose.onNodeWithTag("photo-correction-horizontal").assertRangeInfoEquals(androidx.compose.ui.semantics.ProgressBarRangeInfo(0f, -0.3f..0.3f))
+                compose.onNodeWithTag("photo-correction-tab-2").performClick()
                 compose.onNodeWithTag("photo-correction-vertical").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.SetProgress) { it(.2f) }
             }
             val action = context.getString(if (apply) R.string.photo_correction_apply else R.string.photo_correction_original)

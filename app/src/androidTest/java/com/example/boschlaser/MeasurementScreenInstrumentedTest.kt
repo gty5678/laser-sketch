@@ -52,13 +52,11 @@ class MeasurementScreenInstrumentedTest {
         val rows = (0..100).map { MeasurementRowState("id-$it", "Fixture $it") }
         compose.setContent {
             MaterialTheme {
-                Column(Modifier.verticalScroll(rememberScrollState())) {
-                    MeasurementScreen(rows, "Distance", false, labels, { "More $it" }, {}, {}, {}, {})
-                }
+                MeasurementScreen(rows, "Distance", false, labels, { "More $it" }, {}, {}, {}, {})
             }
         }
         compose.onNodeWithText("Fixture 100").assertDoesNotExist()
-        compose.onNodeWithText("More 98").performScrollTo().performClick()
+        compose.onNodeWithText("More 98").performClick()
         compose.onNodeWithText("Fixture 100").assertExists()
         compose.onNodeWithText("More 98").assertDoesNotExist()
         assertEquals(101, rows.size)

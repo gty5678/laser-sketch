@@ -19,17 +19,15 @@ fun AnnotationScreen(
     actionEndMargin: Dp,
     propertyMargin: Dp,
     toolbar: @Composable () -> Unit,
-    placementOptions: @Composable () -> Unit,
+    contextBar: @Composable () -> Unit,
     canvas: @Composable () -> Unit,
     actions: @Composable () -> Unit,
     properties: @Composable () -> Unit,
-    status: @Composable () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     Column(modifier.fillMaxSize().background(background)) {
         toolbar()
-        placementOptions()
-        status()
+        contextBar()
         Box(Modifier.fillMaxWidth().weight(1f)) {
             Box(Modifier.fillMaxSize()) { canvas() }
             Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(propertyMargin)) { properties() }

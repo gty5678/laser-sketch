@@ -20,7 +20,11 @@ StateFlow<List<MeasurementRecord>>
 
 `MeasurementService` 提供记录、刷新、删除、清空以及最新列表；最新列表默认取倒序前 200 条，不能反向裁剪完整历史。通用 `acquire(LaserDevice, scope)` 支持非 Bosch 设备；当前 Android 兼容控制器传入带原始帧的记录以保留 CSV 所需信息。
 
-Android `MeasurementServices` 容器持有应用 Context、共享服务和持久化 scope。存储操作可跨页面完成，不持有 Activity。每个屏幕只订阅数据流，停止/销毁时取消对应 UI 订阅；首页的历史显示外观仍转为原来的 Float 米、格式化时间和类型文案。原 `MeasurementStore` 和 `MeasurementHistoryStore` 已移除。
+Android `MeasurementServices` 容器持有应用 Context、共享服务和持久化 scope，并暴露最小只读设备就绪状态、连接会话和采集结果流。存储操作可跨页面完成，不持有 Activity。Android 宿主连接/断开/错误/销毁与重连时更新就绪状态，iOS 使用已有设备状态；进入 `READY` 开始新的连接会话。每个屏幕只订阅数据流，停止/销毁时取消对应 UI 订阅；原 `MeasurementStore` 和 `MeasurementHistoryStore` 已移除。
+
+## 实时采集与历史刷新
+
+`MeasurementAcquisitionState` 在采集入口收到事件时为本次采集分配会话内递增序号并复用测量 ID，原保存成功后投递一次不可重放的 `Saved` 通知（失败投递 `SaveFailed`，不替换历史）。通知只携带序号、连接会话、测量 ID 和 Double 毫米值，不包含设备标识或原始帧，也不写入历史格式。等待开始记录当前最大序号，从而排除等待前已采集但仍在排队写库的值；历史首次加载、刷新、同长度滚动窗口、删除、清空和重排不产生采集通知。草图等待在 U 层按原始序号处理，只消费首个有效新距离，乱序完成时先缓冲后续序号，重复 ID、旧会话和迟到旧值不会覆盖草稿。
 
 ## SQLite 版本 2
 
@@ -50,7 +54,7 @@ Android 仪器测试使用随机命名的测试数据库，覆盖版本 1 升级
 
 ## 共享测量界面
 
-首页通过 `:shared-ui/MeasurementScreen` 展示当前距离与历史。Android 宿主 `AndroidMeasurements` 在 STARTED 生命周期内收集共享记录流，以 Double 毫米值格式化当前值、历史值和累计值，不经过旧 Float 外观。共享屏幕按最新记录优先展示，默认 100 条，每次展开 100 条；分页只影响展示，不裁剪仓库或 CSV。记录删除使用稳定 ID，时间戳相同的记录不会误删。全部清空保留宿主确认对话框，未连接时禁止发送测量命令。Android 本地化文案继续使用资源并注入共享屏幕。
+首页通过共享首页部件自上而下展示精简设备状态、最新读数（未连接时明确为上次测量，并禁用测量按钮）、测量按钮、最近项目与筛选入口；测量历史使用单独入口打开共享 `MeasurementScreen`。Android 宿主 `AndroidMeasurements` 在 STARTED 生命周期内收集共享记录流，以 Double 毫米值格式化当前值、历史值和累计值，不经过旧 Float 外观；每行以距离和单位为主，时间、加减与累计为次要信息。共享屏幕按最新记录优先以惰性列表分页展示，默认每次展开 100 条，分页只影响展示，不裁剪仓库或 CSV；单笔删除的 5 秒延迟状态按稳定 ID 提升到列表外，重排、滚动离开屏幕或页面离开时按规则撤销/取消，不会错删其他记录。全部清空保留宿主确认对话框，未连接时禁止发送测量命令。Android 本地化文案继续使用资源并注入共享屏幕。
 
 `MeasurementScreenInstrumentedTest` 验证空态/禁用动作、稳定 ID 回调、分页与 Android 测量记录流刷新，包含超过 Float 精确整数范围的 Double 数值和相同时间戳记录的删除。
 
