@@ -73,6 +73,9 @@
 "automatic_dimensions" = "显示自动净距";
 "trim" = "连接";
 "extend" = "延伸";
+"perpendicular" = "垂直";
+"perpendicular_cancel" = "取消垂直";
+"perpendicular_hint" = "先选基准墙，再选要旋转为垂直的可动墙。";
 "straighten" = "拉平";
 "straighten_stair" = "楼梯拉平";
 "flip_hinge" = "翻门轴";

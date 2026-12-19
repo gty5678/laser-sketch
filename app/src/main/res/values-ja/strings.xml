@@ -114,6 +114,14 @@
     <string name="sketch_join_cancel">壁の接続をキャンセル</string>
     <string name="sketch_extend">境界の壁まで延長・トリム</string>
     <string name="sketch_extend_cancel">延長・トリムをキャンセル</string>
+    <string name="sketch_perpendicular">壁を別の壁に垂直にする</string>
+    <string name="sketch_perpendicular_cancel">垂直化をキャンセル</string>
+    <string name="sketch_perpendicular_pick_reference">固定する基準の壁を選択してください</string>
+    <string name="sketch_perpendicular_pick_movable">垂直に回転する2つ目の壁を選択してください</string>
+    <string name="sketch_perpendicular_preview_hint">2つ目の壁をタップして垂直結果をプレビューし、離して適用</string>
+    <string name="sketch_perpendicular_success">可動壁が基準壁に垂直になりました</string>
+    <string name="sketch_perpendicular_parallel">平行な壁には回転中心がありません</string>
+    <string name="sketch_perpendicular_conflict">ドアや窓、接続壁を壊さずに垂直にできません</string>
     <string name="sketch_grid_snap">グリッドに吸着</string>
     <string name="measurement_csv_complete">CSVを保存しました</string>
     <string name="measurement_csv_failed">書き出しに失敗しました。再試行してください</string>

@@ -126,7 +126,10 @@ class SketchEditor(initial: SketchDocument = SketchDocument(), private val histo
         val room = document.rooms[id] ?: return
         val proposed = room.anchor + offset
         val plan = roomPlans.get(document)
-        if (plan.at(proposed) !== plan.at(room.anchor)) return
+        // A label inside a measured region stays in that region; an unclosed label may move
+        // anywhere, including into an enclosed region to resume measuring.
+        val currentRegion = plan.at(room.anchor)
+        if (currentRegion != null && plan.at(proposed) !== currentRegion) return
         preview { current -> current.copy(rooms = current.rooms + (id to room.copy(anchor = proposed))) }
     }
 
@@ -354,20 +357,23 @@ class SketchEditor(initial: SketchDocument = SketchDocument(), private val histo
         val session = state.wallEditSession ?: return false
         val first = session.first ?: return false
         val second = pickWallForEdit(point, tolerance) ?: return false
-        val plan = when (session.operation) {
+        val result = when (session.operation) {
             WallEditOperation.TRIM -> com.example.boschlaser.shared.command.TrimWallCommand(first.wallId, first.point, second, point).plan(document)
             WallEditOperation.EXTEND -> com.example.boschlaser.shared.command.ExtendWallCommand(first.wallId, second, first.point).plan(document)
+            WallEditOperation.PERPENDICULAR -> com.example.boschlaser.shared.command.PerpendicularWallCommand(first.wallId, second).plan(document)
         }
-        val command = plan.command ?: return false
+        val command = result.command ?: return false
         val updated = command.apply(document) ?: return false
-        val removed = document.walls.values.flatMap { before ->
-            val after = updated.walls[before.id] ?: return@flatMap emptyList()
-            val line = com.example.boschlaser.shared.geometry.Segment2(before.start, before.end)
-            buildList {
-                if (before.start != after.start && com.example.boschlaser.shared.geometry.Geometry.parameter(after.start, line) in 0.0..1.0)
-                    add(com.example.boschlaser.shared.geometry.Segment2(before.start, after.start))
-                if (before.end != after.end && com.example.boschlaser.shared.geometry.Geometry.parameter(after.end, line) in 0.0..1.0)
-                    add(com.example.boschlaser.shared.geometry.Segment2(after.end, before.end))
+        val removed = if (session.operation == WallEditOperation.PERPENDICULAR) emptyList() else {
+            document.walls.values.flatMap { before ->
+                val after = updated.walls[before.id] ?: return@flatMap emptyList()
+                val line = com.example.boschlaser.shared.geometry.Segment2(before.start, before.end)
+                buildList {
+                    if (before.start != after.start && com.example.boschlaser.shared.geometry.Geometry.parameter(after.start, line) in 0.0..1.0)
+                        add(com.example.boschlaser.shared.geometry.Segment2(before.start, after.start))
+                    if (before.end != after.end && com.example.boschlaser.shared.geometry.Geometry.parameter(after.end, line) in 0.0..1.0)
+                        add(com.example.boschlaser.shared.geometry.Segment2(after.end, before.end))
+                }
             }
         }
         state = state.copy(wallEditRemovedParts = removed)

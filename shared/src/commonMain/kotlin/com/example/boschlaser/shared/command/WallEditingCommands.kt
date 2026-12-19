@@ -10,7 +10,7 @@ import com.example.boschlaser.shared.topology.WallEditPlanner
 import kotlin.math.abs
 
 enum class WallEditStatus { SUCCESS, SAME_WALL, WALL_NOT_FOUND, PARALLEL, ALREADY_REACHES, TARGET_MISSED, OPENING_CONFLICT, INVALID_LENGTH }
-data class WallEditPlan(val status: WallEditStatus, val command: UpdateWallsCommand? = null)
+data class WallEditPlan(val status: WallEditStatus, val command: SketchCommand? = null)
 
 /** Click positions identify retained halves, not merely the selected walls. */
 data class TrimWallCommand(
@@ -53,6 +53,23 @@ data class ExtendWallCommand(val wallId: String, val targetWallId: String, val r
             .filterKeys { it != targetWallId }
         // The boundary wall is always unchanged, even if it shares an endpoint with the edited wall.
         return validatedPlan(document, changes)
+    }
+    override fun apply(document: SketchDocument) = plan(document).command?.apply(document)
+}
+
+/** Rotates the second wall to 90 degrees against the first wall around their control-line intersection. */
+data class PerpendicularWallCommand(val fixedWallId: String, val movableWallId: String) : SketchCommand {
+    fun plan(document: SketchDocument): WallEditPlan {
+        if (fixedWallId == movableWallId) return WallEditPlan(WallEditStatus.SAME_WALL)
+        val fixed = document.walls[fixedWallId] ?: return WallEditPlan(WallEditStatus.WALL_NOT_FOUND)
+        val movable = document.walls[movableWallId] ?: return WallEditPlan(WallEditStatus.WALL_NOT_FOUND)
+        if (WallGeometry.intersection(fixed, movable) == null) return WallEditPlan(WallEditStatus.PARALLEL)
+        val rotated = WallAngleRotation.rotate(document, fixedWallId, movableWallId, 90.0)
+            ?: return WallEditPlan(WallEditStatus.OPENING_CONFLICT)
+        val changes = rotated.walls.filter { (id, wall) -> document.walls[id] != wall }
+        val update = UpdateWallsCommand(changes)
+        val command = if (update.apply(document) == rotated) update else SketchCommand { rotated }
+        return WallEditPlan(WallEditStatus.SUCCESS, command)
     }
     override fun apply(document: SketchDocument) = plan(document).command?.apply(document)
 }

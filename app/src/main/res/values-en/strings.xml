@@ -114,6 +114,14 @@
     <string name="sketch_join_cancel">Cancel joining walls</string>
     <string name="sketch_extend">Extend or trim to boundary wall</string>
     <string name="sketch_extend_cancel">Cancel extending or trimming</string>
+    <string name="sketch_perpendicular">Make wall perpendicular</string>
+    <string name="sketch_perpendicular_cancel">Cancel perpendicular walls</string>
+    <string name="sketch_perpendicular_pick_reference">Select the reference wall to keep fixed</string>
+    <string name="sketch_perpendicular_pick_movable">Select the second wall to rotate perpendicular to the first</string>
+    <string name="sketch_perpendicular_preview_hint">Tap the second wall to preview a perpendicular result; release to apply.</string>
+    <string name="sketch_perpendicular_success">Movable wall is now perpendicular to the reference wall</string>
+    <string name="sketch_perpendicular_parallel">Parallel walls have no rotation center</string>
+    <string name="sketch_perpendicular_conflict">Cannot make the wall perpendicular without breaking openings or connected walls</string>
     <string name="sketch_grid_snap">Grid snap</string>
     <string name="measurement_csv_complete">CSV saved</string>
     <string name="measurement_csv_failed">Export failed. Retry.</string>

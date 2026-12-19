@@ -128,6 +128,7 @@ class SketchActivity : AppCompatActivity() {
     private var wallEditSession by mutableStateOf<WallEditSession?>(null)
     private val joinWallsActive get() = wallEditSession?.operation == WallEditOperation.TRIM
     private val extendWallActive get() = wallEditSession?.operation == WallEditOperation.EXTEND
+    private val perpendicularWallActive get() = wallEditSession?.operation == WallEditOperation.PERPENDICULAR
     private var systemBottomInset by mutableIntStateOf(0)
     private var systemTopInset by mutableIntStateOf(0)
 
@@ -204,7 +205,7 @@ class SketchActivity : AppCompatActivity() {
                 drawingControlLine = wallControlLine()
                 drawingThickness = drawingWallThickness()
                 ceilingShadowVisible = sketchView.ceilingShadowVisible
-                if (!joinWallsActive && !extendWallActive) showSelection(it)
+                if (wallEditSession == null) showSelection(it)
             }
             onStateChanged = {
                 selectedRoom = selectedRoom()
@@ -388,11 +389,20 @@ class SketchActivity : AppCompatActivity() {
                         onExtend = { if (extendWallActive) stopWallExtendMode() else startWallExtendMode() },
                         joinIcon = { Icon(painterResource(R.drawable.ic_join_walls), contentDescription = null) },
                         extendIcon = { Icon(painterResource(R.drawable.ic_extend_wall), contentDescription = null) },
-                        additionalTools = {
+                        perpendicularActive = perpendicularWallActive,
+                        perpendicularLabel = getString(if (perpendicularWallActive)
+                            R.string.sketch_perpendicular_cancel else R.string.sketch_perpendicular),
+                        onPerpendicular = {
+                            if (perpendicularWallActive) stopWallPerpendicularMode() else startWallPerpendicularMode()
+                        },
+                        perpendicularIcon = { Icon(painterResource(R.drawable.ic_perpendicular_wall), contentDescription = null) },
+                        leadingTools = {
                             if (currentMode == SketchMode.SELECT) {
                                 com.example.boschlaser.ui.BoxSelectionButton(boxSelectionActive,
                                     getString(R.string.sketch_box_select), sketchView::setBoxSelectionEnabled)
                             }
+                        },
+                        additionalTools = {
                             SketchToolButtons(ToolType.valueOf(currentMode.name), listOf(
                                 SketchToolItem(ToolType.SPLIT, getString(R.string.sketch_tool_split)),
                                 SketchToolItem(ToolType.MEASURE, getString(R.string.sketch_tool_measure))),
@@ -523,7 +533,9 @@ class SketchActivity : AppCompatActivity() {
                             boxSelectionCount > 0 -> getString(R.string.sketch_box_selected, boxSelectionCount)
                             else -> getString(when {
                                 boxSelectionActive -> R.string.sketch_box_hint
-                                wallEditSession?.first != null -> R.string.sketch_wall_edit_preview_hint
+                                wallEditSession?.first != null -> if (wallEditSession?.operation == WallEditOperation.PERPENDICULAR)
+                                    R.string.sketch_perpendicular_preview_hint else R.string.sketch_wall_edit_preview_hint
+                                wallEditSession?.operation == WallEditOperation.PERPENDICULAR -> R.string.sketch_perpendicular_pick_reference
                                 wallEditSession != null -> R.string.sketch_extend_pick_first
                                 currentMode == SketchMode.DIMENSION -> if (angularDimension) R.string.sketch_angle_creation_hint else R.string.sketch_dimension_hint
                                 currentMode == SketchMode.PAN -> R.string.sketch_pan_hint
@@ -576,6 +588,7 @@ class SketchActivity : AppCompatActivity() {
     private fun setMode(mode: SketchMode) {
         if (joinWallsActive) stopWallJoinMode()
         if (extendWallActive) stopWallExtendMode()
+        if (perpendicularWallActive) stopWallPerpendicularMode()
         creationProperty = null
         drawingThicknessVisible = false
         if (mode != SketchMode.NOTE) noteDraft = null
@@ -613,20 +626,42 @@ class SketchActivity : AppCompatActivity() {
 
     private fun stopWallExtendMode() = sketchView.stopWallEdit()
 
+    private fun startWallPerpendicularMode() {
+        setMode(SketchMode.SELECT)
+        sketchView.startWallEdit(WallEditOperation.PERPENDICULAR)
+        showSelection(null)
+        toast(getString(R.string.sketch_perpendicular_pick_reference))
+    }
+
+    private fun stopWallPerpendicularMode() = sketchView.stopWallEdit()
+
     private fun handleWallEditUpdate(update: WallEditUpdate) {
         val message = when (update.status) {
-            null -> if (update.operation == WallEditOperation.EXTEND) R.string.sketch_extend_pick_boundary else null
-            WallEditStatus.SUCCESS -> if (update.operation == WallEditOperation.TRIM)
-                R.string.sketch_trim_success else R.string.sketch_extend_success
+            null -> when (update.operation) {
+                WallEditOperation.EXTEND -> R.string.sketch_extend_pick_boundary
+                WallEditOperation.PERPENDICULAR -> R.string.sketch_perpendicular_pick_movable
+                else -> null
+            }
+            WallEditStatus.SUCCESS -> when (update.operation) {
+                WallEditOperation.TRIM -> R.string.sketch_trim_success
+                WallEditOperation.EXTEND -> R.string.sketch_extend_success
+                WallEditOperation.PERPENDICULAR -> R.string.sketch_perpendicular_success
+            }
             WallEditStatus.SAME_WALL -> R.string.sketch_edit_different_walls
             WallEditStatus.WALL_NOT_FOUND -> if (update.operation == WallEditOperation.EXTEND)
                 R.string.sketch_edit_wall_changed else null
-            WallEditStatus.PARALLEL -> if (update.operation == WallEditOperation.TRIM)
-                R.string.sketch_trim_parallel else R.string.sketch_extend_parallel
+            WallEditStatus.PARALLEL -> when (update.operation) {
+                WallEditOperation.TRIM -> R.string.sketch_trim_parallel
+                WallEditOperation.EXTEND -> R.string.sketch_extend_parallel
+                WallEditOperation.PERPENDICULAR -> R.string.sketch_perpendicular_parallel
+            }
             WallEditStatus.ALREADY_REACHES -> R.string.sketch_extend_already_reaches
             WallEditStatus.TARGET_MISSED -> R.string.sketch_extend_target_missed
-            WallEditStatus.OPENING_CONFLICT, WallEditStatus.INVALID_LENGTH -> if (update.operation == WallEditOperation.TRIM)
-                R.string.sketch_trim_opening_conflict else R.string.sketch_extend_opening_conflict
+            WallEditStatus.OPENING_CONFLICT, WallEditStatus.INVALID_LENGTH -> when (update.operation) {
+                WallEditOperation.TRIM -> R.string.sketch_trim_opening_conflict
+                WallEditOperation.EXTEND -> R.string.sketch_extend_opening_conflict
+                WallEditOperation.PERPENDICULAR -> R.string.sketch_perpendicular_conflict
+            }
         }
         if (message != null) toast(getString(message))
     }

@@ -259,7 +259,7 @@ git diff --check
 
 Android 和 iOS 已移除植物和家具的放置入口与类型选择。已有装饰仍可查看、编辑、删除和导出，草图格式沿用原有字段。
 
-Android 和 iOS 的选择工具第二排提供共享 CAD 方向框选，支持候选高亮、累加选择和可一次撤销的批量删除。具体交互见 [绘图行为规范](DRAWING_BEHAVIOR_SPEC.md#13-网格视图和撤销)。
+Android 和 iOS 的选择工具第二排最左侧提供共享 CAD 方向框选，支持候选高亮、累加选择和可一次撤销的批量删除。具体交互见 [绘图行为规范](DRAWING_BEHAVIOR_SPEC.md#13-网格视图和撤销)。
 
 ### 2026-12-16 地板合并进板工具
 
@@ -270,3 +270,11 @@ Android 与 iOS 在“板”工具第二排类型开关新增第四项“地板�
 ### 2026-12-18 天棚轮廓形状与多边形顶点编辑
 
 天棚投影工具与板工具一致新增第二排形状开关（长方形 / 多边形 / 圆形）及选中属性面板的形状转换，复用共享 `LineShape`、`CeilingShapeTools` 与 `BoardSwitch`；放置支持长方形对角两点、圆形圆心加圆周点、多边形逐点闭合，圆形以 64 点采样保存并按真实圆绘制/命中/测长。闭合多边形支持边中点“＋”插入并直接拖动、选中顶点后用右侧按钮删除（至少保留 3 个顶点并拒绝自交/退化）。两端共用 `SketchPreview.Line.shape`、`UpdateLineShapeCommand`、线条控制点/边中点手势与绘制；缺失 `shape` 的旧工程按几何推断，格式版本仍为 1。前一条“无第二排菜单”描述由本条取代；其余高度属性、固定虚线、始终显示与淡阴影开关语义保持不变。iOS 模拟器 Kotlin 编译通过，尚未执行 XCTest 界面测试及真机触控验收。
+
+### 2026-12-19 选择工具框选移到第二排最左侧
+
+Android 与 iOS 的选择模式第二排把“框选”开关移到最左侧，位于连接、延伸之前；分割、测量仍排在连接、延伸之后。共享 `SketchEditTools` 新增 `leadingTools` 槽位承载左侧固定入口，未改变框选交互、工程格式或其他工具的第二排布局。验证：`:shared-ui:jvmTest`、`:shared-ui:compileKotlinIosSimulatorArm64`、`:app:testDebugUnitTest`、`:app:assembleDebug`、`:app:compileDebugAndroidTestKotlin` 通过，隔离模拟器 `testBoxSelectionDirectionAndUndo` 通过；Android 仪器测试未运行（仅连接日常真机，无可用隔离模拟器）。
+
+### 2026-12-19 两墙垂直工具
+
+Android 与 iOS 选择模式第二排新增“垂直”开关（位于延伸与分割之间），依次点选基准墙与可动墙后将可动墙绕两墙控制线交点旋转到 90°，保留基准墙与门窗约束，支持预览、原子失败、一次撤销/重做及自动保存（共享 `PerpendicularWallCommand`、`WallEditOperation.PERPENDICULAR`、`WallAngleRotation` 与 `SketchEditTools` 可选垂直入口）。平行墙、同一墙、相连墙反转或门窗冲突失败且不写历史；已垂直成功且不新增历史。iOS 错误提示沿用通用失败提示，引导文案为独立本地化字符串。验证：`:shared:jvmTest`、`:shared-ui:jvmTest`、`:app:testDebugUnitTest`、`:app:assembleDebug`、`:app:compileDebugAndroidTestKotlin`、`:shared-ui:compileKotlinIosSimulatorArm64` 及本地化键检查通过；未运行 Android 仪器测试与 iOS XCTest 真机验收。

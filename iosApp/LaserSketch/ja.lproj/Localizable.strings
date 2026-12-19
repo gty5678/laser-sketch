@@ -73,6 +73,9 @@
 "automatic_dimensions" = "自動内法寸法";
 "trim" = "接続";
 "extend" = "延長";
+"perpendicular" = "垂直";
+"perpendicular_cancel" = "垂直化をキャンセル";
+"perpendicular_hint" = "基準の壁を選んでから、垂直に回転する可動壁を選択してください。";
 "straighten" = "整列";
 "straighten_stair" = "階段を整列";
 "flip_hinge" = "吊元反転";

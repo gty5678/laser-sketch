@@ -401,6 +401,56 @@ class RoomToolTest {
         assertEquals(movedRoom, ProjectSerializer.decode(ProjectSerializer.encode(project)).sketch.rooms[room.id])
     }
 
+    @Test fun unclosedLabelCanBeDraggedIntoAnEnclosedRoom() {
+        val open = rectangle().filter { it.id != "right" }
+        val closed = listOf(
+            wall("a", 6000, 0, 9000, 0), wall("b", 9000, 0, 9000, 3000),
+            wall("c", 9000, 3000, 6000, 3000), wall("d", 6000, 3000, 6000, 0),
+        )
+        val room = RoomLabel("room", "Bedroom", click)
+        val editor = SketchEditor(SketchDocument(walls = (open + closed).associateBy(Wall::id),
+            rooms = mapOf(room.id to room)))
+        assertNull(editor.roomQuantities().single().region)
+        val down = click + Vec2(30.0, 20.0)
+        val context = PointerContext(down, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, roomLabelId = room.id)
+        editor.pointerDown(down, context)
+        editor.pointerUp(down, context)
+        assertNotNull(editor.selectedRoom())
+
+        val target = Vec2(7500.0, 1500.0)
+        val up = down + (target - click)
+        editor.pointerDown(down, context)
+        editor.pointerMove(up, context.copy(screenPoint = up))
+        assertEquals(target, editor.renderDocument.rooms[room.id]?.anchor)
+        val result = editor.pointerUp(up, context.copy(screenPoint = up))
+        assertTrue(result.documentChanged)
+        assertEquals(target, editor.document.rooms[room.id]?.anchor)
+        assertEquals(7.84, assertNotNull(editor.selectedRoom()?.region).areaSquareMeters, .000001)
+        assertTrue(editor.undo())
+        assertEquals(room, editor.document.rooms[room.id])
+        assertNull(editor.roomQuantities().single().region)
+    }
+
+    @Test fun closedLabelCannotLeaveItsRegion() {
+        val walls = rectangle()
+        val room = RoomLabel("room", "Bedroom", click)
+        val editor = SketchEditor(SketchDocument(walls = walls.associateBy(Wall::id),
+            rooms = mapOf(room.id to room)))
+        val context = PointerContext(click, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, roomLabelId = room.id)
+        editor.pointerDown(click, context)
+        editor.pointerUp(click, context)
+        val inside = click + Vec2(200.0, 200.0)
+        val outside = click + Vec2(-5000.0, 0.0)
+        editor.pointerDown(click, context)
+        editor.pointerMove(inside, context.copy(screenPoint = inside))
+        editor.pointerMove(outside, context.copy(screenPoint = outside))
+        assertEquals(click + Vec2(200.0, 200.0), editor.renderDocument.rooms[room.id]?.anchor)
+        val result = editor.pointerUp(outside, context.copy(screenPoint = outside))
+        assertTrue(result.documentChanged)
+        assertEquals(click + Vec2(200.0, 200.0), editor.document.rooms[room.id]?.anchor)
+        assertNotNull(editor.selectedRoom()?.region)
+    }
+
     @Test fun diagonalArmsStopAtFirstBoundaryIncludingWallIslands() {
         val anchor = Vec2(1500.0, 1500.0)
         val plan = RoomPlan.from(rectangle() + wall("island", 1950, 2000, 2500, 2000))

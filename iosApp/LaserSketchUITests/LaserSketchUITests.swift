@@ -211,6 +211,9 @@ final class LaserSketchUITests: XCTestCase {
 
         let boxSelect = app.descendants(matching: .any).matching(identifier: "Box Select").firstMatch
         XCTAssertTrue(boxSelect.waitForExistence(timeout: 5))
+        let join = button("Join")
+        XCTAssertTrue(join.waitForExistence(timeout: 5))
+        XCTAssertLessThanOrEqual(boxSelect.frame.maxX, join.frame.minX)
         boxSelect.tap()
         let left = point(0.40, 0.40)
         let right = point(0.60, 0.56)

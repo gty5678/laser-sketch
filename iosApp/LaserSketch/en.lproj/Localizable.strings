@@ -73,6 +73,9 @@
 "automatic_dimensions" = "Automatic dimensions";
 "trim" = "Join";
 "extend" = "Extend";
+"perpendicular" = "Perpendicular";
+"perpendicular_cancel" = "Cancel perpendicular";
+"perpendicular_hint" = "Choose the reference wall, then the movable wall to rotate perpendicular.";
 "straighten" = "Align";
 "straighten_stair" = "Align stair";
 "flip_hinge" = "Hinge";

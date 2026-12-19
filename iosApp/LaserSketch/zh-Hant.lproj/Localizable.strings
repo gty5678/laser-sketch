@@ -73,6 +73,9 @@
 "automatic_dimensions" = "顯示自動淨距";
 "trim" = "連線";
 "extend" = "延伸";
+"perpendicular" = "垂直";
+"perpendicular_cancel" = "取消垂直";
+"perpendicular_hint" = "先選基準牆，再選要旋轉為垂直的可動牆。";
 "straighten" = "拉平";
 "straighten_stair" = "樓梯拉平";
 "flip_hinge" = "翻門軸";

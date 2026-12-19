@@ -23,11 +23,20 @@ import androidx.compose.ui.unit.dp
 fun SketchEditTools(joinActive: Boolean, extendActive: Boolean, joinLabel: String, extendLabel: String,
     onJoin: () -> Unit, onExtend: () -> Unit,
     joinIcon: @Composable () -> Unit, extendIcon: @Composable () -> Unit,
+    perpendicularActive: Boolean = false,
+    perpendicularLabel: String? = null,
+    onPerpendicular: () -> Unit = {},
+    perpendicularIcon: @Composable () -> Unit = {},
+    leadingTools: @Composable () -> Unit = {},
     additionalTools: @Composable () -> Unit = {}) {
     Surface {
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            leadingTools()
             SketchEditToggle(joinActive, joinLabel, { onJoin() }, joinIcon)
             SketchEditToggle(extendActive, extendLabel, { onExtend() }, extendIcon)
+            if (perpendicularLabel != null) {
+                SketchEditToggle(perpendicularActive, perpendicularLabel, { onPerpendicular() }, perpendicularIcon)
+            }
             additionalTools()
         }
     }

@@ -51,6 +51,8 @@ class SketchActivityToolbarInstrumentedTest {
             compose.onNodeWithContentDescription(context.getString(R.string.sketch_tool_select)).performClick()
             val box = compose.onNodeWithContentDescription(context.getString(R.string.sketch_box_select))
             box.assertIsOff().performClick().assertIsOn()
+            val join = compose.onNodeWithContentDescription(context.getString(R.string.sketch_join))
+            assertTrue(box.fetchSemanticsNode().boundsInRoot.right <= join.fetchSemanticsNode().boundsInRoot.left)
             val delete = compose.onNodeWithContentDescription(context.getString(R.string.sketch_action_delete))
             canvas.performTouchInput {
                 swipe(Offset(width * .4f, height * .4f), Offset(width * .6f, height * .6f))

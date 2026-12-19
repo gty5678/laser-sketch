@@ -114,6 +114,14 @@
     <string name="sketch_join_cancel">取消连接两墙</string>
     <string name="sketch_extend">延长或修剪墙到边界墙</string>
     <string name="sketch_extend_cancel">取消延长或修剪墙</string>
+    <string name="sketch_perpendicular">使一墙垂直于另一墙</string>
+    <string name="sketch_perpendicular_cancel">取消垂直墙</string>
+    <string name="sketch_perpendicular_pick_reference">请选择保持固定的基准墙</string>
+    <string name="sketch_perpendicular_pick_movable">请选择要旋转为垂直的第二面墙</string>
+    <string name="sketch_perpendicular_preview_hint">点击第二面墙预览垂直结果，抬手应用</string>
+    <string name="sketch_perpendicular_success">可动墙已垂直于基准墙</string>
+    <string name="sketch_perpendicular_parallel">平行墙没有交点，无法确定旋转中心</string>
+    <string name="sketch_perpendicular_conflict">无法在不破坏门窗或相连墙的情况下使墙垂直</string>
     <string name="sketch_grid_snap">网格吸附</string>
     <string name="measurement_csv_complete">CSV已保存</string>
     <string name="measurement_csv_failed">导出失败，请重试</string>

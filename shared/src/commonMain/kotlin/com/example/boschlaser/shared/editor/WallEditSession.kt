@@ -1,13 +1,14 @@
 package com.example.boschlaser.shared.editor
 
 import com.example.boschlaser.shared.command.ExtendWallCommand
+import com.example.boschlaser.shared.command.PerpendicularWallCommand
 import com.example.boschlaser.shared.command.TrimWallCommand
 import com.example.boschlaser.shared.command.WallEditStatus
 import com.example.boschlaser.shared.geometry.Geometry
 import com.example.boschlaser.shared.geometry.Segment2
 import com.example.boschlaser.shared.geometry.Vec2
 
-enum class WallEditOperation { TRIM, EXTEND }
+enum class WallEditOperation { TRIM, EXTEND, PERPENDICULAR }
 data class WallEditPick(val wallId: String, val point: Vec2)
 data class WallEditSession(val operation: WallEditOperation, val first: WallEditPick? = null)
 data class WallEditUpdate(
@@ -45,12 +46,13 @@ internal fun SketchEditor.applyWallEditPick(wallId: String, point: Vec2): WallEd
     val plan = when (session.operation) {
         WallEditOperation.TRIM -> TrimWallCommand(first.wallId, first.point, wallId, point).plan(document)
         WallEditOperation.EXTEND -> ExtendWallCommand(first.wallId, wallId, first.point).plan(document)
+        WallEditOperation.PERPENDICULAR -> PerpendicularWallCommand(first.wallId, wallId).plan(document)
     }
     if (plan.status != WallEditStatus.SUCCESS) return reset(plan.status)
     val command = plan.command ?: return reset(WallEditStatus.OPENING_CONFLICT)
     val changed = execute(command)
     // A valid pair may already meet at the intersection; it still ends the tool without adding history.
     updateState(state.copy(wallEditSession = null, selection = Selection.Wall(
-        if (session.operation == WallEditOperation.TRIM) wallId else first.wallId)))
+        if (session.operation == WallEditOperation.EXTEND) first.wallId else wallId)))
     return WallEditUpdate(session.operation, WallEditStatus.SUCCESS, changed)
 }

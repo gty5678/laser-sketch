@@ -264,18 +264,34 @@ internal fun IosSketch(project: Project, platform: IosPlatform, services: IosApp
                         editor.placement = editor.placement.copy(ceilingShape = shape)
                         update()
                     }
-                    else -> SketchEditTools(editor.state.wallEditSession?.operation == WallEditOperation.TRIM,
-                        editor.state.wallEditSession?.operation == WallEditOperation.EXTEND, label("trim"), label("extend"),
-                        { editor.startWallEdit(WallEditOperation.TRIM); update() }, { editor.startWallEdit(WallEditOperation.EXTEND); update() },
-                        { DrawingIcon("join_walls") }, { DrawingIcon("extend_wall") }, additionalTools = {
-                            if (editor.state.tool == ToolType.SELECT) {
-                                BoxSelectionButton(box != null, label("box_select")) {
-                                    editor.setBoxSelectionEnabled(it); notice = null; update()
+                    else -> {
+                        val wallEdit = editor.state.wallEditSession
+                        val perpendicularActive = wallEdit?.operation == WallEditOperation.PERPENDICULAR
+                        SketchEditTools(wallEdit?.operation == WallEditOperation.TRIM,
+                            wallEdit?.operation == WallEditOperation.EXTEND, label("trim"), label("extend"),
+                            { editor.startWallEdit(WallEditOperation.TRIM); update() },
+                            { editor.startWallEdit(WallEditOperation.EXTEND); update() },
+                            { DrawingIcon("join_walls") }, { DrawingIcon("extend_wall") },
+                            perpendicularActive = perpendicularActive,
+                            perpendicularLabel = label(if (perpendicularActive) "perpendicular_cancel" else "perpendicular"),
+                            onPerpendicular = {
+                                if (perpendicularActive) editor.stopWallEdit()
+                                else editor.startWallEdit(WallEditOperation.PERPENDICULAR)
+                                notice = null
+                                update()
+                            },
+                            perpendicularIcon = { DrawingIcon("perpendicular_wall") },
+                            leadingTools = {
+                                if (editor.state.tool == ToolType.SELECT) {
+                                    BoxSelectionButton(box != null, label("box_select")) {
+                                        editor.setBoxSelectionEnabled(it); notice = null; update()
+                                    }
                                 }
-                            }
-                            TextButton(onClick = { tool(ToolType.SPLIT) }) { Text(label("split")) }
-                            TextButton(onClick = { tool(ToolType.MEASURE) }) { Text(label("measure")) }
-                        })
+                            }, additionalTools = {
+                                TextButton(onClick = { tool(ToolType.SPLIT) }) { Text(label("split")) }
+                                TextButton(onClick = { tool(ToolType.MEASURE) }) { Text(label("measure")) }
+                            })
+                    }
                 }
             }, actions = {
                 Surface(shape = MaterialTheme.shapes.large, tonalElevation = 2.dp) {
@@ -353,7 +369,7 @@ internal fun IosSketch(project: Project, platform: IosPlatform, services: IosApp
                     },
                     content = { IosSketchProperties(editor, ::accept, ::update) })
             }, guidance = {
-                Text(boxGuidance ?: notice ?: label(if (editor.state.wallEditSession != null) "wall_edit_hint" else if (editor.state.tool == ToolType.PAN) "pan_hint" else if (editor.state.tool == ToolType.STAIR) "stair_hint" else if (editor.state.tool == ToolType.ROOM) "room_hint" else if (editor.state.tool == ToolType.BOARD && editor.placement.boardFloor) "floor_hint" else if (editor.state.tool == ToolType.BOARD) "board_hint" else if (editor.state.tool == ToolType.DIMENSION) "dimension_hint" else if (editor.state.tool == ToolType.NOTE) "note_hint" else if (editor.state.tool == ToolType.LINE) "line_hint" else "sketch_hint"),
+                Text(boxGuidance ?: notice ?: label(if (editor.state.wallEditSession?.operation == WallEditOperation.PERPENDICULAR) "perpendicular_hint" else if (editor.state.wallEditSession != null) "wall_edit_hint" else if (editor.state.tool == ToolType.PAN) "pan_hint" else if (editor.state.tool == ToolType.STAIR) "stair_hint" else if (editor.state.tool == ToolType.ROOM) "room_hint" else if (editor.state.tool == ToolType.BOARD && editor.placement.boardFloor) "floor_hint" else if (editor.state.tool == ToolType.BOARD) "board_hint" else if (editor.state.tool == ToolType.DIMENSION) "dimension_hint" else if (editor.state.tool == ToolType.NOTE) "note_hint" else if (editor.state.tool == ToolType.LINE) "line_hint" else "sketch_hint"),
                     style = MaterialTheme.typography.bodySmall, maxLines = 1)
                 Text(label("sketch_counts").replace("%w", editor.document.walls.size.toString())
                     .replace("%o", editor.document.openings.size.toString()).replace("%c", editor.document.columns.size.toString()),
