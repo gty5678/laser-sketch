@@ -11,6 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.unit.Density
@@ -19,6 +20,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.example.boschlaser.ui.*
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -290,8 +292,74 @@ class HomeScreenInstrumentedTest {
         compose.runOnIdle { hostAllows.value = true }
         compose.waitForIdle()
         compose.onNodeWithText(labels.latestMeasurement).assertIsDisplayed()
-        compose.onNodeWithTag("home-measure").assertIsEnabled().performClick()
+        compose.onNodeWithTag("home-measure").assertIsEnabled()
+        assertNull("READY must not keep a stale disabled reason",
+            compose.onNodeWithTag("home-measure").fetchSemanticsNode().config.getOrNull(SemanticsProperties.StateDescription))
+        compose.onNodeWithTag("home-measure").performClick()
         compose.runOnIdle { assertEquals(1, measures) }
+    }
+
+    @Test fun measureButtonDisabledReasonCoversDisconnectedInitializingDeniedAndStaysQuietWhenReady() {
+        val presentation = mutableStateOf(HomeDevicePresentation(HomeDevicePhase.DISCONNECTED,
+            detailStatus = HomeDeviceDetail.DISCONNECTED))
+        val hostAllows = mutableStateOf(true)
+        compose.setContent {
+            MaterialTheme {
+                HomeScreen(labels, style, devicePresentation = presentation.value, showDevice = false,
+                    latestValue = "— mm", canMeasure = hostAllows.value, filter = ProjectFilter.ALL,
+                    onFilterChange = {}, onImport = {}, onSettings = {}, onMeasure = {},
+                    onOpenHistory = {}, onAddPhoto = {}, onAddSketch = {}, onOpenDevice = {},
+                    onDismissDevice = {}, projects = emptyProjects, device = {}, deviceIcon = { Text("D") })
+            }
+        }
+        data class Case(val phase: HomeDevicePhase, val detail: HomeDeviceDetail, val reason: String)
+        val cases = listOf(
+            Case(HomeDevicePhase.DISCONNECTED, HomeDeviceDetail.DISCONNECTED, labels.deviceDisconnected),
+            Case(HomeDevicePhase.CONNECTING, HomeDeviceDetail.CONNECTED_INITIALIZING, labels.deviceConnecting),
+            Case(HomeDevicePhase.PERMISSION_DENIED, HomeDeviceDetail.PERMISSION_NEEDED, labels.devicePermission),
+        )
+        for (case in cases) {
+            compose.runOnIdle {
+                presentation.value = HomeDevicePresentation(case.phase, detailStatus = case.detail,
+                    inProgress = case.phase == HomeDevicePhase.CONNECTING)
+            }
+            compose.waitForIdle()
+            val node = compose.onNodeWithTag("home-measure").fetchSemanticsNode()
+            assertEquals("${case.phase} keeps the localized disabled reason", case.reason,
+                node.config.getOrNull(SemanticsProperties.StateDescription))
+            compose.onNodeWithTag("home-measure").assertIsNotEnabled()
+            compose.onNodeWithTag("home-measure").performClick()
+        }
+        compose.runOnIdle {
+            presentation.value = HomeDevicePresentation(HomeDevicePhase.READY, "GLM fixture",
+                HomeDeviceDetail.READY, ready = true)
+        }
+        compose.waitForIdle()
+        assertNull("READY clears the old disabled reason",
+            compose.onNodeWithTag("home-measure").fetchSemanticsNode().config.getOrNull(SemanticsProperties.StateDescription))
+        compose.onNodeWithTag("home-measure").assertIsEnabled()
+    }
+
+    @Test fun createSketchActionDisablesWhileHostReportsPendingNavigation() {
+        val canCreate = mutableStateOf(false)
+        val actions = mutableListOf<String>()
+        compose.setContent {
+            MaterialTheme {
+                HomeScreen(labels, style, devicePresentation = HomeDevicePresentation(), showDevice = false,
+                    latestValue = "— mm", canMeasure = false, filter = ProjectFilter.ALL,
+                    onFilterChange = {}, onImport = {}, onSettings = {}, onMeasure = {},
+                    onOpenHistory = {}, onAddPhoto = { actions += "photo" }, onAddSketch = { actions += "sketch" },
+                    onOpenDevice = {}, onDismissDevice = {}, projects = emptyProjects, device = {},
+                    deviceIcon = { Text("D") }, canCreateSketch = canCreate.value)
+            }
+        }
+        compose.onNodeWithTag("home-create-sketch").assertIsNotEnabled().performClick()
+        compose.onNodeWithTag("home-create-photo").performClick()
+        compose.runOnIdle { assertEquals(listOf("photo"), actions) }
+        compose.runOnIdle { canCreate.value = true }
+        compose.waitForIdle()
+        compose.onNodeWithTag("home-create-sketch").assertIsEnabled().performClick()
+        compose.runOnIdle { assertEquals(listOf("photo", "sketch"), actions) }
     }
 
     @Test fun devicePhaseChangesKeepScrolledGridAndProjectIdentityStable() {
@@ -406,5 +474,137 @@ class HomeScreenInstrumentedTest {
         compose.onNodeWithText(labels.filterSketch).assertIsSelected()
         compose.onNodeWithText(labels.filterAll).assertIsNotSelected()
         compose.onNodeWithText(labels.filterPhoto).assertIsNotSelected()
+    }
+
+    @Test fun verticalSwipeReachesFourteenthProjectAndBleChangesKeepFilterAndMenuIdentity() {
+        val presentation = mutableStateOf(HomeDevicePresentation())
+        val filter = mutableStateOf(ProjectFilter.SKETCH)
+        val actions = mutableListOf<String>()
+        val cards = (1..14).map { index ->
+            ProjectCardState(
+                id = "p$index",
+                name = if (index == 14) "Same project fixture" else "Project $index fixture",
+                updatedLabel = "Time fixture",
+                hasSketch = true,
+            )
+        }
+        val projects = HomeProjects(
+            cards = cards, labels = projectLabels,
+            onOpen = { actions += "open:$it" }, onRename = { actions += "rename:$it" },
+            onDelete = { actions += "delete:$it" }, onExport = { actions += "export:$it" },
+        )
+        compose.setContent {
+            MaterialTheme {
+                Box(Modifier.requiredSize(360.dp, 480.dp)) {
+                    HomeScreen(labels, style, devicePresentation = presentation.value, showDevice = false,
+                        latestValue = "1234.5 mm", canMeasure = false, filter = filter.value,
+                        onFilterChange = { filter.value = it }, onImport = {}, onSettings = {},
+                        onMeasure = {}, onOpenHistory = {}, onAddPhoto = {}, onAddSketch = {},
+                        onOpenDevice = {}, onDismissDevice = {}, projects = projects, device = {},
+                        deviceIcon = { Text("D") })
+                }
+            }
+        }
+        compose.waitForIdle()
+        assertEquals(ProjectFilter.SKETCH, filter.value)
+        compose.onNodeWithTag("project-card-p14").assertDoesNotExist()
+        fun gridBounds() = compose.onNodeWithTag("home-project-grid").fetchSemanticsNode().boundsInRoot
+        fun visibleProjects(): List<Pair<String, Float>> {
+            val grid = gridBounds()
+            val nodes = compose.onAllNodes(SemanticsMatcher("projectCard") { node ->
+                node.config.getOrNull(SemanticsProperties.TestTag)?.startsWith("project-card-") == true
+            }).fetchSemanticsNodes()
+            return nodes.mapNotNull { node ->
+                val tag = node.config.getOrNull(SemanticsProperties.TestTag) ?: return@mapNotNull null
+                val bounds = node.boundsInRoot
+                if (bounds.height <= 0f || bounds.bottom <= grid.top || bounds.top >= grid.bottom) null
+                else tag.removePrefix("project-card-") to bounds.top
+            }.sortedBy { it.second }
+        }
+        var swipes = 0
+        while (swipes < 30) {
+            val node = compose.onAllNodesWithTag("project-card-p14").fetchSemanticsNodes().firstOrNull()
+            val grid = gridBounds()
+            if (node != null && node.boundsInRoot.top >= grid.top && node.boundsInRoot.bottom <= grid.bottom + 0.5f) break
+            compose.onNodeWithTag("home-project-grid").performTouchInput { swipeUp(durationMillis = 250) }
+            compose.waitForIdle()
+            swipes++
+        }
+        assertTrue("Actual vertical swipes should reach project 14 (swipes=$swipes)", swipes < 30)
+        compose.onNodeWithTag("project-card-p14").assertIsDisplayed()
+        val beforeVisible = visibleProjects()
+        assertTrue("A project must be visible after scrolling", beforeVisible.isNotEmpty())
+        val firstId = beforeVisible.first().first
+        val firstOffset = beforeVisible.first().second
+        val p14Before = compose.onNodeWithTag("project-card-p14").fetchSemanticsNode().boundsInRoot
+
+        for (phase in listOf(
+            HomeDevicePhase.SCANNING, HomeDevicePhase.CONNECTING, HomeDevicePhase.READY,
+            HomeDevicePhase.RECONNECTING, HomeDevicePhase.AWAITING_CHOICE, HomeDevicePhase.ERROR,
+            HomeDevicePhase.PERMISSION_DENIED, HomeDevicePhase.DISCONNECTED,
+        )) {
+            compose.runOnIdle {
+                presentation.value = HomeDevicePresentation(phase, "GLM fixture",
+                    HomeDeviceDetail.SCANNING, ready = phase == HomeDevicePhase.READY,
+                    inProgress = phase == HomeDevicePhase.SCANNING || phase == HomeDevicePhase.RECONNECTING)
+            }
+            compose.waitForIdle()
+            assertEquals("BLE phase $phase must keep the selected filter", ProjectFilter.SKETCH, filter.value)
+            val afterVisible = visibleProjects()
+            assertTrue("A project must stay visible after $phase", afterVisible.isNotEmpty())
+            assertEquals("First visible project key after $phase", firstId, afterVisible.first().first)
+            assertEquals("First visible project offset after $phase", firstOffset, afterVisible.first().second, 0.5f)
+            assertEquals("Project 14 bounds after $phase", p14Before,
+                compose.onNodeWithTag("project-card-p14").fetchSemanticsNode().boundsInRoot)
+        }
+        compose.onNodeWithTag("project-menu-p14").performClick()
+        compose.onNodeWithText("Rename").performClick()
+        compose.runOnIdle { assertEquals(listOf("rename:p14"), actions) }
+        assertTrue(actions.none { it.startsWith("open:") })
+    }
+
+    @Test fun sheetSwipeDownAndOutsideTapDismissOnlyOnce() {
+        val shown = mutableStateOf(false)
+        val actions = mutableListOf<String>()
+        compose.setContent {
+            MaterialTheme {
+                HomeScreen(labels, style, devicePresentation = HomeDevicePresentation(), showDevice = shown.value,
+                    latestValue = "— mm", canMeasure = false, filter = ProjectFilter.ALL, onFilterChange = {},
+                    onImport = { actions += "import" }, onSettings = { actions += "settings" },
+                    onMeasure = { actions += "measure" }, onOpenHistory = { actions += "history" },
+                    onAddPhoto = { actions += "photo" }, onAddSketch = { actions += "sketch" },
+                    onOpenDevice = { shown.value = true },
+                    onDismissDevice = { actions += "dismiss"; shown.value = false },
+                    projects = emptyProjects,
+                    device = {
+                        DeviceScreen(DeviceScreenState("Device fixture", "Saved fixture", connected = true), deviceLabels,
+                            onScan = { actions += "scan" }, onConnectSaved = { actions += "saved" },
+                            onDisconnect = { actions += "disconnect" })
+                    }, deviceIcon = { Text("D") })
+            }
+        }
+        compose.onNodeWithContentDescription(labels.device).performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("home-device-sheet").assertExists()
+        compose.onNodeWithTag("home-device-sheet").performTouchInput { swipeDown(startY = top + 30f, endY = bottom, durationMillis = 400) }
+        compose.waitForIdle()
+        compose.onNodeWithTag("home-device-sheet").assertDoesNotExist()
+        compose.runOnIdle { assertEquals(listOf("dismiss"), actions) }
+
+        compose.onNodeWithContentDescription(labels.device).performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("home-device-sheet").assertExists()
+        val metrics = compose.activity.resources.displayMetrics
+        val instrumentation = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+        val downTime = android.os.SystemClock.uptimeMillis()
+        val outsideX = metrics.widthPixels / 2f
+        val outsideY = 120f * metrics.density
+        instrumentation.sendPointerSync(android.view.MotionEvent.obtain(
+            downTime, downTime, android.view.MotionEvent.ACTION_DOWN, outsideX, outsideY, 0))
+        instrumentation.sendPointerSync(android.view.MotionEvent.obtain(
+            downTime, downTime + 60, android.view.MotionEvent.ACTION_UP, outsideX, outsideY, 0))
+        compose.waitForIdle()
+        compose.onNodeWithTag("home-device-sheet").assertDoesNotExist()
+        compose.runOnIdle { assertEquals(listOf("dismiss", "dismiss"), actions) }
     }
 }

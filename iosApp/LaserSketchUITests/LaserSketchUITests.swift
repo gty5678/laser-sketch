@@ -803,5 +803,15 @@ final class LaserSketchUITests: XCTestCase {
         add(sheetShot)
         button("Close").tap()
         XCTAssertTrue(button("Scan devices").waitForNonExistence(timeout: 5))
+
+        // Dragging the sheet down only dismisses it; home remains interactive and no failure appears.
+        app.buttons["Devices"].firstMatch.tap()
+        XCTAssertTrue(button("Scan devices").waitForExistence(timeout: 5))
+        let sheetDragStart = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.62))
+        let sheetDragEnd = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.98))
+        sheetDragStart.press(forDuration: 0.1, thenDragTo: sheetDragEnd)
+        XCTAssertTrue(button("Scan devices").waitForNonExistence(timeout: 5))
+        XCTAssertTrue(button("New sketch").waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["Bluetooth is off or unavailable."].exists)
     }
 }

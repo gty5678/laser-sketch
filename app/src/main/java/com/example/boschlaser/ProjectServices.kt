@@ -65,7 +65,12 @@ class ProjectServices private constructor(context: Context) {
         }
     }
     fun refresh() = submit { migrateLegacyProjects(); service.refresh() }
-    fun createSketch(name: String) = submit { service.createSketch(name) }
+    /** Test-only gate to hold the serial save queue; production never sets it. */
+    @Volatile internal var createSketchGate: CompletableDeferred<Unit>? = null
+    fun createSketch(name: String) = submit {
+        createSketchGate?.await()
+        service.createSketch(name)
+    }
     fun loadSketch(id: String): Deferred<Project?> = submit {
         service.load(id) ?: if (runCatching { UUID.fromString(id) }.isSuccess) {
             migrateLegacyProjects()

@@ -3,6 +3,7 @@ package com.example.boschlaser
 import android.Manifest
 import android.content.pm.PackageManager
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -63,6 +64,9 @@ class MainActivity : AppCompatActivity(), BoschBleManager.Listener {
         /** Test-only hooks; production uses the real manager and platform permission check. */
         internal var bleControllerFactory: ((MainActivity, BoschBleManager.Listener) -> BoschBleController)? = null
         @Volatile internal var permissionStateOverride: Boolean? = null
+        @Volatile internal var permissionRequestOverride: ((MainActivity, Array<String>) -> Unit)? = null
+        @Volatile internal var projectExportLaunchOverride: ((MainActivity, String) -> Unit)? = null
+        @Volatile internal var openSketchProjectOverride: ((String) -> Unit)? = null
     }
 
     private lateinit var ble: BoschBleController
@@ -83,7 +87,10 @@ class MainActivity : AppCompatActivity(), BoschBleManager.Listener {
     private var pickerPanelInteractionId = -1L
     private var homeVisible = false
     private var homeFocused = false
-    private var permissionRequestInFlight = false
+    private var permissionRequestInFlight by mutableStateOf(false)
+    private var manualDisconnectPaused = false
+    private var connectRequestInFlight by mutableStateOf(false)
+    private var createSketchInFlight by mutableStateOf(false)
 
     private val measurementScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val projectServices by lazy { ProjectServices.get(this) }
@@ -99,6 +106,7 @@ class MainActivity : AppCompatActivity(), BoschBleManager.Listener {
     private val reconnectRunnable = Runnable {
         if (!autoReconnectEnabled || ble.isConnected || ble.savedAddress == null || !hasPermissions()) return@Runnable
         reconnectAttempt++
+        connectRequestInFlight = true
         deviceLocalNotice = HomeDeviceDetail.RECONNECTING
         deviceUi = deviceUi.copy(status = getString(R.string.device_reconnecting, reconnectAttempt))
         ble.connectSaved()
@@ -108,6 +116,7 @@ class MainActivity : AppCompatActivity(), BoschBleManager.Listener {
 
     private val reconnectTimeout = Runnable {
         if (!autoReconnectEnabled || ble.isConnected) return@Runnable
+        connectRequestInFlight = false
         deviceLocalNotice = HomeDeviceDetail.RECONNECT_TIMEOUT
         deviceUi = deviceUi.copy(status = getString(R.string.device_retry_timeout))
         ble.disconnect()
@@ -119,11 +128,18 @@ class MainActivity : AppCompatActivity(), BoschBleManager.Listener {
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
-    ) { result ->
+    ) { result -> onPermissionResult(result) }
+
+    /**
+     * A result is consumed at most once and trusts the real permission state, never the map's
+     * shape: a cancelled picker returns an empty map. Missing/cancelled grants must not act.
+     */
+    internal fun onPermissionResult(@Suppress("UNUSED_PARAMETER") result: Map<String, Boolean>) {
+        if (!permissionRequestInFlight) return
         permissionRequestInFlight = false
-        if (result.values.all { it }) {
+        if (hasPermissions()) {
             permissionDenied = false
-            permissionsGranted = hasPermissions()
+            permissionsGranted = true
             deviceLocalNotice = HomeDeviceDetail.NONE
             updateDisconnectedControls()
             deviceUi = deviceUi.copy(status = getString(R.string.device_permission_granted))
@@ -162,9 +178,13 @@ class MainActivity : AppCompatActivity(), BoschBleManager.Listener {
         }
     }
     private val projectExportLauncher = registerForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        onExportDocumentResult(uri)
+    }
+
+    internal fun onExportDocumentResult(uri: Uri?) {
         val id = pendingExportProjectId
         pendingExportProjectId = null
-        if (uri == null || id == null) return@registerForActivityResult
+        if (uri == null || id == null) return
         val pending = projectServices.exportProject(id, uri)
         measurementScope.launch {
             try { pending.await(); toast(getString(R.string.project_export_complete)) }
@@ -172,13 +192,21 @@ class MainActivity : AppCompatActivity(), BoschBleManager.Listener {
             catch (_: Exception) { projectServices.acknowledgeError(); toast(getString(R.string.project_export_failed)) }
         }
     }
-    private fun exportProject(id: String) {
+
+    internal fun exportProject(id: String) {
         pendingExportProjectId = id
-        projectExportLauncher.launch("LaserSketch-${dateForFile()}.lsk")
+        val override = projectExportLaunchOverride
+        if (override != null) override(this, "LaserSketch-${dateForFile()}.lsk")
+        else projectExportLauncher.launch("LaserSketch-${dateForFile()}.lsk")
     }
+
+    internal fun pendingExportProjectIdForTest(): String? = pendingExportProjectId
+
     override fun onSaveInstanceState(outState: Bundle) {
         pendingExportProjectId?.let { outState.putString("exportProjectId", it) }
         pendingPermissionAction?.let { outState.putString("permissionAction", it.name) }
+        if (permissionRequestInFlight) outState.putBoolean("permissionRequestInFlight", true)
+        if (manualDisconnectPaused) outState.putBoolean("manualDisconnectPaused", true)
         outState.putString("projectFilter", projectFilter.name)
         super.onSaveInstanceState(outState)
     }
@@ -187,6 +215,9 @@ class MainActivity : AppCompatActivity(), BoschBleManager.Listener {
         super.onCreate(savedInstanceState)
         pendingExportProjectId = savedInstanceState?.getString("exportProjectId")
         pendingPermissionAction = PermissionAction.entries.firstOrNull { it.name == savedInstanceState?.getString("permissionAction") }
+        permissionRequestInFlight = savedInstanceState?.getBoolean("permissionRequestInFlight", false) == true
+        manualDisconnectPaused = savedInstanceState?.getBoolean("manualDisconnectPaused", false) == true
+        if (manualDisconnectPaused) autoReconnectEnabled = false
         projectFilter = ProjectFilter.entries.firstOrNull { it.name == savedInstanceState?.getString("projectFilter") } ?: ProjectFilter.ALL
         supportActionBar?.hide()
         WindowCompat.getInsetsController(window, window.decorView).apply {
@@ -384,13 +415,22 @@ class MainActivity : AppCompatActivity(), BoschBleManager.Listener {
                             },
                         ),
                         gridState = homeGridState,
+                            canCreateSketch = !createSketchInFlight,
                             device = {
-                                DeviceScreen(deviceUi, DeviceLabels(getString(R.string.device_title), getString(R.string.device_scan),
+                                val scanRequestActive = scanRound.outcome == HomeScanOutcome.SCANNING ||
+                                    (permissionRequestInFlight && pendingPermissionAction == PermissionAction.SCAN)
+                                val connectRequestActive = connectRequestInFlight ||
+                                    (permissionRequestInFlight && pendingPermissionAction == PermissionAction.CONNECT_SAVED)
+                                DeviceScreen(
+                                    deviceUi.copy(scanInFlight = scanRequestActive, connectSavedInFlight = connectRequestActive),
+                                    DeviceLabels(getString(R.string.device_title), getString(R.string.device_scan),
                                     getString(R.string.device_connect_saved), getString(R.string.device_disconnect)),
                                     onScan = { requirePermissionThen(PermissionAction.SCAN) },
                                     onConnectSaved = { requirePermissionThen(PermissionAction.CONNECT_SAVED) },
                                     onDisconnect = {
+                                        manualDisconnectPaused = true
                                         autoReconnectEnabled = false
+                                        connectRequestInFlight = false
                                         cancelAutoReconnect()
                                         endScanRound(clearCandidates = true)
                                         ble.disconnect()
@@ -450,13 +490,16 @@ class MainActivity : AppCompatActivity(), BoschBleManager.Listener {
     }
 
     private fun createSketchProject() {
+        if (createSketchInFlight) return
         closeDevicePanel()
+        createSketchInFlight = true
         val date = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date())
         val pending = projectServices.createSketch(getString(R.string.project_sketch_default_name, date))
         measurementScope.launch {
             try { openSketchProject(pending.await().manifest.projectId) }
             catch (failure: CancellationException) { throw failure }
             catch (_: Exception) { /* The active project error subscription presents the failure. */ }
+            finally { createSketchInFlight = false }
         }
     }
 
@@ -545,6 +588,8 @@ class MainActivity : AppCompatActivity(), BoschBleManager.Listener {
     }
 
     override fun onConnected(name: String, address: String) {
+        manualDisconnectPaused = false
+        connectRequestInFlight = false
         autoReconnectEnabled = true
         cancelAutoReconnect()
         reconnectAttempt = 0
@@ -560,6 +605,7 @@ class MainActivity : AppCompatActivity(), BoschBleManager.Listener {
 
     override fun onDisconnected() {
         handler.removeCallbacksAndMessages(null)
+        connectRequestInFlight = false
         measurementServices.acquisition.onDisconnected()
         connectedName = null
         endScanRound(clearCandidates = true)
@@ -621,6 +667,7 @@ class MainActivity : AppCompatActivity(), BoschBleManager.Listener {
             }
             return
         }
+        connectRequestInFlight = false
         deviceLocalNotice = homeDeviceDetailForFailure(reason)
         if (reason == BleFailure.PERMISSION) {
             permissionDenied = true
@@ -630,6 +677,7 @@ class MainActivity : AppCompatActivity(), BoschBleManager.Listener {
     }
 
     override fun onError(message: String) {
+        connectRequestInFlight = false
         deviceUi = deviceUi.copy(status = message)
         if (!ble.isConnected) {
             measurementServices.acquisition.onFailed()
@@ -767,20 +815,29 @@ class MainActivity : AppCompatActivity(), BoschBleManager.Listener {
     }
 
     private fun ensurePermissions() {
+        if (manualDisconnectPaused || permissionRequestInFlight) return
         if (!hasPermissions()) {
             permissionRequestInFlight = true
-            permissionLauncher.launch(requiredPermissions)
+            launchPermissionRequest()
         } else startAutoReconnect()
+    }
+
+    private fun launchPermissionRequest() {
+        val override = permissionRequestOverride
+        if (override != null) override(this, requiredPermissions)
+        else permissionLauncher.launch(requiredPermissions)
     }
 
     private fun startAutoReconnect() {
         endScanRound(clearCandidates = true)
         if (ble.savedAddress == null) {
+            connectRequestInFlight = false
             deviceLocalNotice = HomeDeviceDetail.NO_SAVED_DEVICE
             deviceUi = deviceUi.copy(status = getString(R.string.device_no_saved_hint))
             return
         }
         autoReconnectEnabled = true
+        connectRequestInFlight = true
         reconnectAttempt = 0
         deviceLocalNotice = HomeDeviceDetail.RECONNECTING
         scheduleAutoReconnect(0)
@@ -808,6 +865,7 @@ class MainActivity : AppCompatActivity(), BoschBleManager.Listener {
         when (action) {
             PermissionAction.SCAN -> {
                 permissionDenied = false
+                connectRequestInFlight = false
                 autoReconnectEnabled = false
                 cancelAutoReconnect()
                 val scanId = beginScanRound()
@@ -819,6 +877,7 @@ class MainActivity : AppCompatActivity(), BoschBleManager.Listener {
             }
             PermissionAction.CONNECT_SAVED -> {
                 permissionDenied = false
+                manualDisconnectPaused = false
                 endScanRound(clearCandidates = true)
                 startAutoReconnect()
             }
@@ -827,10 +886,13 @@ class MainActivity : AppCompatActivity(), BoschBleManager.Listener {
 
     private fun requirePermissionThen(action: PermissionAction) {
         syncBluetoothPermissionState()
+        if (permissionRequestInFlight) return
+        if (action == PermissionAction.SCAN && scanRound.outcome == HomeScanOutcome.SCANNING) return
+        if (action == PermissionAction.CONNECT_SAVED && connectRequestInFlight) return
         if (hasPermissions()) performPermissionAction(action) else {
             pendingPermissionAction = action
             permissionRequestInFlight = true
-            permissionLauncher.launch(requiredPermissions)
+            launchPermissionRequest()
         }
     }
 
@@ -879,6 +941,8 @@ class MainActivity : AppCompatActivity(), BoschBleManager.Listener {
     }
 
     private fun openSketchProject(projectId: String) {
+        val override = openSketchProjectOverride
+        if (override != null) { override(projectId); return }
         startActivity(Intent(this, SketchActivity::class.java).apply {
             putExtra(SketchActivity.EXTRA_PROJECT_ID, projectId)
         })

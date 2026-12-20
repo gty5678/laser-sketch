@@ -1,7 +1,10 @@
 package com.example.boschlaser
 
+import android.Manifest
+
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -24,10 +27,13 @@ import com.example.boschlaser.shared.ble.BleFailure
 import com.example.boschlaser.shared.ble.BlePhase
 import com.example.boschlaser.shared.measurement.LaserDevicePhase
 import com.example.boschlaser.ui.HomeScanOutcome
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -88,6 +94,9 @@ class MainActivityDeviceFlowInstrumentedTest {
         override fun after() {
             MainActivity.bleControllerFactory = null
             MainActivity.permissionStateOverride = null
+            MainActivity.permissionRequestOverride = null
+            MainActivity.projectExportLaunchOverride = null
+            MainActivity.openSketchProjectOverride = null
         }
     }
     private val compose = createAndroidComposeRule<MainActivity>()
@@ -116,12 +125,16 @@ class MainActivityDeviceFlowInstrumentedTest {
     private fun candidateLabel(name: String, index: Int) = "$name  ·  fixture-address-$index  ·  ${-50 - index} dBm"
 
     private fun openPanelAndScan(): Long {
+        openPanelAndClickScan()
+        return fake.scanIds.last()
+    }
+
+    private fun openPanelAndClickScan() {
         compose.onNodeWithTag("home-device-status").performClick()
         waitForTag("home-device-sheet")
         compose.waitForIdle()
         compose.onNodeWithTag("device-scan").performClick()
         compose.waitForIdle()
-        return fake.scanIds.last()
     }
 
     @Test fun cancellingNativePickerRestoresOneSheetAndClearsChoosePrompt() {
@@ -231,9 +244,11 @@ class MainActivityDeviceFlowInstrumentedTest {
         assertEquals(0, fake.disconnectCalls)
     }
 
-    @Test fun staleCandidateCallbackCannotOverwriteNewScanAndSelection() {
+    @Test fun staleCandidateCallbackFromEarlierRoundCannotOverwriteNewScanAndSelection() {
         val first = openPanelAndScan()
-        compose.onNodeWithTag("device-scan").performClick()
+        deliverOnMain { fake.fail(BleFailure.SCAN, first) }
+        compose.waitForIdle()
+        compose.onNodeWithTag("device-scan").assertIsEnabled().performClick()
         compose.waitForIdle()
         val second = fake.scanIds.last()
         assertTrue(second != first)
@@ -332,5 +347,253 @@ class MainActivityDeviceFlowInstrumentedTest {
         assertEquals(0, recreated.scanIds.size)
         assertEquals(0, recreated.connectedAddresses.size)
         assertEquals(0, recreated.connectSavedCalls)
+    }
+
+    @Test fun repeatedScanTapWhileInFlightDoesNotReplaceTheActiveScan() {
+        val first = openPanelAndScan()
+        compose.waitForIdle()
+        compose.onNodeWithTag("device-scan").assertIsNotEnabled()
+        compose.onNodeWithTag("device-scan").performClick()
+        compose.waitForIdle()
+        assertEquals("Repeat tap must not start a second scan", listOf(first), fake.scanIds)
+
+        deliverOnMain { fake.fail(BleFailure.SCAN, first) }
+        compose.waitForIdle()
+        compose.onNodeWithTag("device-scan").assertIsEnabled().performClick()
+        compose.waitForIdle()
+        assertEquals(2, fake.scanIds.size)
+        assertTrue(fake.scanIds[1] != first)
+    }
+
+    @Test fun repeatedConnectSavedTapDoesNotRestartInFlightConnection() {
+        deliverOnMain {
+            fake.savedAddress = "AA:BB:CC:DD:EE:FF"
+            fake.savedName = "GLM fixture"
+        }
+        withPausedActivity(compose.activityRule.scenario) { }
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+        compose.waitForIdle()
+        compose.onNodeWithTag("home-device-status").performClick()
+        waitForTag("home-device-sheet")
+        compose.waitForIdle()
+        compose.onNodeWithTag("device-connect-saved").assertIsEnabled().performClick()
+        compose.waitUntil(5_000) { fake.connectSavedCalls == 1 }
+        compose.waitForIdle()
+        compose.onNodeWithTag("device-connect-saved").assertIsNotEnabled()
+        compose.onNodeWithTag("device-connect-saved").performClick()
+        Thread.sleep(200)
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+        compose.waitForIdle()
+        assertEquals(1, fake.connectSavedCalls)
+
+        deliverOnMain { fake.ready() }
+        compose.waitForIdle()
+        compose.onNodeWithTag("device-disconnect").assertIsEnabled().performClick()
+        compose.waitForIdle()
+        assertEquals(1, fake.disconnectCalls)
+        // An explicit retry after completion is accepted and starts exactly one operation.
+        compose.onNodeWithTag("device-connect-saved").assertIsEnabled().performClick()
+        compose.waitUntil(5_000) { fake.connectSavedCalls == 2 }
+        compose.waitForIdle()
+        assertEquals(2, fake.connectSavedCalls)
+    }
+
+    @Test fun manualDisconnectPauseSurvivesRecreationAndExplicitConnectResumesOnce() {
+        deliverOnMain { fake.ready() }
+        compose.waitForIdle()
+        compose.onNodeWithTag("home-device-status").performClick()
+        waitForTag("home-device-sheet")
+        compose.waitForIdle()
+        compose.onNodeWithTag("device-disconnect").performClick()
+        compose.waitForIdle()
+        assertEquals(1, fake.disconnectCalls)
+        Thread.sleep(1_200)
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+        compose.waitForIdle()
+        assertEquals(0, fake.connectSavedCalls)
+        compose.onNodeWithTag("home-device-sheet-close").performClick()
+        compose.waitForIdle()
+
+        val recreatedFakes = mutableListOf<FakeBle>()
+        MainActivity.bleControllerFactory = { _, listener ->
+            FakeBle(listener).apply {
+                savedAddress = "AA:BB:CC:DD:EE:FF"
+                savedName = "GLM fixture"
+            }.also { recreatedFakes += it }
+        }
+        compose.activityRule.scenario.recreate()
+        compose.waitForIdle()
+        assertEquals(1, recreatedFakes.size)
+        val recreated = recreatedFakes.single()
+        Thread.sleep(1_200)
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+        compose.waitForIdle()
+        assertEquals("Recreation after manual disconnect must not auto connect", 0, recreated.connectSavedCalls)
+        assertEquals(0, recreated.connectedAddresses.size)
+        assertEquals(0, recreated.scanIds.size)
+        compose.onNodeWithText(compose.activity.getString(R.string.home_device_disconnected)).assertIsDisplayed()
+
+        compose.onNodeWithTag("home-device-status").performClick()
+        waitForTag("home-device-sheet")
+        compose.waitForIdle()
+        compose.onNodeWithTag("device-connect-saved").assertIsEnabled().performClick()
+        compose.waitUntil(5_000) { recreated.connectSavedCalls == 1 }
+        compose.waitForIdle()
+        compose.onNodeWithTag("device-connect-saved").assertIsNotEnabled().performClick()
+        Thread.sleep(200)
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+        compose.waitForIdle()
+        assertEquals(1, recreated.connectSavedCalls)
+    }
+
+    @Test fun cancelledOrPartialPermissionResultDoesNotActAndFullGrantRetryRunsOnce() {
+        MainActivity.permissionStateOverride = false
+        val requests = mutableListOf<List<String>>()
+        MainActivity.permissionRequestOverride = { _, permissions -> requests += permissions.toList() }
+        openPanelAndClickScan()
+        compose.waitForIdle()
+        assertEquals(1, requests.size)
+        assertEquals(0, fake.scanIds.size)
+        compose.onNodeWithTag("device-scan").assertIsNotEnabled()
+        compose.onNodeWithTag("device-scan").performClick()
+        compose.waitForIdle()
+        assertEquals("Pending permission request must not be launched twice", 1, requests.size)
+        assertEquals(0, fake.scanIds.size)
+
+        deliverOnMain { compose.activity.onPermissionResult(emptyMap()) }
+        compose.waitForIdle()
+        assertEquals(0, fake.scanIds.size)
+        // A duplicate callback for the same consumed result must not act.
+        deliverOnMain { compose.activity.onPermissionResult(mapOf(Manifest.permission.BLUETOOTH_SCAN to true)) }
+        compose.waitForIdle()
+        assertEquals(0, fake.scanIds.size)
+
+        waitForTag("home-device-sheet")
+        compose.onNodeWithTag("device-scan").assertIsEnabled().performClick()
+        compose.waitForIdle()
+        assertEquals(2, requests.size)
+        deliverOnMain {
+            compose.activity.onPermissionResult(mapOf(
+                Manifest.permission.BLUETOOTH_SCAN to true,
+                Manifest.permission.BLUETOOTH_CONNECT to false,
+            ))
+        }
+        compose.waitForIdle()
+        assertEquals("Partial grants must not start a scan", 0, fake.scanIds.size)
+
+        waitForTag("home-device-sheet")
+        MainActivity.permissionStateOverride = true
+        compose.onNodeWithTag("device-scan").assertIsEnabled().performClick()
+        compose.waitForIdle()
+        assertEquals("Explicit retry once fully granted runs exactly one scan", 1, fake.scanIds.size)
+        assertEquals(2, requests.size)
+        deliverOnMain { compose.activity.onPermissionResult(emptyMap()) }
+        compose.waitForIdle()
+        assertEquals(1, fake.scanIds.size)
+    }
+
+    @Test fun emptyPermissionMapStillActsOnceWhenSystemPermissionsAreActuallyGranted() {
+        MainActivity.permissionStateOverride = false
+        MainActivity.permissionRequestOverride = { _, _ -> }
+        openPanelAndClickScan()
+        compose.waitForIdle()
+        assertEquals(0, fake.scanIds.size)
+        MainActivity.permissionStateOverride = true
+        deliverOnMain { compose.activity.onPermissionResult(emptyMap()) }
+        compose.waitForIdle()
+        assertEquals("Actual grant state, not the returned map, decides the action", 1, fake.scanIds.size)
+        deliverOnMain { compose.activity.onPermissionResult(emptyMap()) }
+        compose.waitForIdle()
+        assertEquals("The same result is consumed at most once", 1, fake.scanIds.size)
+    }
+
+    @Test fun pendingPermissionRequestSurvivesRecreationWithoutRelaunch() {
+        MainActivity.permissionStateOverride = false
+        val requests = mutableListOf<List<String>>()
+        MainActivity.permissionRequestOverride = { _, permissions -> requests += permissions.toList() }
+        openPanelAndClickScan()
+        compose.waitForIdle()
+        assertEquals(1, requests.size)
+        assertEquals(0, fake.scanIds.size)
+
+        compose.activityRule.scenario.recreate()
+        compose.waitForIdle()
+        assertEquals("Recreation must not relaunch the same pending permission request", 1, requests.size)
+        assertEquals(0, fake.scanIds.size)
+        deliverOnMain { compose.activity.onPermissionResult(emptyMap()) }
+        compose.waitForIdle()
+        assertEquals(0, fake.scanIds.size)
+
+        MainActivity.permissionStateOverride = true
+        waitForTag("home-device-sheet")
+        compose.onNodeWithTag("device-scan").assertIsEnabled().performClick()
+        compose.waitForIdle()
+        assertEquals(1, fake.scanIds.size)
+        assertEquals(1, requests.size)
+    }
+
+    @Test fun exportCancelAfterRecreationPreservesPendingIdAndNeverExports() {
+        val services = ProjectServices.get(compose.activity)
+        val project = runBlocking { services.createSketch("Export cancel fixture").await() }
+        val id = project.manifest.projectId
+        val launched = mutableListOf<String>()
+        MainActivity.projectExportLaunchOverride = { _, fileName -> launched += fileName }
+        try {
+            InstrumentationRegistry.getInstrumentation().runOnMainSync { compose.activity.exportProject(id) }
+            compose.waitForIdle()
+            assertEquals(1, launched.size)
+            assertEquals(id, compose.activity.pendingExportProjectIdForTest())
+            compose.activityRule.scenario.recreate()
+            compose.waitForIdle()
+            val recreated = compose.activity
+            assertEquals("Pending export id must survive recreation", id, recreated.pendingExportProjectIdForTest())
+            InstrumentationRegistry.getInstrumentation().runOnMainSync { recreated.onExportDocumentResult(null) }
+            compose.waitForIdle()
+            assertNull(recreated.pendingExportProjectIdForTest())
+            assertTrue(services.projects.value.any { it.info.id == id })
+        } finally {
+            MainActivity.projectExportLaunchOverride = null
+            runBlocking { runCatching { services.delete(id).await() } }
+        }
+    }
+
+    @Test fun repeatedCreateSketchTapWhileSavingCreatesAndNavigatesOnce() {
+        val services = ProjectServices.get(compose.activity)
+        runBlocking { services.refresh().await() }
+        compose.waitForIdle()
+        val gate = CompletableDeferred<Unit>()
+        services.createSketchGate = gate
+        val opened = mutableListOf<String>()
+        MainActivity.openSketchProjectOverride = { opened += it }
+        val beforeIds = services.projects.value.map { it.info.id }.toSet()
+        var createdId: String? = null
+        try {
+            compose.onNodeWithTag("home-create-sketch").assertIsEnabled().performClick()
+            compose.waitForIdle()
+            compose.onNodeWithTag("home-create-sketch").assertIsNotEnabled()
+            compose.onNodeWithTag("home-create-sketch").performClick()
+            compose.onNodeWithTag("home-create-sketch").performClick()
+            Thread.sleep(200)
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+            compose.waitForIdle()
+            assertTrue("Repeat taps while saving must not navigate", opened.isEmpty())
+
+            gate.complete(Unit)
+            compose.waitUntil(5_000) { opened.size == 1 }
+            compose.waitForIdle()
+            createdId = opened.single()
+            Thread.sleep(300)
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+            compose.waitForIdle()
+            assertEquals("One accepted create produces one navigation", listOf(createdId), opened)
+            val afterIds = services.projects.value.map { it.info.id }.toSet()
+            assertEquals("One accepted create produces one stored project", setOf(createdId), afterIds - beforeIds)
+            compose.onNodeWithTag("home-create-sketch").assertIsEnabled()
+        } finally {
+            services.createSketchGate = null
+            MainActivity.openSketchProjectOverride = null
+            if (!gate.isCompleted) gate.complete(Unit)
+            if (createdId != null) runBlocking { runCatching { services.delete(createdId!!).await() } }
+        }
     }
 }

@@ -11,7 +11,14 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 
 /** Ready means protocol initialization completed; permission and discovery remain host responsibilities. */
-data class DeviceScreenState(val status: String, val device: String, val connected: Boolean = false, val canConnectSaved: Boolean = false)
+data class DeviceScreenState(
+    val status: String,
+    val device: String,
+    val connected: Boolean = false,
+    val canConnectSaved: Boolean = false,
+    val scanInFlight: Boolean = false,
+    val connectSavedInFlight: Boolean = false,
+)
 data class DeviceLabels(val title: String, val scan: String, val connectSaved: String, val disconnect: String)
 
 @Composable
@@ -43,12 +50,12 @@ fun DeviceScreen(state: DeviceScreenState, labels: DeviceLabels,
             val stacked = maxWidth < 360.dp || LocalDensity.current.fontScale > 1.3f
             val scan: @Composable (Modifier) -> Unit = { modifier ->
                 if (state.connected) {
-                    OutlinedButton(onClick = onScan, shape = controlShape,
+                    OutlinedButton(onClick = onScan, enabled = !state.scanInFlight, shape = controlShape,
                         modifier = modifier.heightIn(min = UiTokens.Sizes.touchTarget).testTag("device-scan")) {
                         Text(labels.scan, maxLines = 2)
                     }
                 } else {
-                    Button(onClick = onScan, shape = controlShape,
+                    Button(onClick = onScan, enabled = !state.scanInFlight, shape = controlShape,
                         modifier = modifier.heightIn(min = UiTokens.Sizes.touchTarget).testTag("device-scan")) {
                         Text(labels.scan, maxLines = 2)
                     }
@@ -56,7 +63,7 @@ fun DeviceScreen(state: DeviceScreenState, labels: DeviceLabels,
             }
             val connectSaved: @Composable (Modifier) -> Unit = { modifier ->
                 OutlinedButton(onClick = onConnectSaved,
-                    enabled = state.canConnectSaved && !state.connected,
+                    enabled = state.canConnectSaved && !state.connected && !state.scanInFlight && !state.connectSavedInFlight,
                     shape = controlShape,
                     modifier = modifier.heightIn(min = UiTokens.Sizes.touchTarget).testTag("device-connect-saved")) {
                     Text(labels.connectSaved, maxLines = 2)

@@ -93,10 +93,12 @@ class IosHomeDeviceFlowTest {
             val firstGate = CompletableDeferred<Unit>()
             backend.steps += ScanStep(firstGate, listOf(deviceA, deviceB))
             services.scan()
+            assertTrue(services.busy.value, "Android/iOS host busy must cover the in-flight scan")
             assertEquals(HomeDevicePhase.SCANNING, presentation(services).phase)
             assertEquals(HomeDeviceDetail.SCANNING, presentation(services).detailStatus)
             firstGate.complete(Unit)
             val candidates = withTimeout(5_000) { services.scanRound.first { it.outcome == HomeScanOutcome.AWAITING_CHOICE } }
+            assertFalse(services.busy.value, "busy must release when the scan result arrives")
             val candidatesPresentation = presentation(services)
             assertEquals(HomeDevicePhase.AWAITING_CHOICE, candidatesPresentation.phase)
             assertEquals(HomeDeviceDetail.CHOOSING_DEVICE, candidatesPresentation.detailStatus)
@@ -133,6 +135,7 @@ class IosHomeDeviceFlowTest {
             backend.steps += ScanStep(failure = BleException(BleFailure.DISABLED))
             services.scan()
             withTimeout(5_000) { services.scanRound.first { it.outcome == HomeScanOutcome.FAILED } }
+            assertFalse(services.busy.value, "busy must release after a failed scan so retry remains possible")
             assertEquals(HomeDevicePhase.BLUETOOTH_OFF, presentation(services).phase)
             assertEquals(HomeDeviceDetail.BLUETOOTH_OFF, presentation(services).detailStatus)
 

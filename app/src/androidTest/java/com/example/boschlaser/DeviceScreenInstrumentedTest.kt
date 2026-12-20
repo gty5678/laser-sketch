@@ -75,4 +75,23 @@ class DeviceScreenInstrumentedTest {
         compose.onNodeWithText(labels.connectSaved).assertIsNotEnabled()
         compose.onNodeWithText(labels.disconnect).assertIsNotEnabled()
     }
+
+    @Test fun inFlightFlagsDisableScanAndConnectSavedButNotDisconnect() {
+        val state = mutableStateOf(DeviceScreenState("Ready fixture", "Saved fixture", connected = true,
+            canConnectSaved = true))
+        compose.setContent { MaterialTheme { DeviceScreen(state.value, labels, {}, {}, {}) } }
+        compose.onNodeWithTag("device-scan").assertIsEnabled()
+        compose.onNodeWithTag("device-disconnect").assertIsEnabled()
+        compose.runOnIdle { state.value = state.value.copy(connected = false, scanInFlight = true) }
+        compose.waitForIdle()
+        compose.onNodeWithTag("device-scan").assertIsNotEnabled()
+        compose.onNodeWithTag("device-connect-saved").assertIsNotEnabled()
+        compose.runOnIdle { state.value = state.value.copy(scanInFlight = false, connectSavedInFlight = true) }
+        compose.waitForIdle()
+        compose.onNodeWithTag("device-scan").assertIsEnabled()
+        compose.onNodeWithTag("device-connect-saved").assertIsNotEnabled()
+        compose.runOnIdle { state.value = state.value.copy(connectSavedInFlight = false, scanInFlight = true) }
+        compose.waitForIdle()
+        compose.onNodeWithTag("device-connect-saved").assertIsNotEnabled()
+    }
 }

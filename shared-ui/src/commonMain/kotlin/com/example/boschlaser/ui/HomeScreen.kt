@@ -97,6 +97,7 @@ fun HomeScreen(
     deviceIcon: @Composable () -> Unit,
     modifier: Modifier = Modifier,
     gridState: LazyGridState = rememberLazyGridState(),
+    canCreateSketch: Boolean = true,
 ) {
     val phaseLabel = homeDevicePhaseLabel(labels, devicePresentation.phase)
     // Protocol READY is the only measurable state, even if a host accidentally passes canMeasure early.
@@ -142,7 +143,7 @@ fun HomeScreen(
                 )
             }
             HorizontalDivider(color = style.border)
-            HomeBottomActions(labels, style, onAddSketch, onAddPhoto)
+            HomeBottomActions(labels, style, onAddSketch, onAddPhoto, canCreateSketch)
         }
         if (showDevice) {
             val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -514,6 +515,7 @@ private fun HomeBottomActions(
     style: HomeStyle,
     onAddSketch: () -> Unit,
     onAddPhoto: () -> Unit,
+    canCreateSketch: Boolean = true,
 ) {
     Surface(color = style.surface, tonalElevation = 0.dp, modifier = Modifier.testTag("home-bottom-actions")) {
         BoxWithConstraints(
@@ -524,6 +526,7 @@ private fun HomeBottomActions(
             val sketchButton: @Composable (Modifier) -> Unit = { modifier ->
                 Button(
                     onClick = onAddSketch,
+                    enabled = canCreateSketch,
                     modifier = modifier.heightIn(min = UiTokens.Sizes.touchTarget).testTag("home-create-sketch")
                         .semantics { contentDescription = labels.addSketch },
                     shape = shape,
