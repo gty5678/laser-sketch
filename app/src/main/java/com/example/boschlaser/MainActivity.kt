@@ -19,10 +19,9 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.colorResource
-import androidx.compose.runtime.Composable
 import com.example.boschlaser.ui.HomeScreen
 import com.example.boschlaser.ui.HomeLabels
+import com.example.boschlaser.ui.HomeProjects
 import com.example.boschlaser.ui.HomeStyle
 import com.example.boschlaser.ui.ProjectFilter
 import com.example.boschlaser.ui.ProjectOpenDestination
@@ -33,8 +32,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import com.example.boschlaser.ui.AndroidMeasurements
-import com.example.boschlaser.ui.AndroidProjectList
+import com.example.boschlaser.ui.AndroidProjectThumbnail
 import com.example.boschlaser.ui.ProjectLabels
+import com.example.boschlaser.ui.rememberAndroidProjectListState
 import com.example.boschlaser.ui.DeviceLabels
 import com.example.boschlaser.ui.DeviceScreen
 import com.example.boschlaser.ui.DeviceScreenState
@@ -290,6 +290,33 @@ class MainActivity : AppCompatActivity(), BoschBleManager.Listener {
                             permissionsGranted = permissionsGranted,
                             allowScanWhenReady = true, allowDisconnectWhileActive = false,
                             scanRound = scanRound))
+                        val projectList = rememberAndroidProjectListState(
+                            services = projectServices,
+                            filter = projectFilter,
+                            updatedLabel = { timestamp ->
+                                getString(R.string.project_updated, SimpleDateFormat(
+                                    "yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date(timestamp)))
+                            },
+                        )
+                        val projectLabels = ProjectLabels(
+                            emptyTitle = getString(R.string.project_empty_title_all),
+                            emptyAll = getString(R.string.project_empty_all),
+                            emptySketchTitle = getString(R.string.project_empty_title_sketch),
+                            emptySketch = getString(R.string.project_empty_sketch),
+                            emptyPhotoTitle = getString(R.string.project_empty_title_photo),
+                            emptyPhoto = getString(R.string.project_empty_photo),
+                            showAll = getString(R.string.project_filter_show_all),
+                            importAction = getString(R.string.project_import_action),
+                            loading = getString(R.string.project_loading),
+                            preview = getString(R.string.project_preview),
+                            rename = getString(R.string.project_rename),
+                            delete = getString(R.string.project_delete),
+                            export = getString(R.string.project_export),
+                            more = getString(R.string.project_actions),
+                            moreFor = getString(R.string.project_actions_for),
+                            sketchBadge = getString(R.string.project_badge_sketch),
+                            photoBadge = getString(R.string.project_badge_photo),
+                        )
                         HomeScreen(
                             labels = HomeLabels(
                                 importProject = getString(R.string.project_import_copy),
@@ -314,8 +341,7 @@ class MainActivity : AppCompatActivity(), BoschBleManager.Listener {
                                 filterAll = getString(R.string.project_filter_all),
                                 filterSketch = getString(R.string.project_filter_sketch),
                                 filterPhoto = getString(R.string.project_filter_photo)),
-                            style = HomeStyle(colorResource(R.color.annotation_tool_active), colorResource(R.color.home_sketch_action),
-                                colorResource(R.color.home_device_connected), colorResource(R.color.home_device_disconnected), colorResource(R.color.white)),
+                            style = HomeStyle(),
                             devicePresentation = devicePresentation,
                             showDevice = showDevice, latestValue = latestValue, canMeasure = deviceUi.connected,
                             filter = projectFilter, onFilterChange = { projectFilter = it },
@@ -326,7 +352,27 @@ class MainActivity : AppCompatActivity(), BoschBleManager.Listener {
                             onAddPhoto = { closeDevicePanel(); showImageSourceChooser() },
                             onAddSketch = { closeDevicePanel(); createSketchProject() },
                             onOpenDevice = { openDevicePanel() }, onDismissDevice = { closeDevicePanel() },
-                            projects = { ProjectList() },
+                            projects = HomeProjects(
+                                cards = projectList.cards,
+                                labels = projectLabels,
+                                loading = projectList.loading,
+                                hasAnyProjects = projectList.hasAnyProjects,
+                                onOpen = ::openProjectFromHome,
+                                onRename = { id ->
+                                    projectServices.projects.value.firstOrNull { it.info.id == id }?.info?.let {
+                                        showRenameSketchDialog(SketchProjectSummary(it.id, it.name, it.updatedAt))
+                                    }
+                                },
+                                onDelete = { id ->
+                                    projectServices.projects.value.firstOrNull { it.info.id == id }?.info?.let {
+                                        confirmDeleteSketch(SketchProjectSummary(it.id, it.name, it.updatedAt))
+                                    }
+                                },
+                                onExport = ::exportProject,
+                                thumbnail = { card ->
+                                    projectList.entries[card.id]?.let { AndroidProjectThumbnail(projectServices, it) }
+                                },
+                            ),
                             device = {
                                 DeviceScreen(deviceUi, DeviceLabels(getString(R.string.device_title), getString(R.string.device_scan),
                                     getString(R.string.device_connect_saved), getString(R.string.device_disconnect)),
@@ -401,29 +447,6 @@ class MainActivity : AppCompatActivity(), BoschBleManager.Listener {
             catch (failure: CancellationException) { throw failure }
             catch (_: Exception) { /* The active project error subscription presents the failure. */ }
         }
-    }
-
-    @Composable
-    private fun ProjectList() {
-        val filter = projectFilter
-        val empty = when (filter) {
-            ProjectFilter.ALL -> getString(R.string.project_empty_all)
-            ProjectFilter.SKETCH -> getString(R.string.project_empty_sketch)
-            ProjectFilter.PHOTO -> getString(R.string.project_empty_photo)
-        }
-        val labels = ProjectLabels(empty, getString(R.string.project_actions), getString(R.string.project_rename),
-            getString(R.string.project_delete), getString(R.string.project_export), getString(R.string.project_actions),
-            getString(R.string.project_badge_sketch), getString(R.string.project_badge_photo))
-        AndroidProjectList(projectServices, filter, labels,
-            updatedLabel = { getString(R.string.project_updated, SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date(it))) },
-            onOpen = ::openProjectFromHome,
-            onRename = { id -> projectServices.projects.value.firstOrNull { it.info.id == id }?.info?.let {
-                showRenameSketchDialog(SketchProjectSummary(it.id, it.name, it.updatedAt))
-            } },
-            onDelete = { id -> projectServices.projects.value.firstOrNull { it.info.id == id }?.info?.let {
-                confirmDeleteSketch(SketchProjectSummary(it.id, it.name, it.updatedAt))
-            } },
-            onExport = ::exportProject)
     }
 
     private fun openProjectFromHome(id: String) {

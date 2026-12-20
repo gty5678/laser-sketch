@@ -24,8 +24,10 @@ import org.jetbrains.skia.Image
 import org.jetbrains.skia.EncodedImageFormat
 import platform.UIKit.UIImage
 import platform.Foundation.*
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
 
 internal fun iosTimeLabel(epochMillis: Long): String {
     val formatter = platform.Foundation.NSDateFormatter().apply {
@@ -137,24 +139,62 @@ internal fun IosProjectThumbnail(project: Project, store: IosProjectStore) {
     val measurer = rememberTextMeasurer()
     val contentSketch = sketch.hasGeometry
     val assetId = if (contentSketch) null else project.annotations.keys.firstOrNull()
-    val contentType = if (contentSketch) "sketch" else "photo"
-    val photo = if (assetId == null) null else key(project.manifest.projectId, project.manifest.updatedAt, contentType, assetId) {
-        produceState<ImageBitmap?>(null) {
-            value = withContext(Dispatchers.Default) {
-                runCatching { decodePhoto(store.asset(project, assetId), 512) }.getOrNull()
+    if (assetId != null) {
+        val photo = key(project.manifest.projectId, project.manifest.updatedAt, "photo", assetId) {
+            produceState<ImageBitmap?>(null) {
+                value = withContext(Dispatchers.Default) {
+                    try { decodePhoto(store.asset(project, assetId), 512) }
+                    catch (cancelled: CancellationException) { throw cancelled }
+                    catch (_: Exception) { null }
+                }
+            }.value
+        }
+        val image = photo
+        if (image == null) {
+            ProjectThumbnailPlaceholder(Modifier.fillMaxSize())
+        } else {
+            Canvas(Modifier.fillMaxSize()) {
+                drawRect(Color.White)
+                drawCroppedPhoto(image)
             }
-        }.value
+        }
+        return
+    }
+    if (!contentSketch) {
+        ProjectThumbnailPlaceholder(Modifier.fillMaxSize())
+        return
     }
     Canvas(Modifier.fillMaxSize()) {
         drawRect(Color.White)
-        if (photo != null) {
-            drawImage(photo, dstSize = IntSize(size.width.toInt(), size.height.toInt()))
-        } else {
-            val dimensions = Vec2(size.width.toDouble(), size.height.toDouble())
-            drawSketchScene(sketch, EditorState(), PlacementSettings(), sketchThumbnailViewport(sketch, dimensions),
-                dimensions, style, sketchThumbnailSceneOptions(), measurer, ::millimeters)
-        }
+        val dimensions = Vec2(size.width.toDouble(), size.height.toDouble())
+        drawSketchScene(sketch, EditorState(), PlacementSettings(), sketchThumbnailViewport(sketch, dimensions),
+            dimensions, style, sketchThumbnailSceneOptions(), measurer, ::millimeters)
     }
+}
+
+/** Aspect-fill center crop keeps project photos proportional inside every card size. */
+private fun DrawScope.drawCroppedPhoto(image: ImageBitmap) {
+    if (image.width <= 0 || image.height <= 0 || size.width <= 0f || size.height <= 0f) return
+    val imageRatio = image.width.toFloat() / image.height.toFloat()
+    val viewRatio = size.width / size.height
+    val srcWidth: Int
+    val srcHeight: Int
+    if (imageRatio > viewRatio) {
+        srcHeight = image.height
+        srcWidth = (image.height * viewRatio).roundToInt().coerceIn(1, image.width)
+    } else {
+        srcWidth = image.width
+        srcHeight = (image.width / viewRatio).roundToInt().coerceIn(1, image.height)
+    }
+    val srcOffset = IntOffset((image.width - srcWidth) / 2, (image.height - srcHeight) / 2)
+    drawImage(
+        image,
+        srcOffset = srcOffset,
+        srcSize = IntSize(srcWidth, srcHeight),
+        dstOffset = IntOffset.Zero,
+        dstSize = IntSize(size.width.roundToInt().coerceAtLeast(1), size.height.roundToInt().coerceAtLeast(1)),
+        filterQuality = FilterQuality.Medium,
+    )
 }
 
 internal fun sketchPng(document: SketchDocument, style: SketchSceneStyle, measurer: TextMeasurer,

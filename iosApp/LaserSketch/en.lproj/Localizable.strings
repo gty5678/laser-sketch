@@ -38,6 +38,7 @@
 "operation_failed" = "Operation failed. Check the file or device and retry.";
 "photo_error" = "Unable to process the image or save it to Photos. Check the image and Photos permission.";
 "actions" = "Actions";
+"project_more_for" = "More actions for %1$s";
 "rename" = "Rename";
 "more" = "Show more";
 "delete_project_confirm" = "Delete this project and its photos? This cannot be undone.";
@@ -453,7 +454,16 @@
 "operation_subtract" = "Distance subtraction";
 "measurement_total" = "%1$s mm total";
 
-"empty_projects" = "No projects yet. Create a sketch or add a photo.";
+"empty_projects_title" = "No projects yet";
+"empty_projects" = "Create a floor sketch or annotate a photo using the buttons below, or import an existing project.";
+"empty_projects_sketch_title" = "No floor sketches";
+"empty_projects_sketch" = "Create a sketch below, or switch to All to see photo annotations.";
+"empty_projects_photo_title" = "No photo annotations";
+"empty_projects_photo" = "Annotate a photo below, or switch to All to see floor sketches.";
+"filter_show_all" = "Show all projects";
+"import_action" = "Import project";
+"loading_projects" = "Loading projects…";
+"project_preview" = "Project preview";
 "measurement_distance_empty" = "— mm";
 "settings_group_drawing" = "Drawing";
 "settings_group_annotation" = "Annotations & scale";

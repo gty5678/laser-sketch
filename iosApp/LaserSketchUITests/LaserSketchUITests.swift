@@ -54,7 +54,7 @@ final class LaserSketchUITests: XCTestCase {
         mode.tap()
     }
 
-    private func createSketch() {
+    private func createSketch(named name: String = "iOS regression") {
         let new = button("New sketch")
         XCTAssertTrue(new.waitForExistence(timeout: 15))
         new.tap()
@@ -65,8 +65,8 @@ final class LaserSketchUITests: XCTestCase {
         // A fresh simulator can present Apple's slide-to-type introduction.
         let keyboardIntroduction = app.buttons["Continue"]
         if keyboardIntroduction.waitForExistence(timeout: 2) { keyboardIntroduction.tap() }
-        field.typeText("iOS regression")
-        XCTAssertEqual(field.label, "iOS regression")
+        field.typeText(name)
+        XCTAssertEqual(field.label, name)
         button("Apply").tap()
         XCTAssertTrue(button("More actions").waitForExistence(timeout: 10))
         XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
@@ -259,6 +259,38 @@ final class LaserSketchUITests: XCTestCase {
         XCTAssertTrue(button("Round column").exists)
         XCTAssertFalse(button("Decorations").exists)
         XCTAssertFalse(button("Decoration").exists)
+    }
+
+    func testMultipleProjectsScrollVerticallyAndMenuTargetsStableProject() throws {
+        for index in 1...6 {
+            let name = "Grid project \(index)"
+            createSketch(named: name)
+            button("Save and close").tap()
+            XCTAssertTrue(button("Back").waitForExistence(timeout: 10))
+            button("Back").tap()
+            XCTAssertTrue(app.staticTexts[name].waitForExistence(timeout: 10))
+        }
+        // Newest projects sort first; the lazy grid only composes cards near the viewport.
+        let oldest = app.staticTexts["Grid project 1"]
+        for _ in 0..<6 where !oldest.exists { app.swipeUp() }
+        XCTAssertTrue(oldest.waitForExistence(timeout: 5))
+        XCTAssertTrue(oldest.isHittable)
+
+        let menu = app.buttons["More actions for Grid project 1"]
+        XCTAssertTrue(menu.waitForExistence(timeout: 5))
+        menu.tap()
+        XCTAssertTrue(button("Delete").waitForExistence(timeout: 5))
+        button("Delete").tap()
+        XCTAssertTrue(app.staticTexts["Delete this project and its photos? This cannot be undone."].waitForExistence(timeout: 5))
+        let deleteButtons = app.buttons.matching(NSPredicate(format: "label == 'Delete'"))
+        XCTAssertGreaterThanOrEqual(deleteButtons.count, 1)
+        deleteButtons.element(boundBy: deleteButtons.count - 1).tap()
+        XCTAssertTrue(oldest.waitForNonExistence(timeout: 10))
+
+        let newest = app.staticTexts["Grid project 6"]
+        for _ in 0..<6 where !newest.exists { app.swipeDown() }
+        XCTAssertTrue(newest.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Grid project 2"].exists || app.staticTexts["Grid project 5"].exists)
     }
 
     func testHomeLanguageSwitchAndPersistence() throws {

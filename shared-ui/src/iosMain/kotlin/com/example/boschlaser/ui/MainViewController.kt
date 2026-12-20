@@ -37,6 +37,7 @@ private fun IosApplication(platform: IosPlatform, services: IosAppServices) {
     val store = services.store
     val scope = rememberCoroutineScope()
     var projects by remember { mutableStateOf<List<Project>>(emptyList()) }
+    var projectsLoaded by remember { mutableStateOf(false) }
     var current by remember { mutableStateOf<Project?>(null) }
     var route by remember { mutableStateOf("home") }
     var photo by remember { mutableStateOf<String?>(null) }
@@ -60,7 +61,13 @@ private fun IosApplication(platform: IosPlatform, services: IosAppServices) {
         catch (_: Exception) { error = label("operation_failed") }
         finally { working = false }
     } }
-    LaunchedEffect(Unit) { work { reload() } }
+    LaunchedEffect(Unit) {
+        working = true
+        try { reload() }
+        catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: Exception) { error = label("operation_failed") }
+        finally { projectsLoaded = true; working = false }
+    }
     fun save(close: Boolean, action: suspend () -> Project) {
         services.persist(action) { updated ->
             current = updated
@@ -162,9 +169,19 @@ private fun IosApplication(platform: IosPlatform, services: IosAppServices) {
                     val projected = remember(catalog, projectFilter) { projectCatalogProjection(catalog, projectFilter) }
                     val cards = projected.map { ProjectCardState(it.info.id, it.info.name, iosUpdatedLabel(it.info.updatedAt),
                         it.hasSketch, it.photoAssetIds) }
-                    val projectLabels = ProjectLabels(label("empty_projects"), label("actions"), label("rename"),
-                        label("delete"), label("export_project"), label("more"), label("badge_sketch"), label("badge_photo"))
-                    val colors = MaterialTheme.colorScheme
+                    val projectLabels = ProjectLabels(
+                        emptyTitle = label("empty_projects_title"), emptyAll = label("empty_projects"),
+                        emptySketchTitle = label("empty_projects_sketch_title"),
+                        emptySketch = label("empty_projects_sketch"),
+                        emptyPhotoTitle = label("empty_projects_photo_title"),
+                        emptyPhoto = label("empty_projects_photo"),
+                        showAll = label("filter_show_all"), importAction = label("import_action"),
+                        loading = label("loading_projects"), preview = label("project_preview"),
+                        rename = label("rename"), delete = label("delete"),
+                        export = label("export_project"), more = label("actions"),
+                        moreFor = label("project_more_for"), sketchBadge = label("badge_sketch"),
+                        photoBadge = label("badge_photo"),
+                    )
                     HomeScreen(
                         labels = HomeLabels(
                             importProject = label("import_project"), addPhoto = label("add_photo"),
@@ -184,7 +201,7 @@ private fun IosApplication(platform: IosPlatform, services: IosAppServices) {
                             measure = label("measure"), history = label("measurement_history"), projects = label("projects"),
                             filterAll = label("filter_all"), filterSketch = label("filter_sketch"),
                             filterPhoto = label("filter_photo")),
-                        style = HomeStyle(colors.primary, colors.primary, colors.primary, colors.outline, colors.onPrimary),
+                        style = HomeStyle(),
                         devicePresentation = presentation,
                         showDevice = deviceExpanded,
                         latestValue = records.lastOrNull()?.let { millimeters(it.measurement.valueMm) }
@@ -201,27 +218,30 @@ private fun IosApplication(platform: IosPlatform, services: IosAppServices) {
                         onAddSketch = { deviceExpanded = false; name = ""; naming = "" },
                         onOpenDevice = { deviceExpanded = true },
                         onDismissDevice = { deviceExpanded = false },
-                        projects = {
-                            ProjectScreen(cards, projectLabels,
-                                onOpen = { id ->
-                                    deviceExpanded = false
-                                    val selected = projects.firstOrNull { it.manifest.projectId == id }
-                                    if (selected != null) when (val destination = projectOpenRoute(selected.toCatalogEntry(), projectFilter)) {
-                                        ProjectOpenRoute.SketchDirect -> { current = selected; route = "sketch" }
-                                        is ProjectOpenRoute.Detail -> { current = selected; route = "detail" }
-                                        is ProjectOpenRoute.PhotoOnly -> {
-                                            if (destination.assetIds.size == 1) {
-                                                current = selected; photo = destination.assetIds.single(); isNewPhoto = false; route = "photo"
-                                            } else photoChooser = destination.projectId to destination.assetIds
-                                        }
-                                        ProjectOpenRoute.None -> Unit
+                        projects = HomeProjects(
+                            cards = cards,
+                            labels = projectLabels,
+                            loading = !projectsLoaded,
+                            hasAnyProjects = projects.isNotEmpty(),
+                            onOpen = { id ->
+                                deviceExpanded = false
+                                val selected = projects.firstOrNull { it.manifest.projectId == id }
+                                if (selected != null) when (val destination = projectOpenRoute(selected.toCatalogEntry(), projectFilter)) {
+                                    ProjectOpenRoute.SketchDirect -> { current = selected; route = "sketch" }
+                                    is ProjectOpenRoute.Detail -> { current = selected; route = "detail" }
+                                    is ProjectOpenRoute.PhotoOnly -> {
+                                        if (destination.assetIds.size == 1) {
+                                            current = selected; photo = destination.assetIds.single(); isNewPhoto = false; route = "photo"
+                                        } else photoChooser = destination.projectId to destination.assetIds
                                     }
-                                },
-                                onRename = { id -> deviceExpanded = false; name = projects.first { it.manifest.projectId == id }.manifest.name; naming = id },
-                                onDelete = { deviceExpanded = false; deleting = it },
-                                onExport = { id -> work { platform.share(withContext(Dispatchers.Default) { store.export(store.load(id)) }, "lsk") } },
-                                thumbnail = { card -> projects.firstOrNull { it.manifest.projectId == card.id }?.let { IosProjectThumbnail(it, store) } })
-                        },
+                                    ProjectOpenRoute.None -> Unit
+                                }
+                            },
+                            onRename = { id -> deviceExpanded = false; name = projects.first { it.manifest.projectId == id }.manifest.name; naming = id },
+                            onDelete = { deviceExpanded = false; deleting = it },
+                            onExport = { id -> work { platform.share(withContext(Dispatchers.Default) { store.export(store.load(id)) }, "lsk") } },
+                            thumbnail = { card -> projects.firstOrNull { it.manifest.projectId == card.id }?.let { IosProjectThumbnail(it, store) } },
+                        ),
                         device = { IosDevicePanel(services, presentation) },
                         deviceIcon = { DrawingIcon("device") },
                     )

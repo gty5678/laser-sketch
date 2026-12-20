@@ -38,6 +38,7 @@
 "operation_failed" = "작업에 실패했습니다. 파일이나 기기를 확인하고 다시 시도하세요.";
 "photo_error" = "이미지를 처리하거나 사진에 저장할 수 없습니다. 이미지 형식과 사진 권한을 확인하세요.";
 "actions" = "작업";
+"project_more_for" = "“%1$s”의 추가 작업";
 "rename" = "이름 변경";
 "more" = "더 보기";
 "delete_project_confirm" = "이 프로젝트와 사진을 삭제할까요? 되돌릴 수 없습니다.";
@@ -453,7 +454,16 @@
 "operation_subtract" = "거리 빼기";
 "measurement_total" = "누적 %1$s mm";
 
-"empty_projects" = "프로젝트가 없습니다. 스케치를 만들거나 사진을 추가하세요.";
+"empty_projects_title" = "아직 프로젝트가 없습니다";
+"empty_projects" = "아래 버튼으로 평면 스케치를 만들거나 사진에 주석을 달고, 기존 프로젝트를 가져올 수도 있습니다.";
+"empty_projects_sketch_title" = "평면 스케치가 없습니다";
+"empty_projects_sketch" = "아래에서 스케치를 만들거나 “전체”로 전환해 사진 주석을 확인하세요.";
+"empty_projects_photo_title" = "사진 주석이 없습니다";
+"empty_projects_photo" = "아래에서 사진에 주석을 달거나 “전체”로 전환해 평면 스케치를 확인하세요.";
+"filter_show_all" = "모든 프로젝트 보기";
+"import_action" = "프로젝트 가져오기";
+"loading_projects" = "프로젝트 불러오는 중…";
+"project_preview" = "프로젝트 미리 보기";
 "measurement_distance_empty" = "— mm";
 "settings_group_drawing" = "그리기";
 "settings_group_annotation" = "주석 및 축척";

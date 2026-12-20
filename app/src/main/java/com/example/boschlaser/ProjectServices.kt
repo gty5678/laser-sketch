@@ -23,6 +23,9 @@ class ProjectServices private constructor(context: Context) {
     private val migration = AndroidLegacyProjectMigration(files, repository)
     private val service = ProjectService(repository, System::currentTimeMillis) { UUID.randomUUID().toString() }
     val projects = service.projects
+    private val loaded = MutableStateFlow(false)
+    /** True after the first migration/refresh attempt finishes, successfully or not; UI-only state. */
+    val projectsLoaded = loaded.asStateFlow()
     private val failures = MutableStateFlow(false)
     val errors = failures.asStateFlow()
     fun acknowledgeError() { failures.value = false }
@@ -40,11 +43,19 @@ class ProjectServices private constructor(context: Context) {
     private fun <T> submit(action: suspend () -> T): Deferred<T> {
         val result = CompletableDeferred<T>()
         check(requests.trySend {
+            var initializing = false
             try {
-                if (!initialized) { migrateLegacyProjects(); service.refresh(); initialized = true }
+                if (!initialized) {
+                    initializing = true
+                    migrateLegacyProjects(); service.refresh(); initialized = true
+                    loaded.value = true
+                }
                 result.complete(action())
             } catch (failure: CancellationException) { result.cancel(failure); throw failure }
-            catch (failure: Exception) { result.completeExceptionally(failure); failures.value = true }
+            catch (failure: Exception) {
+                if (initializing) loaded.value = true
+                result.completeExceptionally(failure); failures.value = true
+            }
         }.isSuccess)
         return result
     }

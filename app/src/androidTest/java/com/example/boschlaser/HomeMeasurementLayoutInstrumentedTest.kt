@@ -26,9 +26,11 @@ import com.example.boschlaser.ui.HomeDeviceDetail
 import com.example.boschlaser.ui.HomeDevicePhase
 import com.example.boschlaser.ui.HomeDevicePresentation
 import com.example.boschlaser.ui.HomeLabels
+import com.example.boschlaser.ui.HomeProjects
 import com.example.boschlaser.ui.HomeScreen
 import com.example.boschlaser.ui.HomeStyle
 import com.example.boschlaser.ui.ProjectFilter
+import com.example.boschlaser.ui.ProjectLabels
 import java.util.Locale
 import kotlin.math.abs
 import org.junit.After
@@ -45,6 +47,16 @@ class HomeMeasurementLayoutInstrumentedTest {
     @After fun finishScreen() { finishAndCloseScenario(compose.activityRule.scenario) }
 
     private val style = HomeStyle(Color.Green, Color.Blue, Color.Green, Color.Gray, Color.White, Color.White, Color.White, Color.Black, Color.Red)
+    private val projectLabels = ProjectLabels(
+        emptyTitle = "Empty fixture title", emptyAll = "Empty fixture message",
+        emptySketchTitle = "No sketches fixture", emptySketch = "Sketch empty fixture",
+        emptyPhotoTitle = "No photos fixture", emptyPhoto = "Photo empty fixture",
+        showAll = "Show all fixture", importAction = "Import fixture",
+        loading = "Loading fixture", preview = "Preview fixture",
+        rename = "Rename", delete = "Delete", export = "Export",
+        more = "More", moreFor = "More actions for %1\$s",
+        sketchBadge = "Sketch", photoBadge = "Photo",
+    )
     private val width = mutableStateOf(360f)
     private val fontScale = mutableStateOf(1f)
     private val ready = mutableStateOf(false)
@@ -100,7 +112,8 @@ class HomeMeasurementLayoutInstrumentedTest {
                             filter = ProjectFilter.ALL, onFilterChange = {}, onImport = {}, onSettings = {},
                             onMeasure = { measureClicks++ }, onOpenHistory = { historyClicks++ },
                             onAddPhoto = { photoClicks++ }, onAddSketch = { sketchClicks++ },
-                            onOpenDevice = {}, onDismissDevice = {}, projects = {}, device = {}, deviceIcon = {})
+                            onOpenDevice = {}, onDismissDevice = {},
+                            projects = HomeProjects(emptyList(), projectLabels), device = {}, deviceIcon = {})
                     }
                 }
             }

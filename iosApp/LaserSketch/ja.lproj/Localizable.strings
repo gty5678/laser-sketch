@@ -38,6 +38,7 @@
 "operation_failed" = "操作に失敗しました。ファイルやデバイスを確認し再試行してください。";
 "photo_error" = "画像の処理または写真への保存に失敗しました。画像形式と写真のアクセス権限を確認してください。";
 "actions" = "操作";
+"project_more_for" = "「%1$s」のその他の操作";
 "rename" = "名前を変更";
 "more" = "さらに表示";
 "delete_project_confirm" = "このプロジェクトと写真を削除しますか？元に戻せません。";
@@ -453,7 +454,16 @@
 "operation_subtract" = "距離の減算";
 "measurement_total" = "合計 %1$s mm";
 
-"empty_projects" = "プロジェクトがありません。スケッチを作成するか写真を追加してください。";
+"empty_projects_title" = "プロジェクトはまだありません";
+"empty_projects" = "下のボタンから平面スケッチを作成するか写真に注釈を付けます。既存のプロジェクトをインポートすることもできます。";
+"empty_projects_sketch_title" = "平面スケッチはありません";
+"empty_projects_sketch" = "下でスケッチを作成するか、「すべて」に切り替えて写真の注釈を表示します。";
+"empty_projects_photo_title" = "写真の注釈はありません";
+"empty_projects_photo" = "下で写真に注釈を付けるか、「すべて」に切り替えて平面スケッチを表示します。";
+"filter_show_all" = "すべてのプロジェクトを表示";
+"import_action" = "プロジェクトをインポート";
+"loading_projects" = "プロジェクトを読み込み中…";
+"project_preview" = "プロジェクトのプレビュー";
 "measurement_distance_empty" = "— mm";
 "settings_group_drawing" = "作図";
 "settings_group_annotation" = "注記と尺度";

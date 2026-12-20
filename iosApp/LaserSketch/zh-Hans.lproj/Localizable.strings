@@ -38,6 +38,7 @@
 "operation_failed" = "操作未完成，请检查文件或设备后重试。";
 "photo_error" = "无法处理图片或保存相册，请检查照片格式或相册权限。";
 "actions" = "操作";
+"project_more_for" = "“%1$s”的更多操作";
 "rename" = "重命名";
 "more" = "显示更多";
 "delete_project_confirm" = "删除此项目及其照片？此操作无法撤销。";
@@ -453,7 +454,16 @@
 "operation_subtract" = "距离相减";
 "measurement_total" = "累计 %1$s mm";
 
-"empty_projects" = "还没有项目。请新建草图或添加照片。";
+"empty_projects_title" = "还没有项目";
+"empty_projects" = "使用下方按钮新建平面草图或给照片添加标注，也可以导入已有项目。";
+"empty_projects_sketch_title" = "没有平面草图";
+"empty_projects_sketch" = "在下方新建草图，或切换到“全部”查看照片标注。";
+"empty_projects_photo_title" = "没有照片标注";
+"empty_projects_photo" = "在下方为照片添加标注，或切换到“全部”查看平面草图。";
+"filter_show_all" = "查看全部项目";
+"import_action" = "导入项目";
+"loading_projects" = "正在加载项目…";
+"project_preview" = "项目预览";
 "measurement_distance_empty" = "— mm";
 "settings_group_drawing" = "绘图";
 "settings_group_annotation" = "标注与比例";

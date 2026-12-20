@@ -47,7 +47,7 @@
     <color name="sketch_major_grid">#C8CDCD</color>
     <color name="home_sketch_action">#007A5C</color>
     <color name="home_device_connected">#007A5C</color>
-    <color name="home_device_disconnected">#5C6369</color>
-    <color name="home_page_background">#F1F4F3</color>
+    <color name="home_device_disconnected">#5B6360</color>
+    <color name="home_page_background">#F5F7F6</color>
     <color name="sketch_canvas_background">#FCFDFC</color>
 </resources>

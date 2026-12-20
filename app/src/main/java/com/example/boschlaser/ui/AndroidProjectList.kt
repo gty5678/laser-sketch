@@ -8,28 +8,69 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.boschlaser.ProjectServices
+import com.example.boschlaser.formatSketchMillimeters
+import com.example.boschlaser.platform.AndroidPhotoCodec
 import com.example.boschlaser.platform.androidSketchDrawingStyle
+import com.example.boschlaser.platform.renderAnnotationPreview
 import com.example.boschlaser.shared.editor.EditorState
 import com.example.boschlaser.shared.editor.PlacementSettings
 import com.example.boschlaser.shared.geometry.Vec2
 import com.example.boschlaser.shared.model.SketchDocument
-import com.example.boschlaser.formatSketchMillimeters
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.example.boschlaser.ProjectServices
-import com.example.boschlaser.platform.AndroidPhotoCodec
-import com.example.boschlaser.platform.renderAnnotationPreview
+import com.example.boschlaser.shared.storage.ProjectCatalogEntry
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+internal data class AndroidProjectListState(
+    val cards: List<ProjectCardState>,
+    val entries: Map<String, ProjectCatalogEntry>,
+    val loading: Boolean,
+    val hasAnyProjects: Boolean,
+)
+
 /** Lifecycle, bitmap ownership and Android thumbnail decoding stay in the Android host. */
+@Composable
+internal fun rememberAndroidProjectListState(
+    services: ProjectServices,
+    filter: ProjectFilter,
+    updatedLabel: (Long) -> String,
+): AndroidProjectListState {
+    val catalog by services.projects.collectAsStateWithLifecycle()
+    val loaded by services.projectsLoaded.collectAsStateWithLifecycle()
+    val projects = remember(catalog, filter) { projectCatalogProjection(catalog, filter) }
+    val cards = projects.map { entry ->
+        ProjectCardState(entry.info.id, entry.info.name, updatedLabel(entry.info.updatedAt),
+            entry.hasSketch, entry.photoAssetIds)
+    }
+    return AndroidProjectListState(
+        cards = cards,
+        entries = projects.associateBy { it.info.id },
+        loading = !loaded,
+        hasAnyProjects = catalog.isNotEmpty(),
+    )
+}
+
+@Composable
+internal fun AndroidProjectThumbnail(services: ProjectServices, entry: ProjectCatalogEntry) {
+    val id = entry.info.id
+    val updatedAt = entry.info.updatedAt
+    val assetId = if (entry.hasSketch) null else entry.photoAssetIds.firstOrNull()
+    val contentKey = if (assetId == null) "sketch:$id:$updatedAt" else "photo:$id:$updatedAt:$assetId"
+    if (assetId == null) {
+        SketchProjectThumbnail(services, id, updatedAt, contentKey)
+    } else {
+        PhotoProjectThumbnail(services, id, updatedAt, assetId, contentKey)
+    }
+}
+
+/** Standalone host wrapper; HomeScreen embeds the same grid items in its single lazy grid. */
 @Composable
 internal fun AndroidProjectList(
     services: ProjectServices,
@@ -40,27 +81,29 @@ internal fun AndroidProjectList(
     onRename: (String) -> Unit,
     onDelete: (String) -> Unit,
     onExport: (String) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    val catalog by services.projects.collectAsStateWithLifecycle()
-    val projects = projectCatalogProjection(catalog, filter)
-    val cards = projects.map { entry -> ProjectCardState(entry.info.id, entry.info.name,
-        updatedLabel(entry.info.updatedAt), entry.hasSketch, entry.photoAssetIds) }
-    ProjectScreen(cards, labels, onOpen, onRename, onDelete, onExport) { card ->
-        val project = projects.first { it.info.id == card.id }
-        val assetId = if (project.hasSketch) null else project.photoAssetIds.firstOrNull()
-        val contentKey = if (assetId == null) "sketch:${card.id}:${project.info.updatedAt}"
-        else "photo:${card.id}:${project.info.updatedAt}:$assetId"
-        ProjectThumbnail(services, card.id, project.info.updatedAt, assetId, card.name, contentKey)
-    }
+    val state = rememberAndroidProjectListState(services, filter, updatedLabel)
+    ProjectScreen(
+        projects = state.cards,
+        labels = labels,
+        onOpen = onOpen,
+        onRename = onRename,
+        onDelete = onDelete,
+        onExport = onExport,
+        thumbnail = { card ->
+            state.entries[card.id]?.let { entry -> AndroidProjectThumbnail(services, entry) }
+        },
+        modifier = modifier,
+        filter = filter,
+        loading = state.loading,
+        hasAnyProjects = state.hasAnyProjects,
+    )
 }
 
 @Composable
-private fun ProjectThumbnail(services: ProjectServices, id: String, updatedAt: Long, assetId: String?,
-    description: String, contentKey: String) {
-    if (assetId == null) {
-        SketchProjectThumbnail(services, id, updatedAt, description, contentKey)
-        return
-    }
+private fun PhotoProjectThumbnail(services: ProjectServices, id: String, updatedAt: Long, assetId: String,
+    contentKey: String) {
     val context = LocalContext.current
     val targetSize = with(LocalDensity.current) { 180.dp.roundToPx() }
     var bitmap by remember(context, id, updatedAt, assetId, targetSize, contentKey) { mutableStateOf<Bitmap?>(null) }
@@ -83,28 +126,37 @@ private fun ProjectThumbnail(services: ProjectServices, id: String, updatedAt: L
     DisposableEffect(context, id, updatedAt, assetId, targetSize, contentKey) {
         onDispose { bitmap?.recycle() }
     }
-    bitmap?.let { Image(it.asImageBitmap(), contentDescription = description, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+    val current = bitmap
+    if (current != null) {
+        Image(current.asImageBitmap(), contentDescription = null, modifier = Modifier.fillMaxSize(),
+            contentScale = ContentScale.Crop)
+    } else {
+        ProjectThumbnailPlaceholder(Modifier.fillMaxSize())
+    }
 }
 
 /** Render directly from the saved sketch at the actual display resolution. */
 @Composable
-private fun SketchProjectThumbnail(services: ProjectServices, id: String, updatedAt: Long, description: String, contentKey: String) {
+private fun SketchProjectThumbnail(services: ProjectServices, id: String, updatedAt: Long, contentKey: String) {
     var document by remember(services, id, updatedAt, contentKey) { mutableStateOf<SketchDocument?>(null) }
     LaunchedEffect(services, id, updatedAt, contentKey) {
         try { document = services.loadSketchPreview(id)?.let(::sketchThumbnailDocument) }
         catch (failure: CancellationException) { throw failure }
         catch (_: Exception) { /* A preview can be unavailable while the project remains listed. */ }
     }
+    val sketch = document?.takeIf { it.hasGeometry }
+    if (sketch == null) {
+        ProjectThumbnailPlaceholder(Modifier.fillMaxSize())
+        return
+    }
     val context = LocalContext.current
     val density = LocalDensity.current
     val style = remember(context, density) { androidSketchDrawingStyle(context, density, 0f) }
     val measurer = rememberTextMeasurer()
-    Canvas(Modifier.fillMaxSize().semantics { contentDescription = description }) {
+    Canvas(Modifier.fillMaxSize()) {
         drawRect(Color.White)
-        document?.let { sketch ->
-            val dimensions = Vec2(size.width.toDouble(), size.height.toDouble())
-            drawSketchScene(sketch, EditorState(), PlacementSettings(), sketchThumbnailViewport(sketch, dimensions),
-                dimensions, style, sketchThumbnailSceneOptions(), measurer, ::formatSketchMillimeters)
-        }
+        val dimensions = Vec2(size.width.toDouble(), size.height.toDouble())
+        drawSketchScene(sketch, EditorState(), PlacementSettings(), sketchThumbnailViewport(sketch, dimensions),
+            dimensions, style, sketchThumbnailSceneOptions(), measurer, ::formatSketchMillimeters)
     }
 }

@@ -1,5 +1,6 @@
 package com.example.boschlaser.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -47,9 +48,15 @@ internal fun IosDevicePanel(services: IosAppServices, presentation: HomeDevicePr
     val connectionRequested by services.connectionRequested.collectAsState()
     val errorPhase = presentation.phase == HomeDevicePhase.PERMISSION_DENIED ||
         presentation.phase == HomeDevicePhase.BLUETOOTH_OFF || presentation.phase == HomeDevicePhase.ERROR
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Surface(Modifier.fillMaxWidth().testTag("device-status-card"), shape = RoundedCornerShape(12.dp),
-            color = if (presentation.ready) UiTokens.SelectedContainer else UiTokens.Neutral) {
+    val controlShape = RoundedCornerShape(UiTokens.Sizes.controlCorner)
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(UiTokens.Spacing.medium)) {
+        Surface(
+            Modifier.fillMaxWidth().testTag("device-status-card"),
+            shape = RoundedCornerShape(UiTokens.Sizes.corner),
+            color = if (presentation.ready) UiTokens.SelectedContainer else UiTokens.Surface,
+            border = BorderStroke(1.dp, if (presentation.ready) UiTokens.Primary else UiTokens.CardBorder),
+            shadowElevation = 0.dp,
+        ) {
             Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(iosHomeDeviceDetailLabel(presentation.detailStatus),
                     modifier = Modifier.testTag("device-status"), style = MaterialTheme.typography.titleMedium,
@@ -72,15 +79,17 @@ internal fun IosDevicePanel(services: IosAppServices, presentation: HomeDevicePr
             val scan: @Composable (Modifier) -> Unit = { modifier ->
                 if (device.phase == LaserDevicePhase.READY) {
                     OutlinedButton(enabled = !busy && device.phase != LaserDevicePhase.READY, onClick = services::scan,
+                        shape = controlShape,
                         modifier = modifier.heightIn(min = 48.dp).testTag("device-scan")) { Text(label("scan"), maxLines = 2) }
                 } else {
                     Button(enabled = !busy && device.phase != LaserDevicePhase.READY, onClick = services::scan,
+                        shape = controlShape,
                         modifier = modifier.heightIn(min = 48.dp).testTag("device-scan")) { Text(label("scan"), maxLines = 2) }
                 }
             }
             val disconnect: @Composable (Modifier) -> Unit = { modifier ->
                 OutlinedButton(enabled = state.phase != BlePhase.DISCONNECTED || busy || connectionRequested,
-                    onClick = services::disconnect,
+                    onClick = services::disconnect, shape = controlShape,
                     modifier = modifier.heightIn(min = 48.dp).testTag("device-disconnect")) { Text(label("disconnect"), maxLines = 2) }
             }
             if (stacked) {
@@ -96,7 +105,8 @@ internal fun IosDevicePanel(services: IosAppServices, presentation: HomeDevicePr
             }
         }
         found.forEach { target ->
-            Button(enabled = !busy, onClick = { services.connect(target) }, modifier = Modifier.fillMaxWidth()) {
+            Button(enabled = !busy, onClick = { services.connect(target) }, shape = controlShape,
+                modifier = Modifier.fillMaxWidth()) {
                 Text(target.name ?: label("bosch_device"), maxLines = 1)
             }
         }

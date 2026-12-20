@@ -21,6 +21,27 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class AppLanguageInstrumentedTest {
+    /** Consecutive native dialogs can be added asynchronously; wait for the target item instead of racing it. */
+    private fun clickDialogText(text: String) {
+        val deadline = android.os.SystemClock.uptimeMillis() + 5000
+        while (android.os.SystemClock.uptimeMillis() < deadline) {
+            try {
+                onView(withText(text)).inRoot(isDialog()).check(androidx.test.espresso.assertion.ViewAssertions.matches(
+                    androidx.test.espresso.matcher.ViewMatchers.isDisplayed()))
+                InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+                // Let the dialog window settle and take focus before injecting the native item tap.
+                android.os.SystemClock.sleep(200)
+                onView(withText(text)).inRoot(isDialog()).perform(click())
+                return
+            } catch (_: androidx.test.espresso.NoMatchingViewException) {
+                android.os.SystemClock.sleep(50)
+            } catch (_: androidx.test.espresso.PerformException) {
+                android.os.SystemClock.sleep(50)
+            }
+        }
+        onView(withText(text)).inRoot(isDialog()).perform(click())
+    }
+
     private val compose = createAndroidComposeRule<MainActivity>()
     private val permissions = object : ExternalResource() {
         override fun before() {
@@ -42,8 +63,8 @@ class AppLanguageInstrumentedTest {
             for ((nativeName, expected) in listOf("简体中文" to "设置", "繁體中文" to "設定",
                 "日本語" to "設定", "한국어" to "설정", "English" to "Settings")) {
                 compose.onNodeWithContentDescription(compose.activity.getString(R.string.app_settings)).performClick()
-                onView(withText(compose.activity.getString(R.string.app_language))).inRoot(isDialog()).perform(click())
-                onView(withText(nativeName)).inRoot(isDialog()).perform(click())
+                clickDialogText(compose.activity.getString(R.string.app_language))
+                clickDialogText(nativeName)
                 compose.waitForIdle()
                 compose.onNodeWithContentDescription(expected).assertIsDisplayed()
                 val context = compose.activity.applicationContext
@@ -64,8 +85,8 @@ class AppLanguageInstrumentedTest {
                 compose.onNodeWithContentDescription(expected).assertIsDisplayed()
             }
             compose.onNodeWithContentDescription("Settings").performClick()
-            onView(withText("Language")).inRoot(isDialog()).perform(click())
-            onView(withText("Follow system")).inRoot(isDialog()).perform(click())
+            clickDialogText("Language")
+            clickDialogText("Follow system")
             compose.waitForIdle()
             org.junit.Assert.assertTrue(AppCompatDelegate.getApplicationLocales().isEmpty)
         } finally {

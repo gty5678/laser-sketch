@@ -1,12 +1,19 @@
 package com.example.boschlaser
 
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.example.boschlaser.ui.*
 import org.junit.After
@@ -34,6 +41,17 @@ class HomeScreenInstrumentedTest {
         filterPhoto = "Photo filter fixture")
     private val style = HomeStyle(Color.Green, Color.Blue, Color.Green, Color.Gray, Color.White)
     private val deviceLabels = DeviceLabels("Device fixture", "Scan fixture", "Connect saved fixture", "Disconnect fixture")
+    private val projectLabels = ProjectLabels(
+        emptyTitle = "Empty fixture title", emptyAll = "Empty fixture message",
+        emptySketchTitle = "No sketches fixture", emptySketch = "Sketch empty fixture",
+        emptyPhotoTitle = "No photos fixture", emptyPhoto = "Photo empty fixture",
+        showAll = "Show all fixture", importAction = "Import project fixture",
+        loading = "Loading projects fixture", preview = "Project preview fixture",
+        rename = "Rename", delete = "Delete", export = "Export",
+        more = "More actions fixture", moreFor = "More actions for %1\$s",
+        sketchBadge = "Sketch badge fixture", photoBadge = "Photo badge fixture",
+    )
+    private val emptyProjects = HomeProjects(emptyList(), projectLabels)
 
     @Test fun topDownHomeShowsLastReadingFiltersProjectsAndDeviceManagement() {
         val shown = mutableStateOf(false)
@@ -52,7 +70,10 @@ class HomeScreenInstrumentedTest {
                     onMeasure = { actions += "measure" }, onOpenHistory = { actions += "history" },
                     onAddPhoto = { actions += "photo" }, onAddSketch = { actions += "sketch" },
                     onOpenDevice = { shown.value = true }, onDismissDevice = { shown.value = false },
-                    projects = { Text("Project list fixture") },
+                    projects = HomeProjects(
+                        cards = listOf(ProjectCardState("fixture", "Project list fixture", "Time", hasSketch = true)),
+                        labels = projectLabels,
+                    ),
                     device = { Text("Device panel fixture") }, deviceIcon = { Text("D") })
             }
         }
@@ -65,12 +86,12 @@ class HomeScreenInstrumentedTest {
         compose.onNodeWithText(labels.latestMeasurement).assertDoesNotExist()
         compose.onNodeWithText("1234.5 mm").assertIsDisplayed()
         compose.onNodeWithText(labels.measure).assertIsNotEnabled()
-        compose.onNodeWithText("Project list fixture").assertIsDisplayed()
+        compose.onNodeWithText("Project list fixture").assertExists()
         compose.onNodeWithTag("home-import-project").performClick()
         compose.onNodeWithTag("home-settings").performClick()
         compose.onNodeWithContentDescription(labels.history).performClick()
         compose.onNodeWithText(labels.filterSketch).performClick()
-        compose.onNodeWithText(labels.filterPhoto).performClick()
+        compose.onNodeWithText(labels.filterPhoto).performScrollTo().performClick()
         compose.onNodeWithContentDescription(labels.addPhoto).performClick()
         compose.onNodeWithContentDescription(labels.addSketch).performClick()
         compose.onNodeWithText("Device panel fixture").assertDoesNotExist()
@@ -99,7 +120,7 @@ class HomeScreenInstrumentedTest {
                     latestValue = "— mm", canMeasure = false, filter = ProjectFilter.ALL, onFilterChange = {},
                     onImport = {}, onSettings = {}, onMeasure = {}, onOpenHistory = {}, onAddPhoto = {},
                     onAddSketch = {}, onOpenDevice = {}, onDismissDevice = {},
-                    projects = {}, device = {}, deviceIcon = { Text("D") })
+                    projects = emptyProjects, device = {}, deviceIcon = { Text("D") })
             }
         }
         compose.onNodeWithText(labels.deviceDisconnected).assertIsDisplayed()
@@ -148,6 +169,37 @@ class HomeScreenInstrumentedTest {
         compose.onNodeWithTag("home-device-progress").assertDoesNotExist()
     }
 
+    @Test fun largeFontShortViewportKeepsBottomActionsFixedAndGridEntriesReachable() {
+        val cards = (1..6).map {
+            ProjectCardState("p$it", "Long project name $it", "Time fixture", hasSketch = true,
+                photoAssetIds = listOf("photo-$it"))
+        }
+        compose.setContent {
+            MaterialTheme {
+                CompositionLocalProvider(LocalDensity provides Density(1f, 2f)) {
+                    Box(Modifier.requiredSize(320.dp, 420.dp)) {
+                        HomeScreen(
+                            labels, style,
+                            devicePresentation = HomeDevicePresentation(), showDevice = false,
+                            latestValue = "123456.7 mm", canMeasure = false, filter = ProjectFilter.ALL,
+                            onFilterChange = {}, onImport = {}, onSettings = {}, onMeasure = {},
+                            onOpenHistory = {}, onAddPhoto = {}, onAddSketch = {}, onOpenDevice = {},
+                            onDismissDevice = {}, projects = HomeProjects(cards, projectLabels),
+                            device = {}, deviceIcon = {},
+                        )
+                    }
+                }
+            }
+        }
+        compose.onNodeWithTag("home-create-sketch").assertIsDisplayed()
+        compose.onNodeWithTag("home-create-photo").assertIsDisplayed()
+        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(1)
+        compose.onNodeWithTag("home-import-project").performScrollTo().assertIsDisplayed()
+        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(7)
+        compose.onNodeWithText("Long project name 6").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("home-create-sketch").assertIsDisplayed()
+    }
+
     @Test fun deviceSheetCancelDoesNotDisconnectOrRestartScanAndUpdatesLive() {
         val shown = mutableStateOf(false)
         val state = mutableStateOf(DeviceScreenState("Device status disconnected", "No saved fixture"))
@@ -158,7 +210,7 @@ class HomeScreenInstrumentedTest {
                     latestValue = "— mm", canMeasure = false, filter = ProjectFilter.ALL, onFilterChange = {},
                     onImport = {}, onSettings = {}, onMeasure = {}, onOpenHistory = {}, onAddPhoto = {},
                     onAddSketch = {}, onOpenDevice = { shown.value = true }, onDismissDevice = { shown.value = false },
-                    projects = {},
+                    projects = emptyProjects,
                     device = {
                         DeviceScreen(state.value, deviceLabels,
                             onScan = { actions += "scan" }, onConnectSaved = { actions += "saved" },
