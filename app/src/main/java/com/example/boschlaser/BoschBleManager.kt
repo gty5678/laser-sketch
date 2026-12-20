@@ -8,6 +8,17 @@ import com.example.boschlaser.shared.bosch.BoschLaserDevice
 import com.example.boschlaser.shared.measurement.MeasurementRecord
 import com.example.boschlaser.shared.measurement.LaserDevicePhase
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+
+/** Read-only typed projection of the existing transport/device state flows. */
+data class BleManagerState(
+    val transportPhase: BlePhase = BlePhase.DISCONNECTED,
+    val transportFailure: BleFailure? = null,
+    val devicePhase: LaserDevicePhase = LaserDevicePhase.DISCONNECTED,
+    val deviceFailure: BleFailure? = null,
+)
 
 /** Android host compatibility controller; protocol and GATT live below this boundary. */
 class BoschBleManager(context: Context, private val listener: Listener) {
@@ -21,6 +32,8 @@ class BoschBleManager(context: Context, private val listener: Listener) {
         fun onMeasurement(measurement: MeasurementRecord)
         fun onScanCandidates(devices: List<ScanCandidate>)
         fun onError(message: String)
+        fun onScanEmpty() {}
+        fun onBleFailure(reason: BleFailure) {}
     }
     private val appContext = context.applicationContext
     private val preferences = appContext.getSharedPreferences("bosch_glm", Context.MODE_PRIVATE)
@@ -32,9 +45,16 @@ class BoschBleManager(context: Context, private val listener: Listener) {
     val savedAddress: String? get() = preferences.getString("address", null)
     val savedName: String? get() = preferences.getString("name", null)
     val isConnected: Boolean get() = device.state.value.phase == LaserDevicePhase.READY
+    private val mutableConnectionState = MutableStateFlow(BleManagerState(
+        transport.state.value.phase, transport.state.value.failure,
+        device.state.value.phase, device.state.value.failure))
+    val connectionState = mutableConnectionState.asStateFlow()
     init {
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             transport.state.collect { state ->
+                mutableConnectionState.update {
+                    it.copy(transportPhase = state.phase, transportFailure = state.failure)
+                }
                 val resource = when (state.phase) {
                     BlePhase.SCANNING -> R.string.ble_scanning
                     BlePhase.CONNECTING -> R.string.ble_connecting
@@ -49,6 +69,9 @@ class BoschBleManager(context: Context, private val listener: Listener) {
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             var connectedId: String? = null
             device.state.collect { state ->
+                mutableConnectionState.update {
+                    it.copy(devicePhase = state.phase, deviceFailure = state.failure)
+                }
                 if (state.phase == LaserDevicePhase.READY && connectedId != state.deviceId) {
                     val current = transport.state.value.device ?: return@collect
                     connectedId = current.id
@@ -73,7 +96,7 @@ class BoschBleManager(context: Context, private val listener: Listener) {
         val devices = transport.scan { BoschLaserDevice.matches(it, savedAddress) }
         val matched = devices.firstOrNull { BoschLaserDevice.matches(it, savedAddress) }
         if (matched != null) device.connect(matched)
-        else if (devices.isEmpty()) status(R.string.ble_scan_empty)
+        else if (devices.isEmpty()) { status(R.string.ble_scan_empty); listener.onScanEmpty() }
         else {
             status(R.string.ble_choose_device)
             listener.onScanCandidates(devices.map { ScanCandidate(it.name ?: appContext.getString(R.string.ble_unnamed),
@@ -133,6 +156,7 @@ class BoschBleManager(context: Context, private val listener: Listener) {
             BleFailure.OVERFLOW -> R.string.ble_notification_overflow
             BleFailure.DISCONNECTED, BleFailure.NOT_CONNECTED -> R.string.ble_not_connected
         }
+        listener.onBleFailure(failure.reason)
         listener.onError(appContext.getString(resource))
     }
 }

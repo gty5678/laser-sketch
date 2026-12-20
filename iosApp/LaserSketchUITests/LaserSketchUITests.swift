@@ -267,13 +267,16 @@ final class LaserSketchUITests: XCTestCase {
         XCTAssertTrue(button("Back").waitForExistence(timeout: 10))
         button("Back").tap()
         XCTAssertTrue(button("New sketch").waitForExistence(timeout: 10))
-        let choices = [("简体中文", "语言", "新建草图"),
-                       ("繁體中文", "語言", "新建草圖"),
-                       ("日本語", "言語", "新規スケッチ"),
-                       ("한국어", "언어", "새 스케치"),
-                       ("English", "Language", "New sketch")]
+        let choices = [("简体中文", "语言", "设置", "新建草图"),
+                       ("繁體中文", "語言", "設定", "新建草圖"),
+                       ("日本語", "言語", "設定", "新規スケッチ"),
+                       ("한국어", "언어", "설정", "새 스케치"),
+                       ("English", "Language", "Settings", "New sketch")]
         var language = "Language"
-        for (choice, newLanguage, newSketch) in choices {
+        var settings = "Settings"
+        for (choice, newLanguage, newSettings, newSketch) in choices {
+            button(settings).tap()
+            XCTAssertTrue(button(language).waitForExistence(timeout: 5))
             button(language).tap()
             button(choice).tap()
             XCTAssertTrue(button(newSketch).waitForExistence(timeout: 5))
@@ -282,7 +285,9 @@ final class LaserSketchUITests: XCTestCase {
             XCTAssertTrue(button(newSketch).waitForExistence(timeout: 10))
             XCTAssertTrue(app.staticTexts["iOS regression"].exists)
             language = newLanguage
+            settings = newSettings
         }
+        button(settings).tap()
         button(language).tap()
         button("Follow system").tap()
         XCTAssertTrue(button("New sketch").waitForExistence(timeout: 5))
@@ -657,12 +662,26 @@ final class LaserSketchUITests: XCTestCase {
     func testSimulatorBluetoothScanReportsUnavailable() throws {
         XCTAssertTrue(button("Devices").waitForExistence(timeout: 15))
         button("Devices").tap()
+        XCTAssertTrue(button("Scan devices").waitForExistence(timeout: 5))
+        button("Close").tap()
+        XCTAssertTrue(button("Scan devices").waitForNonExistence(timeout: 5))
+        button("Devices").tap()
+        XCTAssertTrue(button("Scan devices").waitForExistence(timeout: 5))
         button("Scan devices").tap()
         XCTAssertTrue(app.staticTexts["Bluetooth is off or unavailable."].firstMatch.waitForExistence(timeout: 15))
+        if button("OK").waitForExistence(timeout: 2) { button("OK").tap() }
+        button("Close").tap()
+        XCTAssertTrue(button("Scan devices").waitForNonExistence(timeout: 5))
+        button("Devices").tap()
+        XCTAssertTrue(button("Scan devices").waitForExistence(timeout: 5))
     }
 
     func testMeasurementAndDevicePanelsAreReachableWithoutRequestingBluetooth() throws {
         XCTAssertTrue(button("New sketch").waitForExistence(timeout: 15))
+        let homeShot = XCTAttachment(screenshot: app.screenshot())
+        homeShot.name = "P0 home workbench"
+        homeShot.lifetime = .keepAlways
+        add(homeShot)
         button("Measurement history").tap()
         XCTAssertTrue(app.staticTexts["No measurements"].waitForExistence(timeout: 5))
         XCTAssertFalse(button("Measure").isEnabled)
@@ -671,5 +690,11 @@ final class LaserSketchUITests: XCTestCase {
         app.buttons["Devices"].firstMatch.tap()
         XCTAssertTrue(button("Scan devices").waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Disconnected"].exists)
+        let sheetShot = XCTAttachment(screenshot: app.screenshot())
+        sheetShot.name = "P0 device sheet"
+        sheetShot.lifetime = .keepAlways
+        add(sheetShot)
+        button("Close").tap()
+        XCTAssertTrue(button("Scan devices").waitForNonExistence(timeout: 5))
     }
 }

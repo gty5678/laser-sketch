@@ -200,6 +200,16 @@
 "color_brightness" = "Brightness";
 "app_settings" = "Settings";
 "app_language" = "Language";
+"home_brand" = "Laser-Sketch";
+"home_device_disconnected" = "Disconnected";
+"home_device_scanning" = "Scanning";
+"home_device_connecting" = "Connecting";
+"home_device_reconnecting" = "Reconnecting";
+"home_device_ready" = "Ready";
+"home_device_permission" = "Permission needed";
+"home_device_bluetooth_off" = "Bluetooth off";
+"home_device_error" = "Connection error";
+"projects" = "Projects";
 "language_system" = "Follow system";
 "language_zh_hans" = "简体中文";
 "language_zh_hant" = "繁體中文";

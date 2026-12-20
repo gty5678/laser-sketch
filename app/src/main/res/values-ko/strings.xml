@@ -372,6 +372,15 @@
     <string name="annotation_color_brightness">명도</string>
     <string name="app_settings">설정</string>
     <string name="app_language">언어</string>
+    <string name="home_brand">Laser-Sketch</string>
+    <string name="home_device_disconnected">연결 안 됨</string>
+    <string name="home_device_scanning">검색 중</string>
+    <string name="home_device_connecting">연결 중</string>
+    <string name="home_device_reconnecting">다시 연결 중</string>
+    <string name="home_device_ready">준비 완료</string>
+    <string name="home_device_permission">권한 필요</string>
+    <string name="home_device_bluetooth_off">Bluetooth 꺼짐</string>
+    <string name="home_device_error">연결 오류</string>
     <string name="language_system">시스템 설정 따르기</string>
     <string name="language_zh_hans">简体中文</string>
     <string name="language_zh_hant">繁體中文</string>

@@ -372,6 +372,15 @@
     <string name="annotation_color_brightness">明度</string>
     <string name="app_settings">設定</string>
     <string name="app_language">語言</string>
+    <string name="home_brand">Laser-Sketch</string>
+    <string name="home_device_disconnected">未連線</string>
+    <string name="home_device_scanning">掃描中</string>
+    <string name="home_device_connecting">連線中</string>
+    <string name="home_device_reconnecting">重連中</string>
+    <string name="home_device_ready">已就緒</string>
+    <string name="home_device_permission">需要權限</string>
+    <string name="home_device_bluetooth_off">藍芽已關閉</string>
+    <string name="home_device_error">連線異常</string>
     <string name="language_system">跟隨系統</string>
     <string name="language_zh_hans">简体中文</string>
     <string name="language_zh_hant">繁體中文</string>

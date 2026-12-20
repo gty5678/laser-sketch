@@ -142,6 +142,18 @@ private fun IosApplication(platform: IosPlatform, services: IosAppServices) {
                     val records by services.measurements.records.collectAsState()
                     val device by services.device.state.collectAsState()
                     val transport by services.transport.state.collectAsState()
+                    val busy by services.busy.collectAsState()
+                    val connectionFailure by services.connectionFailure.collectAsState()
+                    val connectionRequested by services.connectionRequested.collectAsState()
+                    val presentation = remember(transport, device, busy, connectionRequested, connectionFailure) {
+                        projectHomeDevice(HomeDeviceInput(
+                            bluetooth = transport.phase, transportFailure = transport.failure,
+                            device = device.phase, deviceFailure = device.failure,
+                            connectionFailure = connectionFailure, busy = busy,
+                            connectionRequested = connectionRequested, deviceName = transport.device?.name,
+                            hasSavedDevice = false, permissionsGranted = true,
+                            allowScanWhenReady = false, allowDisconnectWhileActive = true))
+                    }
                     val catalog = remember(projects) { projects.map { it.toCatalogEntry() } }
                     val projected = remember(catalog, projectFilter) { projectCatalogProjection(catalog, projectFilter) }
                     val cards = projected.map { ProjectCardState(it.info.id, it.info.name, iosUpdatedLabel(it.info.updatedAt),
@@ -152,32 +164,41 @@ private fun IosApplication(platform: IosPlatform, services: IosAppServices) {
                     HomeScreen(
                         labels = HomeLabels(
                             importProject = label("import_project"), addPhoto = label("add_photo"),
-                            addSketch = label("new_sketch"), device = label("devices"), language = label("app_language"),
+                            addSketch = label("new_sketch"), device = label("devices"),
+                            settings = label("app_settings"), close = label("close"), brand = label("home_brand"),
+                            deviceDisconnected = label("home_device_disconnected"),
+                            deviceScanning = label("home_device_scanning"),
+                            deviceConnecting = label("home_device_connecting"),
+                            deviceReconnecting = label("home_device_reconnecting"),
+                            deviceReady = label("home_device_ready"),
+                            devicePermission = label("home_device_permission"),
+                            deviceBluetoothOff = label("home_device_bluetooth_off"),
+                            deviceError = label("home_device_error"),
                             latestMeasurement = label("latest_reading"), lastMeasurement = label("last_reading"),
                             measure = label("measure"), history = label("measurement_history"), projects = label("projects"),
                             filterAll = label("filter_all"), filterSketch = label("filter_sketch"),
                             filterPhoto = label("filter_photo")),
-                        style = HomeStyle(colors.primary, colors.secondary, colors.primary, colors.outline, colors.onPrimary),
-                        connected = device.phase == LaserDevicePhase.READY,
-                        deviceStatus = label("ble_phase_${transport.phase.name.lowercase()}"),
-                        deviceName = transport.device?.name.orEmpty(),
+                        style = HomeStyle(colors.primary, colors.primary, colors.primary, colors.outline, colors.onPrimary),
+                        devicePresentation = presentation,
                         showDevice = deviceExpanded,
                         latestValue = records.lastOrNull()?.let { millimeters(it.measurement.valueMm) }
                             ?: label("measurement_distance_empty"),
                         canMeasure = device.phase == LaserDevicePhase.READY,
                         filter = projectFilter, onFilterChange = { projectFilter = it },
-                        onImport = { platform.importProject(onError = { error = label("import_error") }, onResult = { bytes -> work {
+                        onImport = { deviceExpanded = false; platform.importProject(onError = { error = label("import_error") }, onResult = { bytes -> work {
                             current = withContext(Dispatchers.Default) { store.import(bytes) }; route = "detail"; reload()
                         } }) },
-                        onLanguage = { languageChooser = true },
+                        onSettings = { deviceExpanded = false; appSettings = true },
                         onMeasure = { services.run { services.device.measure() } },
-                        onOpenHistory = { showMeasurements = true },
-                        onAddPhoto = { addPhoto(null) },
-                        onAddSketch = { name = ""; naming = "" },
-                        onToggleDevice = { deviceExpanded = !deviceExpanded },
+                        onOpenHistory = { deviceExpanded = false; showMeasurements = true },
+                        onAddPhoto = { deviceExpanded = false; addPhoto(null) },
+                        onAddSketch = { deviceExpanded = false; name = ""; naming = "" },
+                        onOpenDevice = { deviceExpanded = true },
+                        onDismissDevice = { deviceExpanded = false },
                         projects = {
                             ProjectScreen(cards, projectLabels,
                                 onOpen = { id ->
+                                    deviceExpanded = false
                                     val selected = projects.firstOrNull { it.manifest.projectId == id }
                                     if (selected != null) when (val destination = projectOpenRoute(selected.toCatalogEntry(), projectFilter)) {
                                         ProjectOpenRoute.SketchDirect -> { current = selected; route = "sketch" }
@@ -190,12 +211,12 @@ private fun IosApplication(platform: IosPlatform, services: IosAppServices) {
                                         ProjectOpenRoute.None -> Unit
                                     }
                                 },
-                                onRename = { id -> name = projects.first { it.manifest.projectId == id }.manifest.name; naming = id },
-                                onDelete = { deleting = it },
+                                onRename = { id -> deviceExpanded = false; name = projects.first { it.manifest.projectId == id }.manifest.name; naming = id },
+                                onDelete = { deviceExpanded = false; deleting = it },
                                 onExport = { id -> work { platform.share(withContext(Dispatchers.Default) { store.export(store.load(id)) }, "lsk") } },
                                 thumbnail = { card -> projects.firstOrNull { it.manifest.projectId == card.id }?.let { IosProjectThumbnail(it, store) } })
                         },
-                        device = { IosDevicePanel(services) },
+                        device = { IosDevicePanel(services, presentation) },
                         deviceIcon = { DrawingIcon("device") },
                     )
                 }

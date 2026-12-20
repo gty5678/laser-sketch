@@ -1,28 +1,103 @@
 package com.example.boschlaser.ui
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
 import com.example.boschlaser.shared.ble.BlePhase
 import com.example.boschlaser.shared.measurement.LaserDevicePhase
 import com.example.boschlaser.shared.measurement.MeasurementCsv
 
+internal fun iosHomeDeviceDetailLabel(detail: HomeDeviceDetail): String = when (detail) {
+    HomeDeviceDetail.NONE, HomeDeviceDetail.DISCONNECTED, HomeDeviceDetail.NO_SAVED_DEVICE ->
+        label("ble_phase_disconnected")
+    HomeDeviceDetail.SCANNING -> label("ble_phase_scanning")
+    HomeDeviceDetail.CONNECTING, HomeDeviceDetail.TRYING_DEVICE, HomeDeviceDetail.CHOOSING_DEVICE,
+    HomeDeviceDetail.RECONNECTING, HomeDeviceDetail.PERMISSION_GRANTED -> label("ble_phase_connecting")
+    HomeDeviceDetail.DISCOVERING -> label("ble_phase_discovering")
+    HomeDeviceDetail.CONNECTED_INITIALIZING -> label("ble_phase_connected")
+    HomeDeviceDetail.SUBSCRIBING -> label("ble_phase_subscribing")
+    HomeDeviceDetail.READY -> label("ble_phase_ready")
+    HomeDeviceDetail.RECONNECT_TIMEOUT, HomeDeviceDetail.TIMEOUT -> label("ble_timeout")
+    HomeDeviceDetail.PERMISSION_NEEDED -> label("ble_permission")
+    HomeDeviceDetail.BLUETOOTH_OFF -> label("ble_disabled")
+    HomeDeviceDetail.SCAN_EMPTY, HomeDeviceDetail.SCAN_FAILED -> label("ble_scan")
+    HomeDeviceDetail.CONNECT_FAILED -> label("ble_connect")
+    HomeDeviceDetail.DEVICE_DISCONNECTED, HomeDeviceDetail.CONNECTION_CLOSED -> label("ble_disconnected")
+    HomeDeviceDetail.SERVICE_MISSING -> label("ble_service")
+    HomeDeviceDetail.SUBSCRIBE_FAILED -> label("ble_subscribe")
+    HomeDeviceDetail.WRITE_FAILED -> label("ble_write")
+    HomeDeviceDetail.NOT_CONNECTED -> label("ble_not_connected")
+    HomeDeviceDetail.INVALID_DEVICE -> label("ble_invalid_device")
+    HomeDeviceDetail.OVERFLOW -> label("ble_overflow")
+}
+
 @Composable
-internal fun IosDevicePanel(services: IosAppServices) {
+internal fun IosDevicePanel(services: IosAppServices, presentation: HomeDevicePresentation) {
     val state by services.transport.state.collectAsState()
     val device by services.device.state.collectAsState()
     val found by services.transport.found.collectAsState()
     val busy by services.busy.collectAsState()
-    val connectionFailure by services.connectionFailure.collectAsState()
     val connectionRequested by services.connectionRequested.collectAsState()
-    Column {
-        Text(label("devices"), style = MaterialTheme.typography.titleLarge)
-        Text(label("ble_phase_${state.phase.name.lowercase()}"))
-        (state.failure ?: connectionFailure)?.let { Text(label("ble_${it.name.lowercase()}"), color = MaterialTheme.colorScheme.error) }
-        Text(state.device?.name.orEmpty())
-        Button(enabled = !busy && device.phase != LaserDevicePhase.READY, onClick = services::scan) { Text(label("scan")) }
-        OutlinedButton(enabled = state.phase != BlePhase.DISCONNECTED || busy || connectionRequested, onClick = services::disconnect) { Text(label("disconnect")) }
-        found.forEach { target -> Button(enabled = !busy, onClick = { services.connect(target) }) { Text(target.name ?: label("bosch_device")) } }
+    val errorPhase = presentation.phase == HomeDevicePhase.PERMISSION_DENIED ||
+        presentation.phase == HomeDevicePhase.BLUETOOTH_OFF || presentation.phase == HomeDevicePhase.ERROR
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Surface(Modifier.fillMaxWidth().testTag("device-status-card"), shape = RoundedCornerShape(12.dp),
+            color = if (presentation.ready) UiTokens.SelectedContainer else UiTokens.Neutral) {
+            Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(iosHomeDeviceDetailLabel(presentation.detailStatus),
+                    modifier = Modifier.testTag("device-status"), style = MaterialTheme.typography.titleMedium,
+                    color = when {
+                        errorPhase -> UiTokens.Danger
+                        presentation.ready -> UiTokens.OnSelectedContainer
+                        else -> UiTokens.OnSurface
+                    })
+                val name = state.device?.name.orEmpty()
+                val address = state.device?.id.orEmpty()
+                if (name.isNotBlank() || address.isNotBlank()) {
+                    Text(listOf(name, address).filter { it.isNotBlank() }.joinToString(" · "),
+                        modifier = Modifier.testTag("device-name"), style = MaterialTheme.typography.bodyMedium,
+                        color = UiTokens.SecondaryText)
+                }
+            }
+        }
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val stacked = maxWidth < 360.dp || LocalDensity.current.fontScale > 1.3f
+            val scan: @Composable (Modifier) -> Unit = { modifier ->
+                if (device.phase == LaserDevicePhase.READY) {
+                    OutlinedButton(enabled = !busy && device.phase != LaserDevicePhase.READY, onClick = services::scan,
+                        modifier = modifier.heightIn(min = 48.dp).testTag("device-scan")) { Text(label("scan"), maxLines = 2) }
+                } else {
+                    Button(enabled = !busy && device.phase != LaserDevicePhase.READY, onClick = services::scan,
+                        modifier = modifier.heightIn(min = 48.dp).testTag("device-scan")) { Text(label("scan"), maxLines = 2) }
+                }
+            }
+            val disconnect: @Composable (Modifier) -> Unit = { modifier ->
+                OutlinedButton(enabled = state.phase != BlePhase.DISCONNECTED || busy || connectionRequested,
+                    onClick = services::disconnect,
+                    modifier = modifier.heightIn(min = 48.dp).testTag("device-disconnect")) { Text(label("disconnect"), maxLines = 2) }
+            }
+            if (stacked) {
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    scan(Modifier.fillMaxWidth())
+                    disconnect(Modifier.fillMaxWidth())
+                }
+            } else {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    scan(Modifier.weight(1f))
+                    disconnect(Modifier.weight(1f))
+                }
+            }
+        }
+        found.forEach { target ->
+            Button(enabled = !busy, onClick = { services.connect(target) }, modifier = Modifier.fillMaxWidth()) {
+                Text(target.name ?: label("bosch_device"), maxLines = 1)
+            }
+        }
     }
 }
 
