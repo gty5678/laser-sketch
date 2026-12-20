@@ -44,6 +44,7 @@ private fun IosApplication(platform: IosPlatform, services: IosAppServices) {
     var showMeasurements by remember { mutableStateOf(false) }
     var deviceExpanded by remember { mutableStateOf(false) }
     var projectFilter by remember { mutableStateOf(ProjectFilter.ALL) }
+    var photoChooser by remember { mutableStateOf<Pair<String, List<String>>?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     val serviceError by services.failure.collectAsState()
     var naming by remember { mutableStateOf<String?>(null) }
@@ -177,18 +178,16 @@ private fun IosApplication(platform: IosPlatform, services: IosAppServices) {
                         projects = {
                             ProjectScreen(cards, projectLabels,
                                 onOpen = { id ->
-                                    val selected = projects.first { it.manifest.projectId == id }
-                                    when (projectFilter) {
-                                        ProjectFilter.SKETCH -> { current = selected; route = "sketch" }
-                                        ProjectFilter.PHOTO -> {
-                                            current = selected
-                                            val photos = selected.annotations.keys.toList()
-                                            if (photos.size > 1) route = "detail" else {
-                                                photo = photos.firstOrNull(); isNewPhoto = false
-                                                route = if (photo != null) "photo" else "detail"
-                                            }
+                                    val selected = projects.firstOrNull { it.manifest.projectId == id }
+                                    if (selected != null) when (val destination = projectOpenRoute(selected.toCatalogEntry(), projectFilter)) {
+                                        ProjectOpenRoute.SketchDirect -> { current = selected; route = "sketch" }
+                                        is ProjectOpenRoute.Detail -> { current = selected; route = "detail" }
+                                        is ProjectOpenRoute.PhotoOnly -> {
+                                            if (destination.assetIds.size == 1) {
+                                                current = selected; photo = destination.assetIds.single(); isNewPhoto = false; route = "photo"
+                                            } else photoChooser = destination.projectId to destination.assetIds
                                         }
-                                        ProjectFilter.ALL -> { current = selected; route = "detail" }
+                                        ProjectOpenRoute.None -> Unit
                                     }
                                 },
                                 onRename = { id -> name = projects.first { it.manifest.projectId == id }.manifest.name; naming = id },
@@ -201,6 +200,27 @@ private fun IosApplication(platform: IosPlatform, services: IosAppServices) {
                     )
                 }
             }
+        }
+        photoChooser?.let { (projectId, assetIds) ->
+            AlertDialog(onDismissRequest = { photoChooser = null }, title = { Text(label("project_photo_choose")) },
+                text = {
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                        assetIds.forEachIndexed { index, assetId ->
+                            val source = projects.firstOrNull { it.manifest.projectId == projectId }
+                            val position = source?.annotations?.keys?.toList()?.indexOf(assetId)
+                                ?.takeIf { it >= 0 }?.plus(1) ?: (index + 1)
+                            TextButton(onClick = {
+                                photoChooser = null
+                                val selected = projects.firstOrNull { it.manifest.projectId == projectId }
+                                if (selected == null) error = label("operation_failed")
+                                else {
+                                    current = selected; photo = assetId; isNewPhoto = false; route = "photo"
+                                }
+                            }) { Text(label("photo_number").replace("%s", position.toString())) }
+                        }
+                    }
+                }, confirmButton = {},
+                dismissButton = { TextButton(onClick = { photoChooser = null }) { Text(label("cancel")) } })
         }
         if (appSettings) AlertDialog(onDismissRequest = { appSettings = false },
             title = { Text(label("app_settings")) },

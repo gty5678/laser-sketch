@@ -137,6 +137,40 @@ class DimensionMeasurementWaitTest {
         assertEquals(1600.0, retry.receivedValueMm)
     }
 
+    @Test fun waitAcceptsOnlySharedDistanceInputRangeAndKeepsDraftForInvalidValues() {
+        val waiting = startDimensionWait(target, currentSequence = 0L, knownIds = emptyList())
+        var sequence = 1L
+        for (invalid in listOf(0.0, 0.5, 1_000_001.0, Double.NaN, Double.POSITIVE_INFINITY)) {
+            val update = onDimensionWaitOutcome(waiting.copy(nextExpectedSequence = sequence), saved(sequence, "bad-$sequence", invalid))
+            assertEquals(DimensionWaitError.INVALID_VALUE, update.error, "value=$invalid")
+            assertTrue(update.state.waiting)
+            assertNull(update.receivedValueMm)
+            assertNull(update.state.received)
+            sequence++
+        }
+        val low = onDimensionWaitOutcome(waiting, saved(1L, "min", 1.0))
+        assertEquals(1.0, low.receivedValueMm)
+        val highWaiting = startDimensionWait(target, currentSequence = 0L, knownIds = emptyList())
+        val high = onDimensionWaitOutcome(highWaiting, saved(1L, "max", 1_000_000.0))
+        assertEquals(1_000_000.0, high.receivedValueMm)
+    }
+
+    @Test fun overflowExplicitlyTerminatesActiveWaitWithRetryErrorAndDoesNotConsumeLaterReadings() {
+        val waiting = startDimensionWait(target, currentSequence = 0L, knownIds = emptyList(), overflowCount = 5L)
+        val same = onDimensionWaitOverflow(waiting, 5L)
+        assertTrue(same.state.waiting)
+        val buffered = onDimensionWaitOutcome(waiting, saved(2L, "out-of-order", 2000.0)).state
+        val overflowed = onDimensionWaitOverflow(buffered, 6L)
+        assertEquals(DimensionWaitError.BUFFER_OVERFLOW, overflowed.error)
+        assertFalse(overflowed.state.waiting)
+        assertNull(overflowed.state.target)
+        assertNull(overflowed.receivedValueMm)
+        assertTrue(overflowed.state.pending.isEmpty())
+        val after = onDimensionWaitOutcome(overflowed.state, saved(1L, "late", 1000.0))
+        assertNull(after.receivedValueMm)
+        assertTrue(clearDimensionWait(overflowed.state).error == null)
+    }
+
     @Test fun manualEditCancelAndReconnectClearWaitingWithoutAutoRestore() {
         val waiting = startDimensionWait(target, currentSequence = 0L, knownIds = emptyList())
         val received = onDimensionWaitOutcome(waiting, saved(1L, "first", 1000.0)).state

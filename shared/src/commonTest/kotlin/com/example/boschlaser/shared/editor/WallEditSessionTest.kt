@@ -7,6 +7,56 @@ import com.example.boschlaser.shared.model.*
 import kotlin.test.*
 
 class WallEditSessionTest {
+    @Test fun undoAndExitDiscardOnlyTemporaryWallInput() {
+        for (operation in WallEditOperation.entries) {
+            val editor = SketchEditor()
+            assertTrue(editor.execute(com.example.boschlaser.shared.command.AddWallCommand(horizontal)))
+            val drawn = editor.document
+            editor.startWallEdit(operation)
+            editor.pickWallEdit(horizontal.id, horizontal.start)
+            assertTrue(editor.canUndoPlacement)
+            assertTrue(editor.undoPlacement())
+            assertEquals(drawn, editor.document)
+            assertEquals(WallEditSession(operation), editor.state.wallEditSession)
+            assertNull(editor.state.selection)
+            assertFalse(editor.canRedo)
+            editor.pickWallEdit(horizontal.id, horizontal.start)
+            editor.setTool(ToolType.SELECT)
+            assertNull(editor.state.selection)
+            assertNull(editor.state.wallEditSession)
+            editor.startWallEdit(operation)
+            editor.pickWallEdit(horizontal.id, horizontal.start)
+            editor.stopWallEdit()
+            assertNull(editor.state.selection)
+            assertTrue(editor.undoPlacement())
+            assertTrue(editor.document.walls.isEmpty())
+        }
+    }
+
+    @Test fun viewportInterruptionAndUndoDiscardPreviewWithoutTouchingHistory() {
+        val diagonal = vertical.copy(start = Vec2(500.0, -1000.0), end = Vec2(1500.0, 1000.0))
+        val original = document(horizontal, diagonal)
+        for (operation in WallEditOperation.entries) {
+            val editor = SketchEditor(original)
+            editor.startWallEdit(operation)
+            editor.pickWallEdit(horizontal.id, Vec2(200.0, 0.0))
+            assertTrue(editor.canUndoPlacement)
+            assertTrue(editor.previewWallEdit(diagonal.end, 20.0))
+            editor.interruptPointerForViewportChange()
+            assertEquals(original, editor.renderDocument)
+            assertEquals(horizontal.id, editor.state.wallEditSession?.first?.wallId)
+            assertTrue(editor.previewWallEdit(diagonal.end, 20.0))
+            assertTrue(editor.undoPlacement())
+            assertEquals(original, editor.renderDocument)
+            assertFalse(editor.state.wallEditPreviewing)
+            assertTrue(editor.state.wallEditRemovedParts.isEmpty())
+            assertNull(editor.state.selection)
+            assertEquals(WallEditSession(operation), editor.state.wallEditSession)
+            assertFalse(editor.canUndoPlacement)
+            assertFalse(editor.canRedo)
+        }
+    }
+
     @Test fun secondPickPreviewDoesNotCommitAndCancellationRestoresTheOriginal() {
         val original = document(horizontal, vertical)
         val editor = SketchEditor(original)

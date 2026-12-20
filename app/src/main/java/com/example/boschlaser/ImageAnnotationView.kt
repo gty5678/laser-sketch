@@ -15,6 +15,12 @@ import com.example.boschlaser.ui.drawAnnotationScene
 import com.example.boschlaser.shared.geometry.Vec2
 import com.example.boschlaser.ui.AnnotationControlStyle
 import com.example.boschlaser.ui.PhotoDrawingViewport
+import com.example.boschlaser.ui.PhotoViewportState
+import com.example.boschlaser.ui.twoPointerNavigationUpdate
+import com.example.boschlaser.ui.AnnotationDraftApplyResult
+import com.example.boschlaser.ui.AnnotationPropertyDraft
+import com.example.boschlaser.ui.AnnotationPropertyUnits
+import com.example.boschlaser.ui.applyAnnotationPropertyDraft
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.Modifier
@@ -29,7 +35,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableIntStateOf
 import com.example.boschlaser.ui.AnnotationCanvas
 import com.example.boschlaser.ui.AnnotationCanvasSnapshot
-import com.example.boschlaser.ui.fitPhotoViewport
 
 import android.content.Context
 import android.graphics.Bitmap
@@ -39,6 +44,8 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.util.AttributeSet
 import android.view.MotionEvent
+import android.view.ViewConfiguration
+import kotlin.math.hypot
 
 data class DimensionMark(
     val startX: Float,
@@ -88,7 +95,7 @@ sealed class AnnotationSelection {
 }
 
 /** Presentation metadata is explicit; the host never infers behavior from translated text. */
-data class AnnotationNotice(val text: String, val showToast: Boolean = false)
+data class AnnotationNotice(val text: String, val showToast: Boolean = false, val error: Boolean = false)
 
 class ImageAnnotationView @JvmOverloads constructor(
     context: Context,
@@ -101,7 +108,7 @@ class ImageAnnotationView @JvmOverloads constructor(
     }
 
     private var bitmap: Bitmap? = null
-    private val editor = AnnotationEditor()
+    private val editor = AnnotationEditor().apply { setMode(AnnotationMode.MOVE) }
     private var projectedDocument: AnnotationDocument? = null
     private var projectedState = AnnotationState()
     private fun renderState(): AnnotationState {
@@ -115,7 +122,7 @@ class ImageAnnotationView @JvmOverloads constructor(
     private val textMarks get() = renderState().texts
     private val angleMarks get() = renderState().angles
     private val areaMarks get() = renderState().areas
-    private val imageRect = RectF()
+    private var viewportState = PhotoViewportState()
     private val selectedIndex get() = selectedAnnotationIndex(AnnotationKind.DIMENSION)
     private val selectedTextIndex get() = selectedAnnotationIndex(AnnotationKind.TEXT)
     private val selectedAngleIndex get() = selectedAnnotationIndex(AnnotationKind.ANGLE)
@@ -131,6 +138,7 @@ class ImageAnnotationView @JvmOverloads constructor(
     var onAnnotationCreated: ((AnnotationMode) -> Unit)? = null
     var onCanvasTouched: (() -> Unit)? = null
     var onManipulationStarted: (() -> Unit)? = null
+    var onEditorChanged: (() -> Unit)? = null
     var defaultDimensionLabel: String = ""
 
     private val imagePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
@@ -144,9 +152,29 @@ class ImageAnnotationView @JvmOverloads constructor(
         color = Color.WHITE
         style = Paint.Style.FILL
     }
+
+    // Gesture arbitration shared by all tool modes.
+    private var gestureActive = false
+    private var gestureMode = AnnotationMode.MOVE
+    private var activePointerId = -1
+    private var downScreen = Vec2(0.0, 0.0)
+    private var gestureStartViewport: PhotoViewportState? = null
+    private var downInsidePhoto = false
+    private var armedDragTarget: AnnotationSelectionTarget? = null
+    private var pendingTapTarget: AnnotationSelectionTarget? = null
+    private var dragStartedNotified = false
+    private var navigated = false
+    private var multiTouch = false
+    private var navigationPreviousCentroid: Vec2? = null
+    private var navigationPreviousDistance = 0.0
+    private val touchSlop by lazy { ViewConfiguration.get(context).scaledTouchSlop.toDouble() }
+
     fun setBitmap(value: Bitmap) {
         bitmap = value
         editor.restore(AnnotationDocument())
+        viewportState = PhotoViewportState()
+        if (width > 0 && height > 0) syncCanvasSize(Vec2(width.toDouble(), height.toDouble()))
+        resetGesture()
         clearSelection()
         resetMagnifier()
         clearPreview()
@@ -157,13 +185,21 @@ class ImageAnnotationView @JvmOverloads constructor(
 
     fun snapshotState(): AnnotationState = renderState()
     fun snapshotDocument() = editor.document
+    fun selectedCoreAnnotation(): CoreAnnotation? =
+        editor.state.selection?.annotationId?.let { editor.document.annotations[it] }
+    fun selectedPointIndex(): Int? = editor.state.selection?.pointIndex
     internal fun photoToScreen(point: PhotoPoint): SketchPoint {
-        bitmap?.let(::calculateImageRect)
-        return SketchPoint(imageRect.left + point.x.toFloat() * imageRect.width(), imageRect.top + point.y.toFloat() * imageRect.height())
+        currentViewport()?.let { viewport ->
+            val screen = viewport.screen(point)
+            return SketchPoint(screen.x.toFloat(), screen.y.toFloat())
+        }
+        return SketchPoint(0f, 0f)
     }
 
     fun cancelGesture() {
         editor.cancelEdit()
+        editor.cancelDimension()
+        resetGesture()
         resetMagnifier()
         clearPreview()
         notifySelectionChanged()
@@ -174,6 +210,7 @@ class ImageAnnotationView @JvmOverloads constructor(
 
     fun restoreDocument(document: AnnotationDocument) {
         editor.restore(document)
+        resetGesture()
         clearSelection()
         resetMagnifier()
         clearPreview()
@@ -191,6 +228,7 @@ class ImageAnnotationView @JvmOverloads constructor(
     fun setMode(value: AnnotationMode, preserveSelection: Boolean = false) {
         if (mode == value) return
         editor.setMode(value, preserveSelection)
+        resetGesture()
         resetMagnifier()
         clearPreview()
         notifySelectionChanged()
@@ -251,13 +289,50 @@ class ImageAnnotationView @JvmOverloads constructor(
         return true
     }
 
+    /** Applies one page-bound property draft to the original annotation; equal values do not write. */
+    fun applyPropertyDraft(draft: AnnotationPropertyDraft, pageSession: Long,
+        units: AnnotationPropertyUnits): AnnotationDraftApplyResult {
+        val result = applyAnnotationPropertyDraft(editor, draft, editor.state.selection?.annotationId,
+            pageSession, units)
+        if (result == AnnotationDraftApplyResult.APPLIED) {
+            notifySelectionChanged()
+            requestRender()
+        }
+        return result
+    }
+
     fun undo(): Boolean {
+        if (editor.state.drag != null) {
+            editor.cancelEdit()
+            resetMagnifier()
+            notifySelectionChanged()
+            requestRender()
+            return true
+        }
+        if (editor.hasPendingCreation) {
+            if (!editor.undoPendingCreation()) return false
+            resetMagnifier()
+            requestRender()
+            return true
+        }
         if (!editor.undo()) return false
-        clearSelection()
+        resetMagnifier()
         notifySelectionChanged()
         requestRender()
         return true
     }
+
+    fun redo(): Boolean {
+        if (editor.state.drag != null || editor.hasPendingCreation) return false
+        if (!editor.redo()) return false
+        resetMagnifier()
+        notifySelectionChanged()
+        requestRender()
+        return true
+    }
+
+    fun canUndo(): Boolean = editor.canUndo || editor.hasPendingCreation || editor.state.drag != null
+    fun canRedo(): Boolean = editor.canRedo && editor.state.drag == null && !editor.hasPendingCreation
 
     fun deleteSelected(): Boolean {
         when {
@@ -277,7 +352,7 @@ class ImageAnnotationView @JvmOverloads constructor(
 
     fun finishArea(): Boolean {
         if (!editor.finishArea(UUID.randomUUID().toString(), context.getColor(R.color.annotation_color_red))) {
-            notifyMessage(context.getString(R.string.annotation_area_minimum), showToast = true)
+            notifyMessage(context.getString(R.string.annotation_area_minimum), showToast = true, error = true)
             return false
         }
         notifySelectionChanged()
@@ -289,7 +364,8 @@ class ImageAnnotationView @JvmOverloads constructor(
     fun insertSelectedAreaPoint(): Boolean {
         val target = editor.state.selection ?: return false
         val area = editor.renderDocument.annotations[target.annotationId] as? AreaAnnotation ?: return false
-        val edge = target.pointIndex ?: 0
+        val edge = target.pointIndex ?: return false
+        if (edge !in area.points.indices) return false
         if (!edit(InsertAreaMidpointCommand(area.id, edge))) return false
         editor.select(AnnotationSelectionTarget(area.id, edge + 1))
         notifySelectionChanged()
@@ -338,17 +414,24 @@ class ImageAnnotationView @JvmOverloads constructor(
     }
 
     private fun drawAnnotationsForExport(canvas: Canvas, rect: RectF, scale: Float) {
-        drawScene(canvas, rect, scale, AnnotationSceneState(), showControls = false, showPreviews = false)
+        val style = annotationSceneStyle()
+        val labels = annotationSceneLabels()
+        sharedDrawing.draw(canvas, drawingDensity()) {
+            // Export always uses the confirmed document, never an active drag/edit draft.
+            drawAnnotationScene(editor.document, rect.photoViewport(), scale.toDouble(), AnnotationSceneState(),
+                style, textPainter, labels, showControls = false, showPreviews = false)
+        }
     }
 
     private fun requestRender() {
         renderGeneration.intValue++
         invalidate()
+        onEditorChanged?.invoke()
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
-        bitmap?.let(::calculateImageRect)
+        if (w > 0 && h > 0) syncCanvasSize(Vec2(w.toDouble(), h.toDouble()))
         requestRender()
     }
 
@@ -357,11 +440,8 @@ class ImageAnnotationView @JvmOverloads constructor(
     override fun Content() {
         AnnotationCanvas(snapshot = { sizePx ->
             renderGeneration.intValue // Observe edits during drawing without rebuilding the host tree.
-            val viewport = bitmap?.let { source ->
-                fitPhotoViewport(sizePx, Vec2(source.width.toDouble(), source.height.toDouble())).also {
-                    imageRect.set(it.left.toFloat(), it.top.toFloat(), (it.left + it.width).toFloat(), (it.top + it.height).toFloat())
-                }
-            }
+            syncCanvasSize(sizePx)
+            val viewport = viewportState.viewport()
             AnnotationCanvasSnapshot(editor.renderDocument, viewport, drawingSceneState(), annotationSceneStyle(),
                 annotationSceneLabels(), androidx.compose.ui.graphics.Color(context.getColor(R.color.white)),
                 context.getString(R.string.annotation_photo_empty_hint),
@@ -380,135 +460,351 @@ class ImageAnnotationView @JvmOverloads constructor(
             .testTag("annotation-canvas").pointerInteropFilter { onTouchEvent(it) })
     }
 
+    private fun syncCanvasSize(sizePx: Vec2) {
+        val source = bitmap ?: return
+        if (sizePx.x <= 0.0 || sizePx.y <= 0.0) return
+        val photoSize = Vec2(source.width.toDouble(), source.height.toDouble())
+        viewportState = if (viewportState.canvasSize.x <= 0.0 || viewportState.canvasSize.y <= 0.0) {
+            PhotoViewportState.fit(sizePx, photoSize)
+        } else if (viewportState.canvasSize != sizePx || viewportState.photoSize != photoSize) {
+            viewportState.refit(sizePx, photoSize)
+        } else viewportState
+    }
+
+    private fun currentViewport(): PhotoDrawingViewport? {
+        val source = bitmap ?: return null
+        if (viewportState.canvasSize.x <= 0.0 && width > 0 && height > 0) {
+            viewportState = PhotoViewportState.fit(Vec2(width.toDouble(), height.toDouble()),
+                Vec2(source.width.toDouble(), source.height.toDouble()))
+        }
+        return viewportState.viewport()
+    }
+
+    // ---- Pointer dispatch ---------------------------------------------------------------
+
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (!isEnabled) return false
         if (bitmap == null) return false
-        calculateImageRect(bitmap!!)
-        if (imageRect.width() <= 0f || imageRect.height() <= 0f) return false
-        if (mode == AnnotationMode.MOVE) return handleMoveTouch(event)
-        if (mode == AnnotationMode.AREA) return handleAreaTouch(event)
-        if (mode == AnnotationMode.TEXT) return handleTextTouch(event)
-        if (mode == AnnotationMode.ANGLE) return handleAngleTouch(event)
-        when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> {
-                if (!imageRect.contains(event.x, event.y)) return false
-                onCanvasTouched?.invoke()
-                if (!editor.beginDimension(normalizedPhotoPoint(event.x, event.y))) return false
+        val viewport = currentViewport() ?: return false
+        return when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> onGestureDown(event, viewport)
+            MotionEvent.ACTION_POINTER_DOWN -> onGesturePointerDown(event)
+            MotionEvent.ACTION_MOVE -> onGestureMove(event, viewport)
+            MotionEvent.ACTION_POINTER_UP -> onGesturePointerUp(event)
+            MotionEvent.ACTION_UP -> onGestureUp(event, viewport)
+            MotionEvent.ACTION_CANCEL -> onGestureCancel()
+            else -> true
+        }
+    }
+
+    private fun onGestureDown(event: MotionEvent, viewport: PhotoDrawingViewport): Boolean {
+        val screen = Vec2(event.x.toDouble(), event.y.toDouble())
+        gestureActive = true
+        gestureMode = mode
+        activePointerId = event.getPointerId(0)
+        downScreen = screen
+        gestureStartViewport = viewportState
+        downInsidePhoto = viewportContains(viewport, screen)
+        armedDragTarget = null
+        pendingTapTarget = null
+        dragStartedNotified = false
+        navigated = false
+        multiTouch = false
+        navigationPreviousCentroid = null
+        navigationPreviousDistance = 0.0
+        resetMagnifier()
+        if (mode == AnnotationMode.MOVE) {
+            onCanvasTouched?.invoke()
+            if (!downInsidePhoto) return true
+            val target = annotationHitTest(viewport).pick(viewport.photo(screen), editor.state.selection)
+            val selectedId = editor.state.selection?.annotationId
+            if (target != null && target.annotationId == selectedId) {
+                armedDragTarget = target
+                if (editor.beginDrag(target, viewport.photo(screen))) {
+                    if (target.pointIndex != null) {
+                        magnifierFocusX = screen.x.toFloat()
+                        magnifierFocusY = screen.y.toFloat()
+                    }
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                    requestRender()
+                }
+            } else {
+                pendingTapTarget = target
+            }
+            return true
+        }
+        if (!downInsidePhoto) return false
+        onCanvasTouched?.invoke()
+        when (mode) {
+            AnnotationMode.DIMENSION -> {
+                if (!editor.beginDimension(normalizedPhotoPoint(screen, viewport))) return false
                 onManipulationStarted?.invoke()
                 parent?.requestDisallowInterceptTouchEvent(true)
                 requestRender()
-                return true
             }
-            MotionEvent.ACTION_MOVE -> {
-                if (!editor.updateDimension(normalizedPhotoPoint(event.x, event.y))) return false
-                magnifierFocusX = event.x.coerceIn(imageRect.left, imageRect.right)
-                magnifierFocusY = event.y.coerceIn(imageRect.top, imageRect.bottom)
-                requestRender()
-                return true
-            }
-            MotionEvent.ACTION_UP -> {
-                if (editor.state.creation.dimension == null) return false
-                magnifierFocusX = null
-                magnifierFocusY = null
-                parent?.requestDisallowInterceptTouchEvent(false)
-                val dragThreshold = 12f * resources.displayMetrics.density
-                if (editor.finishDimension(normalizedPhotoPoint(event.x, event.y),
-                        Vec2(imageRect.width().toDouble(), imageRect.height().toDouble()), dragThreshold.toDouble(),
-                        UUID.randomUUID().toString(), defaultDimensionLabel, context.getColor(R.color.annotation_color_red))) {
-                    notifySelectionChanged()
-                    notifyMessage(
-                        if (defaultDimensionLabel.isBlank()) {
-                            context.getString(R.string.annotation_dimension_empty_created_hint)
-                        } else {
-                            context.getString(R.string.annotation_dimension_default_created_hint, defaultDimensionLabel)
-                        },
-                    )
-                    onAnnotationCreated?.invoke(AnnotationMode.DIMENSION)
-                }
-                clearPreview()
-                requestRender()
-                return true
-            }
-            MotionEvent.ACTION_CANCEL -> {
-                magnifierFocusX = null
-                magnifierFocusY = null
-                parent?.requestDisallowInterceptTouchEvent(false)
-                clearPreview()
-                requestRender()
-                return true
-            }
-        }
-        return super.onTouchEvent(event)
-    }
-
-    private fun dimensionPreview(): DimensionAnnotation? = editor.state.creation.dimension?.let {
-        DimensionAnnotation("preview", it.start, it.end, "", context.getColor(R.color.annotation_color_red))
-    }
-
-    private fun handleMoveTouch(event: MotionEvent): Boolean {
-        when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> {
-                if (!imageRect.contains(event.x, event.y)) return false
-                onCanvasTouched?.invoke()
-                startMoveTarget(event.x, event.y)
-                if (editor.state.drag != null) parent?.requestDisallowInterceptTouchEvent(true)
-                return true
-            }
-            MotionEvent.ACTION_MOVE -> {
-                moveTarget(event.x, event.y)
-                return true
-            }
-            MotionEvent.ACTION_UP -> {
-                val drag = editor.state.drag
-                if (drag?.started == true) {
-                    moveTarget(event.x, event.y)
-                    notifyMessage(moveCompletionMessage(drag))
-                } else if (drag?.kind == AnnotationKind.AREA && drag.target.pointIndex == null && selectedAreaIndex in areaMarks.indices) {
-                    addAreaPointOnDoubleTap(event.x, event.y, event.eventTime)
-                }
-                editor.commitEdit()
-                resetMagnifier()
-                parent?.requestDisallowInterceptTouchEvent(false)
-                notifySelectionChanged()
-                requestRender()
-                return true
-            }
-            MotionEvent.ACTION_CANCEL -> {
-                editor.cancelEdit()
-                resetMagnifier()
-                notifySelectionChanged()
-                parent?.requestDisallowInterceptTouchEvent(false)
-                requestRender()
-                return true
-            }
+            else -> Unit
         }
         return true
     }
 
-    private fun startMoveTarget(x: Float, y: Float) {
-        editor.cancelEdit()
-        resetMagnifier()
-        val target = annotationHitTest().pick(unclampedPhotoPoint(x, y), editor.state.selection)
-        if (target == null) clearSelection()
-        else editor.beginDrag(target, unclampedPhotoPoint(x, y))
-        if (editor.state.drag?.target?.pointIndex != null) {
-            magnifierFocusX = x
-            magnifierFocusY = y
+    private fun onGesturePointerDown(event: MotionEvent): Boolean {
+        if (!gestureActive) return true
+        if (!multiTouch) {
+            multiTouch = true
+            navigated = true
+            armedDragTarget = null
+            pendingTapTarget = null
+            if (editor.state.drag != null) {
+                editor.cancelEdit()
+                notifySelectionChanged()
+            }
+            editor.cancelDimension()
+            resetMagnifier()
+            parent?.requestDisallowInterceptTouchEvent(true)
         }
+        resetNavigationAnchor(event, skipIndex = -1)
+        requestRender()
+        return true
+    }
+
+    private fun onGesturePointerUp(event: MotionEvent): Boolean {
+        if (!gestureActive) return true
+        resetNavigationAnchor(event, skipIndex = event.actionIndex)
+        return true
+    }
+
+    private fun onGestureMove(event: MotionEvent, viewport: PhotoDrawingViewport): Boolean {
+        if (!gestureActive) return false
+        if (multiTouch) {
+            updateNavigation(event, skipIndex = -1)
+            return true
+        }
+        val index = event.findPointerIndex(activePointerId).takeIf { it >= 0 } ?: 0
+        val screen = Vec2(event.getX(index).toDouble(), event.getY(index).toDouble())
+        if (navigated) {
+            updateNavigation(event, skipIndex = -1)
+            return true
+        }
+        if (gestureMode == AnnotationMode.MOVE) {
+            val armed = armedDragTarget
+            if (armed != null) {
+                val threshold = resources.getDimension(R.dimen.annotation_move_threshold).toDouble()
+                val started = editor.dragTo(viewport.photo(screen), Vec2(viewport.width, viewport.height), threshold)
+                if (started) {
+                    if (!dragStartedNotified) {
+                        dragStartedNotified = true
+                        onManipulationStarted?.invoke()
+                    }
+                    if (armed.pointIndex != null) {
+                        magnifierFocusX = screen.x.toFloat().coerceIn(viewport.left.toFloat(), (viewport.left + viewport.width).toFloat())
+                        magnifierFocusY = screen.y.toFloat().coerceIn(viewport.top.toFloat(), (viewport.top + viewport.height).toFloat())
+                    }
+                    requestRender()
+                }
+            } else if (hypot(screen.x - downScreen.x, screen.y - downScreen.y) > touchSlop) {
+                navigated = true
+                navigationPreviousCentroid = downScreen
+                navigationPreviousDistance = 0.0
+                viewportState = (gestureStartViewport ?: viewportState).panBy(screen - downScreen)
+                navigationPreviousCentroid = screen
+                parent?.requestDisallowInterceptTouchEvent(true)
+                requestRender()
+            }
+            return true
+        }
+        if (gestureMode == AnnotationMode.DIMENSION) {
+            if (!editor.updateDimension(normalizedPhotoPoint(screen, viewport))) return true
+            magnifierFocusX = screen.x.toFloat().coerceIn(viewport.left.toFloat(), (viewport.left + viewport.width).toFloat())
+            magnifierFocusY = screen.y.toFloat().coerceIn(viewport.top.toFloat(), (viewport.top + viewport.height).toFloat())
+            requestRender()
+            return true
+        }
+        if (hypot(screen.x - downScreen.x, screen.y - downScreen.y) > touchSlop) {
+            navigated = true
+            navigationPreviousCentroid = downScreen
+            navigationPreviousDistance = 0.0
+            viewportState = (gestureStartViewport ?: viewportState).panBy(screen - downScreen)
+            navigationPreviousCentroid = screen
+            parent?.requestDisallowInterceptTouchEvent(true)
+            requestRender()
+        }
+        return true
+    }
+
+    private fun onGestureUp(event: MotionEvent, viewport: PhotoDrawingViewport): Boolean {
+        if (!gestureActive) return false
+        val index = event.findPointerIndex(activePointerId).takeIf { it >= 0 } ?: 0
+        val screen = Vec2(event.getX(index).toDouble(), event.getY(index).toDouble())
+        if (multiTouch || navigated) {
+            resetGesture()
+            resetMagnifier()
+            parent?.requestDisallowInterceptTouchEvent(false)
+            requestRender()
+            return true
+        }
+        when (gestureMode) {
+            AnnotationMode.MOVE -> finishMoveGesture(event, screen, viewport)
+            AnnotationMode.DIMENSION -> finishDimensionGesture(screen, viewport)
+            AnnotationMode.TEXT, AnnotationMode.ANGLE, AnnotationMode.AREA ->
+                if (downInsidePhoto && viewportContains(viewport, screen)) finishPlacementGesture(screen, viewport)
+        }
+        resetGesture()
+        resetMagnifier()
+        parent?.requestDisallowInterceptTouchEvent(false)
+        requestRender()
+        return true
+    }
+
+    private fun finishMoveGesture(event: MotionEvent, screen: Vec2, viewport: PhotoDrawingViewport) {
+        val armed = armedDragTarget
+        if (armed != null) {
+            val drag = editor.state.drag
+            if (drag?.started == true) {
+                val threshold = resources.getDimension(R.dimen.annotation_move_threshold).toDouble()
+                editor.dragTo(viewport.photo(screen), Vec2(viewport.width, viewport.height), threshold)
+                notifyMessage(moveCompletionMessage(drag))
+            } else if (drag?.kind == AnnotationKind.AREA && drag.target.pointIndex == null) {
+                addAreaPointOnDoubleTap(screen, event.eventTime)
+            }
+            editor.commitEdit()
+            notifySelectionChanged()
+        } else if (pendingTapTarget != null) {
+            val tapped = pendingTapTarget!!
+            editor.select(tapped)
+            notifySelectionChanged()
+            if (tapped.pointIndex == null &&
+                editor.renderDocument.annotations[tapped.annotationId]?.kind == AnnotationKind.AREA) {
+                addAreaPointOnDoubleTap(screen, event.eventTime)
+            }
+        } else {
+            editor.select(null)
+            notifySelectionChanged()
+        }
+    }
+
+    private fun finishDimensionGesture(screen: Vec2, viewport: PhotoDrawingViewport) {
+        if (editor.state.creation.dimension == null) return
+        val threshold = 12f * resources.displayMetrics.density
+        // New dimensions start with an empty label; readings enter a draft only on explicit action.
+        if (editor.finishDimension(viewport.photo(screen, clampToPhoto = true),
+                Vec2(viewport.width, viewport.height), threshold.toDouble(),
+                UUID.randomUUID().toString(), "", context.getColor(R.color.annotation_color_red))) {
+            notifySelectionChanged()
+            notifyMessage(context.getString(R.string.annotation_dimension_empty_created_hint))
+            onAnnotationCreated?.invoke(AnnotationMode.DIMENSION)
+        }
+        clearPreview()
+    }
+
+    private fun finishPlacementGesture(screen: Vec2, viewport: PhotoDrawingViewport) {
+        val point = normalizedPhotoPoint(screen, viewport)
+        when (gestureMode) {
+            AnnotationMode.TEXT -> {
+                val created = editor.placeText(point, UUID.randomUUID().toString(),
+                    context.getString(R.string.annotation_text_placeholder), context.getColor(R.color.annotation_color_red))
+                if (created) notifyMessage(context.getString(R.string.annotation_text_created_hint))
+                notifySelectionChanged()
+                if (created) onAnnotationCreated?.invoke(AnnotationMode.TEXT)
+            }
+            AnnotationMode.ANGLE -> {
+                val result = editor.placeAnglePoint(point, UUID.randomUUID().toString(),
+                    context.getColor(R.color.annotation_color_red))
+                when (result) {
+                    is AnnotationPlacementResult.Pending -> notifyMessage(if (result.pointCount == 1)
+                        context.getString(R.string.annotation_angle_first_point_hint) else context.getString(R.string.annotation_angle_vertex_hint), showToast = true)
+                    is AnnotationPlacementResult.Created -> notifyMessage(context.getString(R.string.annotation_angle_created_hint), showToast = true)
+                    AnnotationPlacementResult.Rejected -> Unit
+                }
+                notifySelectionChanged()
+                if (result is AnnotationPlacementResult.Created) onAnnotationCreated?.invoke(AnnotationMode.ANGLE)
+            }
+            AnnotationMode.AREA -> {
+                editor.appendAreaPoint(point)
+                notifyMessage(context.getString(R.string.annotation_area_pending, editor.state.creation.areaPoints.size))
+                notifySelectionChanged()
+            }
+            else -> Unit
+        }
+    }
+
+    private fun onGestureCancel(): Boolean {
+        if (!gestureActive) return true
+        editor.cancelEdit()
+        editor.cancelDimension()
+        resetGesture()
+        resetMagnifier()
+        parent?.requestDisallowInterceptTouchEvent(false)
         notifySelectionChanged()
+        requestRender()
+        return true
+    }
+
+    private fun resetGesture() {
+        gestureActive = false
+        activePointerId = -1
+        armedDragTarget = null
+        pendingTapTarget = null
+        dragStartedNotified = false
+        navigated = false
+        multiTouch = false
+        navigationPreviousCentroid = null
+        navigationPreviousDistance = 0.0
+        gestureStartViewport = null
+    }
+
+    private fun resetNavigationAnchor(event: MotionEvent, skipIndex: Int) {
+        val current = pressedPoints(event, skipIndex)
+        if (current.isEmpty()) {
+            navigationPreviousCentroid = null
+            navigationPreviousDistance = 0.0
+            return
+        }
+        navigationPreviousCentroid = centroid(current)
+        navigationPreviousDistance = averageDistance(current, navigationPreviousCentroid!!)
+    }
+
+    private fun updateNavigation(event: MotionEvent, skipIndex: Int) {
+        val current = pressedPoints(event, skipIndex)
+        val previous = navigationPreviousCentroid
+        if (current.isEmpty()) return
+        val nextCentroid = centroid(current)
+        val nextDistance = averageDistance(current, nextCentroid)
+        if (previous == null) {
+            navigationPreviousCentroid = nextCentroid
+            navigationPreviousDistance = nextDistance
+            return
+        }
+        viewportState = if (current.size >= 2 && navigationPreviousDistance > 1e-6 && nextDistance > 1e-6) {
+            twoPointerNavigationUpdate(previous, nextCentroid, navigationPreviousDistance, nextDistance, viewportState)
+        } else {
+            viewportState.panBy(nextCentroid - previous)
+        }
+        navigationPreviousCentroid = nextCentroid
+        navigationPreviousDistance = nextDistance
         requestRender()
     }
 
-    private fun moveTarget(x: Float, y: Float) {
-        val drag = editor.state.drag ?: return
-        val threshold = resources.getDimension(R.dimen.annotation_move_threshold).toDouble()
-        if (!editor.dragTo(unclampedPhotoPoint(x, y), Vec2(imageRect.width().toDouble(), imageRect.height().toDouble()), threshold)) return
-        if (!drag.started) onManipulationStarted?.invoke()
-        if (drag.target.pointIndex != null) {
-            magnifierFocusX = x.coerceIn(imageRect.left, imageRect.right)
-            magnifierFocusY = y.coerceIn(imageRect.top, imageRect.bottom)
+    private fun pressedPoints(event: MotionEvent, skipIndex: Int): List<Vec2> {
+        val result = mutableListOf<Vec2>()
+        for (index in 0 until event.pointerCount) {
+            if (index == skipIndex) continue
+            result += Vec2(event.getX(index).toDouble(), event.getY(index).toDouble())
         }
-        requestRender()
+        return result
+    }
+
+    private fun centroid(points: List<Vec2>): Vec2 =
+        Vec2(points.sumOf { it.x } / points.size, points.sumOf { it.y } / points.size)
+
+    private fun averageDistance(points: List<Vec2>, center: Vec2): Double =
+        points.sumOf { hypot(it.x - center.x, it.y - center.y) } / points.size
+
+    private fun viewportContains(viewport: PhotoDrawingViewport, screen: Vec2): Boolean =
+        screen.x >= viewport.left && screen.x <= viewport.left + viewport.width &&
+            screen.y >= viewport.top && screen.y <= viewport.top + viewport.height
+
+    private fun dimensionPreview(): DimensionAnnotation? = editor.state.creation.dimension?.let {
+        DimensionAnnotation("preview", it.start, it.end, "", context.getColor(R.color.annotation_color_red))
     }
 
     private fun moveCompletionMessage(drag: AnnotationDrag): String {
@@ -526,8 +822,8 @@ class ImageAnnotationView @JvmOverloads constructor(
         return context.getString(resource)
     }
 
-    private fun notifyMessage(text: String, showToast: Boolean = false) {
-        onMessage?.invoke(AnnotationNotice(text, showToast))
+    private fun notifyMessage(text: String, showToast: Boolean = false, error: Boolean = false) {
+        onMessage?.invoke(AnnotationNotice(text, showToast, error))
     }
 
     private fun resetMagnifier() {
@@ -557,45 +853,14 @@ class ImageAnnotationView @JvmOverloads constructor(
         (annotation(AnnotationKind.AREA, index) as? AreaAnnotation)?.let {
             edit(UpdateAnnotationCommand(it.copy(label = mark.label, colorArgb = mark.color)))
         } ?: false
-    private fun normalizedPhotoPoint(x: Float, y: Float) =
-        imageRect.photoViewport().photo(Vec2(x.toDouble(), y.toDouble()), clampToPhoto = true)
-
-    private fun unclampedPhotoPoint(x: Float, y: Float) =
-        imageRect.photoViewport().photo(Vec2(x.toDouble(), y.toDouble()))
-
-    private fun calculateImageRect(source: Bitmap) {
-        val viewport = fitPhotoViewport(Vec2(width.toDouble(), height.toDouble()), Vec2(source.width.toDouble(), source.height.toDouble()))
-        imageRect.set(viewport.left.toFloat(), viewport.top.toFloat(), (viewport.left + viewport.width).toFloat(),
-            (viewport.top + viewport.height).toFloat())
-    }
+    private fun normalizedPhotoPoint(screen: Vec2, viewport: PhotoDrawingViewport) =
+        viewport.photo(screen, clampToPhoto = true)
 
     private fun photoMagnifierStyle() = PhotoMagnifierStyle(
         androidx.compose.ui.graphics.Color(context.getColor(R.color.annotation_magnifier_background)),
         androidx.compose.ui.graphics.Color(context.getColor(R.color.white)), androidx.compose.ui.graphics.Color(selectionPaint.color),
         resources.getDimension(R.dimen.annotation_magnifier_border_width), resources.getDimension(R.dimen.annotation_magnifier_crosshair_width),
         resources.getDimension(R.dimen.annotation_magnifier_crosshair_half_length))
-
-    private fun handleAreaTouch(event: MotionEvent): Boolean {
-        when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> {
-                if (!imageRect.contains(event.x, event.y)) return false
-                onCanvasTouched?.invoke()
-                return true
-            }
-            MotionEvent.ACTION_UP -> {
-                editor.appendAreaPoint(normalizedPhotoPoint(event.x, event.y))
-                notifyMessage(context.getString(R.string.annotation_area_pending, editor.state.creation.areaPoints.size))
-                notifySelectionChanged()
-                requestRender()
-                return true
-            }
-            MotionEvent.ACTION_CANCEL -> {
-                requestRender()
-                return true
-            }
-        }
-        return true
-    }
 
     private fun selectedAnnotationIndex(kind: AnnotationKind): Int {
         val id = editor.state.selection?.annotationId ?: return -1
@@ -610,9 +875,10 @@ class ImageAnnotationView @JvmOverloads constructor(
     private fun clearSelection() = editor.select(null)
     internal fun editorState() = editor.state
 
-    private fun addAreaPointOnDoubleTap(x: Float, y: Float, atMillis: Long) {
+    private fun addAreaPointOnDoubleTap(screen: Vec2, atMillis: Long) {
+        val viewport = currentViewport() ?: return
         val areaId = editor.state.selection?.annotationId ?: return
-        val edgeIndex = annotationHitTest().areaEdgeAt(areaId, unclampedPhotoPoint(x, y)) ?: return
+        val edgeIndex = annotationHitTest(viewport).areaEdgeAt(areaId, viewport.photo(screen)) ?: return
         when (editor.tapAreaEdge(areaId, edgeIndex, atMillis,
             resources.getInteger(R.integer.annotation_area_edge_double_tap_window_ms).toLong())) {
             AreaEdgeTapResult.INSERTED -> notifyMessage(context.getString(R.string.annotation_area_point_added))
@@ -621,68 +887,8 @@ class ImageAnnotationView @JvmOverloads constructor(
         }
     }
 
-    private fun handleAngleTouch(event: MotionEvent): Boolean {
-        when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> {
-                if (!imageRect.contains(event.x, event.y)) return false
-                onCanvasTouched?.invoke()
-                return true
-            }
-            MotionEvent.ACTION_UP -> {
-                val angleCreated = addPendingAnglePoint(event.x, event.y)
-                notifySelectionChanged()
-                if (angleCreated) onAnnotationCreated?.invoke(AnnotationMode.ANGLE)
-                requestRender()
-                return true
-            }
-            MotionEvent.ACTION_CANCEL -> {
-                requestRender()
-                return true
-            }
-        }
-        return true
-    }
-
-    private fun addPendingAnglePoint(x: Float, y: Float): Boolean {
-        val result = editor.placeAnglePoint(normalizedPhotoPoint(x, y), UUID.randomUUID().toString(),
-            context.getColor(R.color.annotation_color_red))
-        when (result) {
-            is AnnotationPlacementResult.Pending -> notifyMessage(if (result.pointCount == 1)
-                context.getString(R.string.annotation_angle_first_point_hint) else context.getString(R.string.annotation_angle_vertex_hint), showToast = true)
-            is AnnotationPlacementResult.Created -> notifyMessage(context.getString(R.string.annotation_angle_created_hint), showToast = true)
-            AnnotationPlacementResult.Rejected -> Unit
-        }
-        return result is AnnotationPlacementResult.Created
-    }
-
-    private fun handleTextTouch(event: MotionEvent): Boolean {
-        when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> {
-                if (!imageRect.contains(event.x, event.y)) return false
-                onCanvasTouched?.invoke()
-                return true
-            }
-            MotionEvent.ACTION_UP -> {
-                var textCreated = false
-                if (imageRect.contains(event.x, event.y)) {
-                    textCreated = editor.placeText(normalizedPhotoPoint(event.x, event.y), UUID.randomUUID().toString(),
-                        context.getString(R.string.annotation_text_placeholder), context.getColor(R.color.annotation_color_red))
-                    if (textCreated) notifyMessage(context.getString(R.string.annotation_text_created_hint))
-                }
-                notifySelectionChanged()
-                if (textCreated) onAnnotationCreated?.invoke(AnnotationMode.TEXT)
-                requestRender()
-                return true
-            }
-            MotionEvent.ACTION_CANCEL -> {
-                return true
-            }
-        }
-        return true
-    }
-
-    private fun annotationHitTest() = AnnotationHitTest(editor.renderDocument,
-        Vec2(imageRect.width().toDouble(), imageRect.height().toDouble()), AnnotationHitTolerances(
+    private fun annotationHitTest(viewport: PhotoDrawingViewport) = AnnotationHitTest(editor.renderDocument,
+        Vec2(viewport.width, viewport.height), AnnotationHitTolerances(
             resources.getDimension(R.dimen.annotation_hit_line).toDouble(),
             resources.getDimension(R.dimen.annotation_hit_text).toDouble(),
             resources.getDimension(R.dimen.annotation_hit_control).toDouble(),
@@ -696,16 +902,6 @@ class ImageAnnotationView @JvmOverloads constructor(
         pendingAngle = editor.state.creation.anglePoints,
         pendingArea = editor.state.creation.areaPoints,
     )
-
-    private fun drawScene(canvas: Canvas, rect: RectF, scale: Float, state: AnnotationSceneState,
-        showControls: Boolean = true, showPreviews: Boolean = true, dimensionPreviewBeforeText: Boolean = false) {
-        val style = annotationSceneStyle()
-        val labels = annotationSceneLabels()
-        sharedDrawing.draw(canvas, drawingDensity()) {
-            drawAnnotationScene(editor.renderDocument, rect.photoViewport(), scale.toDouble(), state, style, textPainter, labels,
-                showControls, showPreviews, dimensionPreviewBeforeText)
-        }
-    }
 
     private fun annotationSceneStyle() = AnnotationSceneStyle(annotationControlStyle(),
         androidx.compose.ui.graphics.Color(context.getColor(R.color.annotation_label_background)),

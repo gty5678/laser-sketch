@@ -104,7 +104,7 @@ class SketchToolMappingTest {
                 assertEquals(1, selectedMain.size)
                 assertEquals(command, selectedMain.single().command)
                 assertFalse(main.toolsSelected)
-            } else if (command in setOf(SketchUiCommand.MODE_PAN, SketchUiCommand.MODE_SPLIT, SketchUiCommand.MODE_MEASURE)) {
+            } else if (command in setOf(SketchUiCommand.MODE_PAN, SketchUiCommand.MODE_MEASURE)) {
                 assertTrue(selectedMain.isEmpty())
                 assertFalse(main.toolsSelected)
             } else if (tool == ToolType.DECORATION) {
@@ -136,13 +136,25 @@ class SketchToolMappingTest {
         // All required mode-menu entries are present exactly once.
         val modeCommands = sketchTopModeModel(EditorState()).menuItems.map { it.command }
         assertEquals(modeCommands.size, modeCommands.toSet().size)
-        for (command in listOf(SketchUiCommand.MODE_SELECT, SketchUiCommand.MODE_PAN, SketchUiCommand.MODE_BOX_SELECT,
-            SketchUiCommand.MODE_TRIM, SketchUiCommand.MODE_EXTEND, SketchUiCommand.MODE_SPLIT, SketchUiCommand.MODE_MEASURE)) {
-            assertTrue(command in modeCommands, command.name)
-        }
+        assertEquals(listOf(SketchUiCommand.MODE_SELECT, SketchUiCommand.MODE_PAN,
+            SketchUiCommand.MODE_BOX_SELECT, SketchUiCommand.MODE_MEASURE), modeCommands)
         // Tool groups contain every required extension entry once, including both column shapes.
         val tools = sketchToolsMenuModel(EditorState())
-        assertEquals(listOf("building", "spaces", "projection", "annotation"), tools.groups.map { it.id })
+        assertEquals(listOf("wall_edit", "building", "spaces", "projection", "annotation"), tools.groups.map { it.id })
+        val wallTools = listOf(SketchUiCommand.MODE_TRIM, SketchUiCommand.MODE_EXTEND,
+            SketchUiCommand.MODE_PERPENDICULAR, SketchUiCommand.MODE_SPLIT)
+        assertEquals(wallTools, tools.groups.first().items.map { it.command })
+        for (command in wallTools) {
+            val state = when (command) {
+                SketchUiCommand.MODE_SPLIT -> EditorState(tool = ToolType.SPLIT)
+                else -> EditorState(wallEditSession = WallEditSession(
+                    WallEditOperation.valueOf(command.name.removePrefix("MODE_"))))
+            }
+            assertEquals(command, sketchTopModeModel(state).active)
+            assertTrue(sketchMainToolbarModel(state).toolsSelected)
+            assertFalse(sketchMainToolbarModel(state).items.any { it.selected })
+            assertEquals(command, sketchToolsMenuModel(state).groups.flatMap { it.items }.single { it.selected }.command)
+        }
         val allTools = tools.groups.flatMap { it.items }.map { it.command }
         for (command in listOf(SketchUiCommand.TOOL_RECT_COLUMN, SketchUiCommand.TOOL_CIRCLE_COLUMN,
             SketchUiCommand.TOOL_BOARD, SketchUiCommand.TOOL_STAIR, SketchUiCommand.TOOL_ROOM,
@@ -163,7 +175,7 @@ class SketchToolMappingTest {
             wallEditSession = WallEditSession(WallEditOperation.PERPENDICULAR))))
         val editModel = sketchTopModeModel(EditorState(wallEditSession = WallEditSession(WallEditOperation.TRIM)))
         assertEquals(SketchUiCommand.MODE_TRIM, editModel.active)
-        assertTrue(editModel.menuItems.single { it.command == SketchUiCommand.MODE_TRIM }.selected)
+        assertFalse(editModel.menuItems.any { it.selected })
 
         val boxState = EditorState(tool = ToolType.SELECT, boxSelection = BoxSelection())
         assertEquals(SketchUiCommand.MODE_BOX_SELECT, sketchActiveCommand(boxState))
@@ -313,7 +325,9 @@ class SketchToolMappingTest {
         assertTrue(linear.finishVisible && linear.exitOnly)
         val angle = model(ToolType.DIMENSION, angular = true)
         assertTrue(angle.isSelected(SketchContextActionId.DIMENSION_ANGLE))
-        for (tool in listOf(ToolType.PAN, ToolType.SPLIT, ToolType.MEASURE,
+        val split = model(ToolType.SPLIT)
+        assertTrue(split.finishVisible && !split.exitOnly)
+        for (tool in listOf(ToolType.PAN, ToolType.MEASURE,
             ToolType.ROOM, ToolType.NOTE, ToolType.SELECT)) {
             val m = model(tool)
             if (tool == ToolType.SELECT) assertFalse(m.visible)

@@ -35,7 +35,8 @@ private fun iosGuidanceText(guidance: SketchGuidance): String? = when (guidance.
     SketchGuidanceKind.BOX_HINT -> label("box_hint")
     SketchGuidanceKind.WALL_EDIT_TRIM_PICK_FIRST -> label("trim_pick_first")
     SketchGuidanceKind.WALL_EDIT_TRIM_PICK_SECOND -> label("trim_pick_second")
-    SketchGuidanceKind.WALL_EDIT_TRIM_PREVIEW, SketchGuidanceKind.WALL_EDIT_EXTEND_PREVIEW -> label("wall_edit_preview_hint")
+    SketchGuidanceKind.WALL_EDIT_TRIM_PREVIEW -> label("wall_edit_preview_hint")
+    SketchGuidanceKind.WALL_EDIT_EXTEND_PREVIEW -> label("extend_preview_hint")
     SketchGuidanceKind.WALL_EDIT_EXTEND_PICK_FIRST -> label("extend_pick_first")
     SketchGuidanceKind.WALL_EDIT_EXTEND_PICK_BOUNDARY -> label("extend_pick_boundary")
     SketchGuidanceKind.WALL_EDIT_PERPENDICULAR_PICK_REFERENCE -> label("perpendicular_pick_reference")
@@ -212,9 +213,20 @@ private fun IosSketchContent(project: Project, platform: IosPlatform, services: 
         update()
         return true
     }
+    fun startWallEdit(operation: WallEditOperation) {
+        focus.clearFocus()
+        dimension = null
+        properties = false
+        editor.startWallEdit(operation)
+        update()
+    }
     fun runCornerCommand(command: SketchUiCommand) {
         notice = null
         when (command) {
+            SketchUiCommand.MODE_TRIM -> startWallEdit(WallEditOperation.TRIM)
+            SketchUiCommand.MODE_EXTEND -> startWallEdit(WallEditOperation.EXTEND)
+            SketchUiCommand.MODE_PERPENDICULAR -> startWallEdit(WallEditOperation.PERPENDICULAR)
+            SketchUiCommand.MODE_SPLIT -> tool(ToolType.SPLIT)
             SketchUiCommand.MAIN_SELECT -> tool(ToolType.SELECT)
             SketchUiCommand.MAIN_WALL -> tool(ToolType.WALL)
             SketchUiCommand.MAIN_DOOR -> tool(ToolType.DOOR)
@@ -435,7 +447,8 @@ private fun IosSketchContent(project: Project, platform: IosPlatform, services: 
         val records by services.measurements.records.collectAsState()
         val device by services.device.state.collectAsState()
         val deviceStatus by services.acquisition.status.collectAsState()
-        val input = remember(mark) { DimensionInputState(decimal(summary.currentValueMm), summary.angular) }
+        val overflowCount by services.acquisition.overflowCount.collectAsState()
+        val input = remember(mark) { DimensionInputState(decimal(summary.currentValueMm), summary.angular, summary.currentValueMm) }
         var waitState by remember(mark) { mutableStateOf(DimensionMeasurementWaitState()) }
         val liveDocument = editor.document
         val selection = editor.state.selection
@@ -446,12 +459,13 @@ private fun IosSketchContent(project: Project, platform: IosPlatform, services: 
         val labels = iosDimensionInputLabels(summary.angular)
         val recent = if (summary.angular) emptyList() else records.asReversed().take(3).map { record ->
             DimensionRecentValue(record.measurement.id, millimeters(record.measurement.valueMm),
-                decimal(record.measurement.valueMm))
+                decimal(record.measurement.valueMm), record.measurement.valueMm)
         }
         val waitPanel = if (summary.angular) null else {
             val errorText = when (waitState.error) {
                 DimensionWaitError.SAVE_FAILED -> labels.waitSaveFailedLabel
                 DimensionWaitError.INVALID_VALUE -> labels.waitInvalidValueLabel
+                DimensionWaitError.BUFFER_OVERFLOW -> labels.waitOverflowLabel
                 null -> null
             }
             DimensionWaitPanel(
@@ -473,8 +487,14 @@ private fun IosSketchContent(project: Project, platform: IosPlatform, services: 
                 val result = onDimensionWaitOutcome(current, outcome)
                 if (result.state != current) {
                     waitState = result.state
-                    result.receivedValueMm?.let { input.replaceText(decimal(it)) }
+                    result.receivedValueMm?.let { input.replaceText(decimal(it), it) }
                 }
+            }
+        }
+        LaunchedEffect(overflowCount, waitState.waiting) {
+            if (waitState.waiting) {
+                val update = onDimensionWaitOverflow(waitState, overflowCount)
+                if (update.state != waitState) waitState = update.state
             }
         }
         LaunchedEffect(ready, deviceStatus.session, waitState.waiting) {
@@ -500,8 +520,9 @@ private fun IosSketchContent(project: Project, platform: IosPlatform, services: 
             onApply = { amount ->
                 if (dimension != mark || !isDimensionEditTargetValid(editor.document, mark, editor.state.selection)) false
                 else {
-                    val accepted = accept(if (mark.id in editor.document.dimensions) DriveWallDimensionCommand(mark.id, amount)
-                        else DriveWallFaceDistanceCommand(mark, amount))
+                    // Drive the validated oriented reference for both stored and temporary dimensions;
+                    // the stored ID may point at the opposite fixed/moving order.
+                    val accepted = accept(DriveWallFaceDistanceCommand(mark, amount))
                     if (accepted) dimension = null
                     accepted
                 }
@@ -517,7 +538,7 @@ private fun IosSketchContent(project: Project, platform: IosPlatform, services: 
                         editor.state.selection, deviceStatus.session)
                     if (target != null && ready) {
                         waitState = startDimensionWait(target, services.acquisition.currentSequence(),
-                            records.map { it.measurement.id })
+                            records.map { it.measurement.id }, overflowCount)
                     }
                 }
             }),
@@ -660,10 +681,6 @@ private fun IosSketchContent(project: Project, platform: IosPlatform, services: 
                                 editor.setBoxSelectionEnabled(true)
                                 update()
                             }
-                            SketchUiCommand.MODE_TRIM -> { editor.startWallEdit(WallEditOperation.TRIM); update() }
-                            SketchUiCommand.MODE_EXTEND -> { editor.startWallEdit(WallEditOperation.EXTEND); update() }
-                            SketchUiCommand.MODE_PERPENDICULAR -> { editor.startWallEdit(WallEditOperation.PERPENDICULAR); update() }
-                            SketchUiCommand.MODE_SPLIT -> tool(ToolType.SPLIT)
                             SketchUiCommand.MODE_MEASURE -> tool(ToolType.MEASURE)
                             else -> Unit
                         }
@@ -723,7 +740,11 @@ private fun IosSketchContent(project: Project, platform: IosPlatform, services: 
             }, guidance = {
                 val guidanceText = notice ?: iosGuidanceText(sketchGuidance(editor.state, editor.placement.boardFloor))
                 if (guidanceText != null) Text(guidanceText, style = MaterialTheme.typography.bodySmall,
-                    maxLines = if (notice != null) 8 else 1,
+                    maxLines = when {
+                        notice != null -> 8
+                        editor.state.wallEditSession != null || editor.state.tool == ToolType.SPLIT -> 3
+                        else -> 1
+                    },
                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             }, dialogs = {
                 if (helpVisible) AlertDialog(onDismissRequest = { helpVisible = false }, confirmButton = {},
@@ -732,6 +753,7 @@ private fun IosSketchContent(project: Project, platform: IosPlatform, services: 
                         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(label("sketch_hint"))
                             Text(label("pan_hint"))
+                            Text(label("sketch_wall_edit_help"))
                             Text(label("sketch_counts").replace("%w", editor.document.walls.size.toString())
                                 .replace("%o", editor.document.openings.size.toString())
                                 .replace("%c", editor.document.columns.size.toString()))
@@ -744,7 +766,7 @@ private fun IosSketchContent(project: Project, platform: IosPlatform, services: 
                         { name, unit -> editor.saveRoom(target, name, unit).also { if (it) update() } },
                         { if (editor.deleteRoom(it)) update() }, { roomEdit = null })
                 }
-                if (settings) DrawingSettingsDialog(decimal(grid), decimal(zoom), automatic,
+                if (settings) DrawingSettingsDialog(editableNumberText(grid), editableNumberText(zoom), automatic,
                     DrawingSettingsLabels(label("settings"), label("grid_step"), label("grid_range"), label("magnifier"), label("zoom_range"),
                         label("apply"), label("cancel"), label("automatic_dimensions"), label("invalid_value"), label("invalid_value"), label("plan_shadow"), label("light_direction"), label("light_altitude"), label("cut_height"), label("invalid_value"),
                         label("settings_drawing_scale"), label("settings_annotation_heights"),
@@ -759,11 +781,26 @@ private fun IosSketchContent(project: Project, platform: IosPlatform, services: 
                         summaryLighting = label("settings_summary_lighting"),
                         onLabel = label("settings_on"), offLabel = label("settings_off")),
                     { g, z, a, visible ->
-                        editor.annotationsVisible = visible
-                        defaults.setBool(visible, "showAnnotations")
+                        val local = iosLocalSettingsUpdate(editableNumberText(grid), editableNumberText(zoom),
+                            automatic, editor.annotationsVisible, g, z, a, visible)
+                        local.annotationsVisible?.let {
+                            editor.annotationsVisible = it
+                            defaults.setBool(it, "showAnnotations")
+                        }
+                        local.grid?.let {
+                            grid = it
+                            defaults.setDouble(it, "gridStep")
+                        }
+                        local.zoom?.let {
+                            zoom = it
+                            defaults.setDouble(it, "magnifierZoom")
+                        }
+                        local.automatic?.let {
+                            automatic = it
+                            defaults.setBool(it, "autoDimensions")
+                        }
                         update()
-                        grid = g.toDouble(); zoom = z.toDouble(); automatic = a
-                        defaults.setDouble(grid, "gridStep"); defaults.setDouble(zoom, "magnifierZoom"); defaults.setBool(a, "autoDimensions"); settings = false
+                        settings = false
                     }, { settings = false }, initialShowAnnotations = editor.annotationsVisible, initialLighting = lighting, onLighting = {
                         lighting = it; defaults.setBool(it.enabled, "planShadow"); defaults.setDouble(it.azimuth, "lightDirection"); defaults.setDouble(it.altitude, "lightAltitude"); defaults.setDouble(it.cutHeight, "cutHeight")
                     }, initialDrawingScale = editor.document.drawingScale, initialAnnotationStyle = editor.document.annotationStyle,
@@ -825,6 +862,7 @@ private fun iosDimensionInputLabels(angular: Boolean) = DimensionInputLabels(
     waitUnavailableLabel = label("wait_unavailable"),
     waitSaveFailedLabel = label("wait_save_failed"),
     waitInvalidValueLabel = label("wait_invalid_value"),
+    waitOverflowLabel = label("wait_overflow"),
 )
 
 private fun iosDimensionReferenceText(summary: DimensionReferenceSummary): String {

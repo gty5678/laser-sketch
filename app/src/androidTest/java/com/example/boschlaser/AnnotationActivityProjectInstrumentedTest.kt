@@ -55,46 +55,61 @@ class AnnotationActivityProjectInstrumentedTest {
         val event = MotionEvent.obtain(0, 0, action, point.x, point.y, 0)
         try { view.onTouchEvent(event) } finally { event.recycle() }
     }
-    @Test fun sharedMeasurementSnapshotKeepsDoubleForDefaultAndSelectedDimensionLabels() {
+    @Test fun dimensionDraftCommitsOnceUndoesAsOneAndExplicitRecentValueFillsDraftOnly() {
         val scenario = ActivityScenario.launch<AnnotationActivity>(Intent(context, AnnotationActivity::class.java))
         val bitmap = Bitmap.createBitmap(400, 400, Bitmap.Config.ARGB_8888)
+        val mark = DimensionAnnotation("measurement-target", PhotoPoint(.2, .5), PhotoPoint(.8, .5), "Original", -65536)
         try {
             compose.waitForIdle()
             scenario.onActivity { activity ->
                 val annotationView = view(activity)
                 annotationView.setBitmap(bitmap)
-                val mark = DimensionAnnotation("measurement-target", PhotoPoint(.2, .5), PhotoPoint(.8, .5), "Original", -65536)
                 annotationView.restoreDocument(AnnotationDocument(mapOf(mark.id to mark)))
                 annotationView.setMode(AnnotationMode.MOVE)
                 val point = annotationView.photoToScreen(PhotoPoint(.5, .5))
                 touch(annotationView, MotionEvent.ACTION_DOWN, point)
                 touch(annotationView, MotionEvent.ACTION_UP, point)
+            }
+            compose.onNodeWithTag("annotation-property-panel").assertDoesNotExist()
+            compose.onNodeWithContentDescription(context.getString(R.string.annotation_properties)).performClick()
+            compose.onNodeWithTag("annotation-property-panel").assertIsDisplayed()
+            compose.onNodeWithContentDescription(context.getString(R.string.annotation_distance_input)).performTextReplacement("125.75")
+            scenario.onActivity { activity ->
+                assertEquals("Original", (view(activity).snapshotDocument().annotations.getValue(mark.id) as DimensionAnnotation).label)
+                assertFalse(view(activity).canUndo())
+            }
+            compose.onNodeWithContentDescription(context.getString(R.string.annotation_apply)).performClick()
+            scenario.onActivity { activity ->
+                assertEquals("125.75 mm", (view(activity).snapshotDocument().annotations.getValue(mark.id) as DimensionAnnotation).label)
+            }
+            compose.onNodeWithContentDescription(context.getString(R.string.annotation_undo)).performClick()
+            scenario.onActivity { activity ->
+                assertEquals("Original", (view(activity).snapshotDocument().annotations.getValue(mark.id) as DimensionAnnotation).label)
+            }
+            // Recent snapshots update the stable recent list, but never auto-fill a label.
+            scenario.onActivity { activity ->
                 val receive = AnnotationActivity::class.java.getDeclaredMethod("handleMeasurementSnapshot", List::class.java)
                     .apply { isAccessible = true }
                 val first = MeasurementRecord(CoreMeasurement("first", 1000.0, 1))
                 val second = MeasurementRecord(CoreMeasurement("second", 16777217.1, 2))
                 receive.invoke(activity, listOf(first))
-                assertEquals("Original", (annotationView.snapshotDocument().annotations.getValue(mark.id) as DimensionAnnotation).label)
-                activity.pageState.toggleMeasurementWait()
                 receive.invoke(activity, listOf(second, first))
-                assertEquals("16777217.1 mm", annotationView.defaultDimensionLabel)
-                assertEquals("16777217.1 mm", (annotationView.snapshotDocument().annotations.getValue(mark.id) as DimensionAnnotation).label)
-                assertEquals(listOf(16777217.1, 1000.0), activity.pageState.latestMeasurements)
-                annotationView.updateSelectedLabel("Manual reset")
-                receive.invoke(activity, listOf(second, first))
-                assertEquals("Manual reset", (annotationView.snapshotDocument().annotations.getValue(mark.id) as DimensionAnnotation).label)
-                AnnotationActivity::class.java.getDeclaredMethod("applyRecentMeasurement", Int::class.javaPrimitiveType)
-                    .apply { isAccessible = true }.invoke(activity, 0)
-                assertEquals("16777217.1 mm", (annotationView.snapshotDocument().annotations.getValue(mark.id) as DimensionAnnotation).label)
-                annotationView.updateSelectedLabel("Another manual label")
-                val third = MeasurementRecord(CoreMeasurement("third", second.measurement.valueMm, 3))
-                receive.invoke(activity, listOf(third, second, first))
-                assertEquals("Another manual label", (annotationView.snapshotDocument().annotations.getValue(mark.id) as DimensionAnnotation).label)
-                activity.pageState.toggleMeasurementWait()
-                val fourth = MeasurementRecord(CoreMeasurement("fourth", second.measurement.valueMm, 4))
-                receive.invoke(activity, listOf(fourth, third, second, first))
-                assertFalse(activity.pageState.waitingForMeasurement)
-                assertEquals("16777217.1 mm", (annotationView.snapshotDocument().annotations.getValue(mark.id) as DimensionAnnotation).label)
+                assertEquals("Original", (view(activity).snapshotDocument().annotations.getValue(mark.id) as DimensionAnnotation).label)
+            }
+            compose.waitForIdle()
+            compose.onNodeWithContentDescription(context.getString(R.string.annotation_properties)).performClick()
+            compose.onNodeWithContentDescription(context.getString(R.string.annotation_use_last)).performClick()
+            scenario.onActivity { activity ->
+                assertEquals("Original", (view(activity).snapshotDocument().annotations.getValue(mark.id) as DimensionAnnotation).label)
+                assertEquals(16777217.1, activity.pageState.propertyDraft?.measurementValueMm)
+            }
+            compose.onNodeWithContentDescription(context.getString(R.string.annotation_apply)).performClick()
+            scenario.onActivity { activity ->
+                assertEquals("16777217.1 mm", (view(activity).snapshotDocument().annotations.getValue(mark.id) as DimensionAnnotation).label)
+            }
+            compose.onNodeWithContentDescription(context.getString(R.string.annotation_undo)).performClick()
+            scenario.onActivity { activity ->
+                assertEquals("Original", (view(activity).snapshotDocument().annotations.getValue(mark.id) as DimensionAnnotation).label)
             }
         } finally {
             finishAndCloseScenario(scenario)
@@ -102,7 +117,7 @@ class AnnotationActivityProjectInstrumentedTest {
         }
     }
 
-    @Test fun propertyEditingOpensOnlyOnRequestAndClosingKeepsSelectionDocumentAndUndoHistory() {
+    @Test fun propertyEditingOpensOnlyOnRequestAndCancelKeepsSelectionDocumentAndUndoHistory() {
         val scenario = ActivityScenario.launch<AnnotationActivity>(Intent(context, AnnotationActivity::class.java))
         val bitmap = Bitmap.createBitmap(400, 400, Bitmap.Config.ARGB_8888)
         val mark = DimensionAnnotation("sheet-target", PhotoPoint(.201234567891, .25), PhotoPoint(.801234567891, .25), "1234 mm", -65536)
@@ -119,26 +134,20 @@ class AnnotationActivityProjectInstrumentedTest {
                 touch(annotationView, MotionEvent.ACTION_DOWN, point)
                 touch(annotationView, MotionEvent.ACTION_UP, point)
             }
-            compose.onNodeWithTag("annotation-property-sheet").assertDoesNotExist()
-            compose.onNodeWithTag("annotation-property-handle").assertDoesNotExist()
-            compose.onNodeWithTag("annotation-editing-panel").assertIsDisplayed()
-            compose.onNodeWithTag("annotation-secondary-toolbar").onChildren().assertCountEquals(0)
-            compose.onNodeWithContentDescription(context.getString(R.string.annotation_distance_input)).assertDoesNotExist()
-            compose.onNodeWithTag("annotation-dimension-menu").performScrollTo().performClick()
+            compose.onNodeWithTag("annotation-property-panel").assertDoesNotExist()
+            compose.onNodeWithContentDescription(context.getString(R.string.annotation_properties)).assertIsDisplayed().performClick()
+            compose.onNodeWithTag("annotation-property-panel").assertIsDisplayed()
             compose.onNodeWithContentDescription(context.getString(R.string.annotation_distance_input)).assertIsDisplayed()
-            compose.onNodeWithText(context.getString(R.string.annotation_finish)).performClick()
-            compose.onNodeWithContentDescription(context.getString(R.string.annotation_distance_input)).assertDoesNotExist()
+            compose.onNodeWithContentDescription(context.getString(R.string.annotation_distance_input)).performTextReplacement("999")
+            compose.onNodeWithContentDescription(context.getString(R.string.action_cancel)).performClick()
+            compose.onNodeWithTag("annotation-property-panel").assertDoesNotExist()
             scenario.onActivity { activity ->
                 val annotationView = view(activity)
                 assertEquals(mark.id, annotationView.editorState().selection?.annotationId)
                 assertEquals(document, annotationView.snapshotDocument())
                 assertFalse(annotationView.undo())
-                val point = annotationView.photoToScreen(PhotoPoint(.5, .25))
-                touch(annotationView, MotionEvent.ACTION_DOWN, point)
-                touch(annotationView, MotionEvent.ACTION_UP, point)
-                assertEquals(document, annotationView.snapshotDocument())
             }
-            compose.onNodeWithTag("annotation-dimension-menu").assertExists()
+            compose.onNodeWithContentDescription(context.getString(R.string.annotation_properties)).assertIsDisplayed()
         } finally {
             finishAndCloseScenario(scenario)
             bitmap.recycle()
@@ -318,7 +327,7 @@ class AnnotationActivityProjectInstrumentedTest {
         }
     }
 
-    @Test fun sharedStylePropertiesChangeOnlyStylesAndPreserveDoublePhotoPoints() {
+    @Test fun sharedStyleDraftAppliesOnceAndPreservesDoublePhotoPoints() {
         val services = ProjectServices.get(context)
         val bitmap = Bitmap.createBitmap(400, 400, Bitmap.Config.ARGB_8888)
         val jpeg = AndroidPhotoCodec.jpeg(bitmap)
@@ -340,36 +349,42 @@ class AnnotationActivityProjectInstrumentedTest {
                 touch(view, MotionEvent.ACTION_UP, screen)
             }
         }
+        fun open() {
+            compose.onNodeWithContentDescription(context.getString(R.string.annotation_properties)).performClick()
+            compose.onNodeWithTag("annotation-property-panel").assertIsDisplayed()
+        }
+        fun apply() {
+            compose.onNodeWithContentDescription(context.getString(R.string.annotation_apply)).performClick()
+            compose.waitForIdle()
+        }
         try {
             awaitDocument(scenario, text.id)
             compose.onNodeWithContentDescription(context.getString(R.string.annotation_tool_move)).performClick()
             select(text.position)
             scenario.onActivity { assertEquals(document, view(it).snapshotDocument()) }
-            compose.onNodeWithTag("annotation-label-menu").performClick()
+            open()
             compose.onNodeWithContentDescription(context.getString(R.string.annotation_text_input)).performTextReplacement("Edited fixture")
-            compose.onNodeWithContentDescription(context.getString(R.string.annotation_style_size) + " 大").performClick().assertIsSelected()
-            compose.onNodeWithContentDescription(context.getString(R.string.annotation_style_background)).performClick().assertIsOff()
-            compose.onNodeWithText(context.getString(R.string.annotation_finish)).performClick()
-            compose.onNodeWithTag("annotation-colors-menu").performScrollTo().performClick()
-            compose.onNodeWithContentDescription(context.getString(R.string.annotation_color_green)).performClick().assertIsSelected()
-            compose.onNodeWithText(context.getString(R.string.annotation_finish)).performClick()
+            compose.onNodeWithContentDescription(context.getString(R.string.annotation_style_size) + " 大").performScrollTo().performClick().assertIsSelected()
+            compose.onNodeWithContentDescription(context.getString(R.string.annotation_style_background)).performScrollTo().performClick().assertIsOff()
+            compose.onNodeWithContentDescription(context.getString(R.string.annotation_color_green)).performScrollTo().performClick().assertIsSelected()
+            scenario.onActivity { assertEquals(document, view(it).snapshotDocument()) }
+            apply()
+            val expectedText = text.copy(text = "Edited fixture", sizePreset = 2, whiteBackground = false,
+                colorArgb = context.getColor(R.color.annotation_tool_active))
+            scenario.onActivity { assertEquals(expectedText, view(it).snapshotDocument().annotations.getValue(text.id)) }
+
             select(PhotoPoint((dimension.start.x + dimension.end.x) / 2, dimension.start.y))
+            open()
             compose.onNodeWithContentDescription(context.getString(R.string.annotation_style_size) + " 大").assertDoesNotExist()
-            compose.onNodeWithTag("annotation-dimension-menu").performScrollTo().performClick()
-            compose.onNodeWithContentDescription(context.getString(R.string.annotation_distance_unit)).performClick()
-            compose.onNodeWithContentDescription(context.getString(R.string.annotation_distance_unit) + " mm").performClick()
-            scenario.onActivity { assertEquals(dimension, view(it).snapshotDocument().annotations.getValue(dimension.id)) }
             compose.onNodeWithContentDescription(context.getString(R.string.annotation_distance_input)).performTextReplacement("125.75")
             compose.onNodeWithContentDescription(context.getString(R.string.annotation_distance_unit)).performClick()
             compose.onNodeWithText("cm").performClick()
-            compose.onNodeWithText(context.getString(R.string.annotation_finish)).performClick()
             compose.onNodeWithContentDescription(context.getString(R.string.annotation_style_thickness) + " 粗").performScrollTo().performClick().assertIsSelected()
-            compose.onNodeWithTag("annotation-colors-menu").performScrollTo().performClick()
-            compose.onNodeWithContentDescription(context.getString(R.string.annotation_color_green)).assertIsNotSelected()
-            compose.onNodeWithContentDescription(context.getString(R.string.annotation_color_blue)).performClick().assertIsSelected()
-            compose.onNodeWithText(context.getString(R.string.annotation_finish)).performClick()
-            val expected = document.copy(annotations = mapOf(text.id to text.copy(text = "Edited fixture", sizePreset = 2, whiteBackground = false,
-                colorArgb = context.getColor(R.color.annotation_tool_active)),
+            compose.onNodeWithContentDescription(context.getString(R.string.annotation_color_blue)).performScrollTo().performClick().assertIsSelected()
+            scenario.onActivity { assertEquals(document.copy(annotations = mapOf(text.id to expectedText, dimension.id to dimension)),
+                view(it).snapshotDocument()) }
+            apply()
+            val expected = document.copy(annotations = mapOf(text.id to expectedText,
                 dimension.id to dimension.copy(label = "12.575 cm", thicknessPreset = 2, colorArgb = context.getColor(R.color.annotation_color_blue))))
             scenario.onActivity { assertEquals(expected, view(it).snapshotDocument()) }
             withPausedActivity(scenario) {
@@ -383,7 +398,7 @@ class AnnotationActivityProjectInstrumentedTest {
         }
     }
 
-    @Test fun sharedAngleInputPreservesDoubleRaysAndPersistsOnlyTheLabel() {
+    @Test fun sharedAngleInputPreservesDoubleRaysAndPersistsOnlyTheLabelAfterApply() {
         val services = ProjectServices.get(context)
         val bitmap = Bitmap.createBitmap(400, 400, Bitmap.Config.ARGB_8888)
         val jpeg = AndroidPhotoCodec.jpeg(bitmap)
@@ -406,8 +421,10 @@ class AnnotationActivityProjectInstrumentedTest {
                 touch(view, MotionEvent.ACTION_UP, point)
                 assertEquals(document, view.snapshotDocument())
             }
-            compose.onNodeWithTag("annotation-label-menu").performClick()
+            compose.onNodeWithContentDescription(context.getString(R.string.annotation_properties)).performClick()
             compose.onNodeWithContentDescription(context.getString(R.string.annotation_angle_input)).performTextReplacement("90.5")
+            scenario.onActivity { assertEquals(document, view(it).snapshotDocument()) }
+            compose.onNodeWithContentDescription(context.getString(R.string.annotation_apply)).performClick()
             val expected = document.copy(annotations = mapOf(angle.id to angle.copy(label = "90.5")))
             scenario.onActivity { assertEquals(expected, view(it).snapshotDocument()) }
             withPausedActivity(scenario) {
@@ -444,12 +461,15 @@ class AnnotationActivityProjectInstrumentedTest {
                 touch(view, MotionEvent.ACTION_UP, point)
                 assertEquals(document, view.snapshotDocument())
             }
-            compose.onNodeWithTag("annotation-label-menu").performClick()
+            compose.onNodeWithContentDescription(context.getString(R.string.annotation_properties)).performClick()
             compose.onNodeWithContentDescription(context.getString(R.string.annotation_delete_area_point)).performClick()
+            compose.onNodeWithTag("annotation-property-panel").assertIsDisplayed()
             scenario.onActivity { assertEquals(document, view(it).snapshotDocument()) }
             compose.onNodeWithContentDescription(context.getString(R.string.annotation_area_input)).performTextReplacement("25.75")
             compose.onNodeWithContentDescription(context.getString(R.string.annotation_area_unit)).performClick()
             compose.onNodeWithText("mm²").performClick()
+            scenario.onActivity { assertEquals(document, view(it).snapshotDocument()) }
+            compose.onNodeWithContentDescription(context.getString(R.string.annotation_apply)).performClick()
             val expected = document.copy(annotations = mapOf(area.id to area.copy(label = "2575 mm²")))
             scenario.onActivity { assertEquals(expected, view(it).snapshotDocument()) }
             withPausedActivity(scenario) {
@@ -462,5 +482,4 @@ class AnnotationActivityProjectInstrumentedTest {
             services.delete(project.manifest.projectId).awaitResult()
         }
     }
-
 }

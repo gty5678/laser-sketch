@@ -182,6 +182,75 @@ final class LaserSketchUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["cm²"].firstMatch.waitForExistence(timeout: 5))
     }
 
+    func testWallEditingFromTools() {
+        createSketch()
+        let commands = [
+            ("Join two walls", "Tap the side of the first wall to keep"),
+            ("Extend or trim to boundary", "Tap the side to keep on the wall to change"),
+            ("Rotate wall to perpendicular", "Tap the first wall to keep it fixed"),
+            ("Split wall", "Tap a wall to split it in two without deleting it. Finish to exit.")
+        ]
+        func checkTopMenu() {
+            openModeMenu()
+            XCTAssertTrue(button("Box Select").waitForExistence(timeout: 4))
+            for (name, _) in commands { XCTAssertFalse(button(name).exists) }
+            button("Measure").tap()
+            button("Select").tap()
+        }
+        func point(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate {
+            app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y))
+        }
+        checkTopMenu()
+        for (name, hint) in commands {
+            openToolsItem(name)
+            XCTAssertTrue(button("Mode: " + name).waitForExistence(timeout: 4))
+            XCTAssertTrue(app.staticTexts[hint].waitForExistence(timeout: 4))
+            XCTAssertTrue(button("Tools").isSelected)
+            XCTAssertFalse(button("Select").isSelected)
+            XCTAssertFalse(button("Undo").isEnabled)
+            button(name == "Split wall" ? "Finish" : "Exit tool").tap()
+        }
+        button("Wall").tap()
+        checkTopMenu()
+        button("Wall").tap()
+        point(0.18, 0.48).tap()
+        point(0.82, 0.48).tap()
+        button("Finish").tap()
+        point(0.32, 0.48).tap()
+        checkTopMenu()
+        button("Wall").tap()
+        point(0.36, 0.34).tap()
+        point(0.64, 0.62).tap()
+        button("Finish").tap()
+        assertSketchCounts("Walls: 2 · Openings: 0 · Columns: 0")
+        for (name, hint) in commands.dropLast() {
+            openToolsItem(name)
+            point(0.27, 0.48).tap()
+            XCTAssertTrue(app.staticTexts[hint].waitForNonExistence(timeout: 3))
+            button("Undo").tap()
+            XCTAssertTrue(app.staticTexts[hint].waitForExistence(timeout: 4))
+            point(0.27, 0.48).tap()
+            point(0.57, 0.55).tap()
+            XCTAssertTrue(button("Mode: Select").waitForExistence(timeout: 4))
+            button("Undo").tap()
+            XCTAssertTrue(button("Redo").isEnabled)
+            button("Redo").tap()
+            button("Undo").tap()
+            assertSketchCounts("Walls: 2 · Openings: 0 · Columns: 0")
+        }
+        openToolsItem("Split wall")
+        point(0.32, 0.48).tap()
+        button("Finish").tap()
+        assertSketchCounts("Walls: 3 · Openings: 0 · Columns: 0")
+        button("Undo").tap()
+        assertSketchCounts("Walls: 2 · Openings: 0 · Columns: 0")
+        button("Redo").tap()
+        button("Save and close").tap()
+        XCTAssertTrue(button("Floor sketch").waitForExistence(timeout: 10))
+        button("Floor sketch").tap()
+        assertSketchCounts("Walls: 3 · Openings: 0 · Columns: 0")
+    }
+
     func testToolbarOmitsDecorationPlacement() {
         createSketch()
         XCTAssertTrue(button("Dimension").exists)
@@ -469,22 +538,27 @@ final class LaserSketchUITests: XCTestCase {
         thumbnail.tap()
         XCTAssertTrue(button("Use original").waitForExistence(timeout: 15))
         button("Use original").tap()
-        XCTAssertTrue(button("Share").waitForExistence(timeout: 15))
+        XCTAssertTrue(button("More").waitForExistence(timeout: 15))
+        XCTAssertTrue(button("Select").exists)
+        // A new photo starts in Select: a drag on blank space navigates and creates nothing.
         let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.36))
         let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.4))
+        start.press(forDuration: 0.1, thenDragTo: end)
+        XCTAssertFalse(app.descendants(matching: .any)["Annotations: 1"].exists)
+        button("Dimension").tap()
         start.press(forDuration: 0.1, thenDragTo: end)
         XCTAssertTrue(app.descendants(matching: .any)["Annotations: 1"].waitForExistence(timeout: 5))
         button("Text").tap()
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.38)).tap()
         XCTAssertTrue(app.descendants(matching: .any)["Annotations: 2"].waitForExistence(timeout: 5))
-        app.buttons["annotation-label-menu"].tap()
+        button("Properties").tap()
         let field = app.textViews.firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.tap()
         let introduction = app.buttons["Continue"]
         if introduction.waitForExistence(timeout: 2) { introduction.tap() }
         field.typeText("Photo fixture")
-        button("Finish").tap()
+        button("Apply").tap()
         button("Angle").tap()
         for point in [CGVector(dx: 0.2, dy: 0.32), CGVector(dx: 0.4, dy: 0.4), CGVector(dx: 0.6, dy: 0.32)] {
             app.coordinate(withNormalizedOffset: point).tap()
@@ -498,7 +572,7 @@ final class LaserSketchUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["Annotations: 4"].waitForExistence(timeout: 5))
         button("Delete").tap()
         XCTAssertTrue(app.descendants(matching: .any)["Annotations: 3"].waitForExistence(timeout: 5))
-        button("Share").tap()
+        button("More").tap()
         XCTAssertTrue(button("Share image").waitForExistence(timeout: 5))
         button("Save to Photos").tap()
         XCTAssertTrue(app.staticTexts["Saved to Photos"].waitForExistence(timeout: 15))

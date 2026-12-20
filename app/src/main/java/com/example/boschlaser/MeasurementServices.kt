@@ -6,6 +6,7 @@ import com.example.boschlaser.platform.AndroidMeasurementCsv
 import com.example.boschlaser.platform.AndroidMeasurementRepository
 import com.example.boschlaser.shared.measurement.MeasurementAcquisitionState
 import com.example.boschlaser.shared.measurement.MeasurementRecord
+import com.example.boschlaser.shared.measurement.MeasurementSaveQueue
 import com.example.boschlaser.shared.measurement.MeasurementService
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -20,21 +21,11 @@ class MeasurementServices private constructor(context: Context) {
     val acquisition = MeasurementAcquisitionState()
     private val failures = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     val errors = failures.asSharedFlow()
+    /** Single bounded live path: reserve at reception, persist once serially, publish after success. */
+    private val saveQueue = MeasurementSaveQueue(acquisition, save = { service.record(it) }, scope = scope,
+        onFailure = { scope.launch { failures.emit(Unit) } })
     init { enqueue { refresh() } }
-    /** Single live write path: reserve sequence at reception, publish only after persistence succeeds. */
-    fun receive(record: MeasurementRecord) {
-        val ticket = acquisition.reserve()
-        enqueue {
-            try {
-                service.record(record)
-                acquisition.publishSaved(ticket, record.measurement.id, record.measurement.valueMm)
-            } catch (failure: CancellationException) { throw failure }
-            catch (failure: Exception) {
-                acquisition.publishFailed(ticket)
-                throw failure
-            }
-        }
-    }
+    fun receive(record: MeasurementRecord) { saveQueue.receive(record) }
     fun enqueue(action: suspend MeasurementService.() -> Unit): Job = scope.launch {
         try { service.action() }
         catch (failure: CancellationException) { throw failure }

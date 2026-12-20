@@ -30,8 +30,8 @@ class WallFaceDistanceDialogInstrumentedTest {
 
     @Test fun recentMeasurementsRefreshAndOnlySubmitAfterApply() {
         val recent = mutableStateOf(listOf(
-            DimensionRecentValue("m4", "500 mm", "500"), DimensionRecentValue("m3", "1000 mm", "1000"),
-            DimensionRecentValue("m2", "2000 mm", "2000"), DimensionRecentValue("m1", "3000 mm", "3000")))
+            DimensionRecentValue("m4", "500 mm", "500", 500.4), DimensionRecentValue("m3", "1000 mm", "1000", 1000.0),
+            DimensionRecentValue("m2", "2000 mm", "2000", 2000.0), DimensionRecentValue("m1", "3000 mm", "3000", 3000.0)))
         val submitted = mutableListOf<String>()
         compose.setContent { MaterialTheme {
             val state = remember { DimensionInputState("900", false) }
@@ -46,8 +46,8 @@ class WallFaceDistanceDialogInstrumentedTest {
         compose.onNodeWithText("Apply fixture").performClick()
         compose.onNodeWithText("Error fixture").assertIsDisplayed()
         compose.runOnIdle { recent.value = listOf(
-            DimensionRecentValue("m5", "4000 mm", "4000"), DimensionRecentValue("m4b", "3000 mm", "3000"),
-            DimensionRecentValue("m2", "2000 mm", "2000")) }
+            DimensionRecentValue("m5", "4000 mm", "4000", 4000.0), DimensionRecentValue("m4b", "3000 mm", "3000", 3000.0),
+            DimensionRecentValue("m2", "2000 mm", "2000", 2000.0)) }
         compose.onNodeWithText("1000 mm").assertDoesNotExist()
         compose.onNodeWithText("4000 mm").performClick()
         compose.onNodeWithText("Error fixture").assertDoesNotExist()
@@ -62,8 +62,8 @@ class WallFaceDistanceDialogInstrumentedTest {
             val state = remember { DimensionInputState("3000", false) }
             DimensionInputPanel(state, labels, "Wall 1 · left side", "Wall 2 · right side",
                 onApply = { submitted += it; applied = true; true }, onDismiss = {},
-                recentValues = listOf(DimensionRecentValue("first", "3000 mm", "3000"),
-                    DimensionRecentValue("second", "3000 mm", "3000")))
+                recentValues = listOf(DimensionRecentValue("first", "3000 mm", "3000", 3000.0),
+                    DimensionRecentValue("second", "3000 mm", "3000", 3000.0)))
         } }
         compose.onNodeWithTag("dimension-recent-first").assertExists()
         compose.onNodeWithTag("dimension-recent-second").assertExists()

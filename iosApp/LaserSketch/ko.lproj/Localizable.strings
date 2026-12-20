@@ -16,7 +16,7 @@
 "door" = "문";
 "window" = "창문";
 "measure" = "측정";
-"split" = "분할";
+"split" = "벽 분할";
 "snap_on" = "격자 스냅: 켜짐";
 "snap_off" = "격자 스냅: 꺼짐";
 "finish" = "완료";
@@ -69,9 +69,9 @@
 "zoom_range" = "1~8배";
 "show_annotations" = "주석 표시";
 "automatic_dimensions" = "자동 안목 치수";
-"trim" = "연결";
-"extend" = "연장";
-"perpendicular" = "수직";
+"trim" = "두 벽 연결";
+"extend" = "경계까지 연장 또는 자르기";
+"perpendicular" = "벽을 회전해 직각 맞추기";
 "perpendicular_cancel" = "수직 설정 취소";
 "straighten" = "정렬";
 "straighten_stair" = "계단 정렬";
@@ -101,7 +101,7 @@
 "csv_m" = "거리 (m)";
 "csv_total" = "누적 (mm)";
 "csv_raw" = "원시 프레임";
-"annotation_move" = "이동";
+"annotation_move" = "선택";
 "annotation_dimension" = "치수";
 "annotation_text" = "텍스트";
 "annotation_angle" = "각도";
@@ -141,7 +141,7 @@
 "thin" = "얇게";
 "thick" = "두껍게";
 "delete_point" = "꼭짓점 삭제";
-"insert_point" = "중간점 추가";
+"insert_point" = "선택한 꼭짓점의 다음 변에 꼭짓점 추가";
 "receive_measurement" = "다음 측정값 받기";
 "cancel_measurement" = "측정 대기 취소";
 "measurement_applied" = "측정값을 적용했습니다";
@@ -311,13 +311,14 @@
 "sketch_delete_whole_ceiling" = "천장 투영 전체 삭제";
 "board_delete_vertex_minimum" = "꼭짓점이 최소 3개 필요합니다";
 "board_delete_vertex_invalid" = "삭제하면 윤곽이 교차하거나 퇴화합니다";
-"trim_pick_first" = "연결할 첫 번째 벽을 선택하세요";
-"trim_pick_second" = "연결할 두 번째 벽을 선택하세요";
-"extend_pick_first" = "첫 번째 벽에서 남길 부분을 선택하세요";
-"extend_pick_boundary" = "경계가 될 두 번째 벽을 선택하세요";
+"trim_pick_first" = "첫 번째 벽에서 남길 쪽을 탭하세요";
+"trim_pick_second" = "두 번째 벽에서 남길 쪽을 탭하세요";
+"extend_pick_first" = "수정할 벽에서 남길 쪽을 탭하세요";
+"extend_pick_boundary" = "경계 벽을 탭하세요. 이 벽은 움직이지 않습니다";
+"extend_preview_hint" = "경계 벽은 고정됩니다. 손을 떼면 첫 번째 벽만 변경됩니다.";
 "wall_edit_preview_hint" = "두 번째 벽을 길게 눌러 미리 보세요. 점선 부분이 제거됩니다. 남길 쪽을 선택하고 놓아 적용하세요";
-"perpendicular_pick_reference" = "고정할 기준 벽을 선택하세요";
-"perpendicular_pick_movable" = "수직으로 회전할 두 번째 벽을 선택하세요";
+"perpendicular_pick_reference" = "고정할 첫 번째 기준 벽을 탭하세요";
+"perpendicular_pick_movable" = "두 번째 벽을 탭하면 기준 벽과 직각이 되도록 회전합니다";
 "perpendicular_preview_hint" = "두 번째 벽을 탭하여 수직 결과를 미리 보고 놓아 적용하세요";
 "dimension_pick_second" = "기준선을 선택했습니다. 다른 객체의 평행 기준선을 선택하세요";
 "dimension_place" = "미리보기 선이나 숫자를 드래그한 뒤 놓거나 탭하여 배치하세요. 빈 곳을 드래그하여 화면을 이동하세요";
@@ -327,7 +328,7 @@
 "measure_hint" = "시작점과 끝점을 탭하여 측정하고 다시 탭하여 다음 측정을 시작하세요. 완료로 종료합니다";
 "measure_end_hint" = "측정: 끝점을 탭하세요";
 "measure_next_hint" = "측정했습니다. 탭하여 다음 측정을 시작하고 완료로 종료하세요";
-"split_hint" = "벽을 탭하여 분할하세요. 실행 취소할 수 있습니다. 완료로 종료합니다";
+"split_hint" = "벽을 탭하면 삭제하지 않고 두 부분으로 나눕니다. 완료를 눌러 종료하세요";
 "place_door_hint" = "문 배치 · 벽을 탭하세요";
 "place_window_hint" = "창문 배치 · 벽을 탭하세요";
 "place_column_hint" = "기둥 배치 · 캔버스를 탭하세요";
@@ -363,9 +364,9 @@
 "sketch_short_window" = "창";
 "sketch_short_dimension" = "치수";
 "sketch_short_tools" = "도구";
-"sketch_short_join" = "연결";
-"sketch_short_extend" = "연장";
-"sketch_short_perpendicular" = "수직";
+"sketch_short_join" = "벽 연결";
+"sketch_short_extend" = "연장 또는 자르기";
+"sketch_short_perpendicular" = "직각 맞추기";
 "sketch_short_split" = "벽 분할";
 "sketch_short_measure" = "측정";
 "sketch_short_column" = "기둥";
@@ -380,6 +381,8 @@
 "sketch_short_decoration" = "장식";
 "sketch_tool_rect_column" = "사각 기둥";
 "sketch_tool_circle_column" = "원기둥";
+"sketch_tool_group_wall_edit" = "벽 편집";
+"sketch_wall_edit_help" = "도구 → 벽 편집에서 작업을 선택한 후 벽을 탭하세요. 두 벽을 지정할 때 실행 취소로 첫 벽을 다시 선택하거나 종료로 작업을 취소할 수 있습니다.";
 "sketch_tool_group_building" = "건축 요소";
 "sketch_tool_group_spaces" = "공간";
 "sketch_tool_group_projection" = "투영";
@@ -451,3 +454,23 @@
 
 "measurement_clear_title" = "모든 측정 기록을 지우시겠습니까?";
 "measurement_clear_message" = "이 작업은 되돌릴 수 없습니다.";
+
+"wait_overflow" = "새 판독값이 너무 많아 처리하지 못했습니다. 대기를 종료했고 초안은 유지되었습니다. 다시 시도하거나 직접 입력하세요.";
+
+"project_photo_choose" = "사진 선택";
+"annotation_angle_input" = "각도 입력";
+"annotation_angle_mode_hint" = "각도: 세 지점을 순서대로 탭하세요";
+"annotation_area_input" = "면적 값 입력";
+"annotation_area_mode_hint" = "면적: 꼭짓점을 지정하고 완료를 탭하여 닫으세요";
+"annotation_area_unit" = "면적 단위";
+"annotation_dimension_mode_hint" = "치수: 이미지에서 드래그하여 치수선 추가";
+"annotation_distance_input" = "치수를 선택하고 거리 입력";
+"annotation_distance_unit" = "거리 단위";
+"annotation_help_message" = "아래에서 선택, 치수, 텍스트, 각도, 면적을 고르세요. 주석을 탭해 선택한 뒤 속성에서 편집하고, 선택한 주석이나 제어점을 끌어 이동하세요. 두 손가락으로 이동 및 확대/축소할 수 있습니다. 실행 취소와 다시 실행은 상단 막대에 있습니다.";
+"annotation_more" = "더보기";
+"annotation_move_mode_hint" = "선택: 탭하여 선택하고, 선택한 주석이나 제어점을 끌어 이동";
+"annotation_recent_measurements" = "최근 측정값";
+"annotation_text_input" = "한 줄 텍스트 입력";
+"annotation_text_mode_hint" = "텍스트: 이미지를 탭하여 한 줄 텍스트 추가";
+"annotation_use_last" = "마지막 값 사용";
+"annotation_waiting_measurement" = "측정 대기 중 · 탭하여 취소";

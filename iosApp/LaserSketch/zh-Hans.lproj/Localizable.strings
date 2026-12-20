@@ -16,7 +16,7 @@
 "door" = "门";
 "window" = "窗";
 "measure" = "测量";
-"split" = "分割";
+"split" = "分割墙体";
 "snap_on" = "网格吸附：开";
 "snap_off" = "网格吸附：关";
 "finish" = "完成";
@@ -69,9 +69,9 @@
 "zoom_range" = "1～8 倍";
 "show_annotations" = "显示标注";
 "automatic_dimensions" = "显示自动净距";
-"trim" = "连接";
-"extend" = "延伸";
-"perpendicular" = "垂直";
+"trim" = "连接两墙";
+"extend" = "延长或修剪到边界";
+"perpendicular" = "旋转墙至垂直";
 "perpendicular_cancel" = "取消垂直";
 "straighten" = "拉平";
 "straighten_stair" = "楼梯拉平";
@@ -101,7 +101,7 @@
 "csv_m" = "距离 (m)";
 "csv_total" = "累计 (mm)";
 "csv_raw" = "原始帧";
-"annotation_move" = "移动";
+"annotation_move" = "选择";
 "annotation_dimension" = "尺寸";
 "annotation_text" = "文字";
 "annotation_angle" = "角度";
@@ -141,7 +141,7 @@
 "thin" = "细";
 "thick" = "粗";
 "delete_point" = "删除顶点";
-"insert_point" = "插入中点";
+"insert_point" = "在所选顶点的下一条边添加顶点";
 "receive_measurement" = "接收下一次测量";
 "cancel_measurement" = "取消等待测量";
 "measurement_applied" = "已填入测量值";
@@ -311,13 +311,14 @@
 "sketch_delete_whole_ceiling" = "删除整条天棚投影";
 "board_delete_vertex_minimum" = "至少保留三个顶点";
 "board_delete_vertex_invalid" = "删除会使轮廓交叉或退化";
-"trim_pick_first" = "请选择要连接的第一面墙";
-"trim_pick_second" = "请选择要连接的第二面墙";
-"extend_pick_first" = "请选择第一面墙，并点击要保留的部分";
-"extend_pick_boundary" = "请选择作为边界的第二面墙";
+"trim_pick_first" = "点第一面墙要保留的一侧";
+"trim_pick_second" = "点第二面墙要保留的一侧";
+"extend_pick_first" = "点待改墙要保留的一侧";
+"extend_pick_boundary" = "点边界墙，边界墙不会动";
+"extend_preview_hint" = "边界墙不动，抬手仅修改第一面墙";
 "wall_edit_preview_hint" = "按住第二面墙预览，虚线为移除段；移动选择保留侧，抬手应用";
-"perpendicular_pick_reference" = "请选择保持固定的基准墙";
-"perpendicular_pick_movable" = "请选择要旋转为垂直的第二面墙";
+"perpendicular_pick_reference" = "点第一面墙作为固定基准";
+"perpendicular_pick_movable" = "点第二面墙，将它旋转至与第一面墙垂直";
 "perpendicular_preview_hint" = "点击第二面墙预览垂直结果，抬手应用";
 "dimension_pick_second" = "参考线已选中，请选择另一对象上的平行参考线";
 "dimension_place" = "拖动预览尺寸线或数字调整后松手放置，也可点击放置；空白处拖动移图";
@@ -327,13 +328,13 @@
 "measure_hint" = "依次点击起点和终点测距，再次点击开始下一次；完成退出测距";
 "measure_end_hint" = "测距：点击终点";
 "measure_next_hint" = "已测距。点击开始下一次测量；完成退出";
-"split_hint" = "点击墙身确定拆分位置，可撤销；完成退出拆墙";
+"split_hint" = "点墙身将一面墙分成两段，不删除墙。点“完成”退出";
 "place_door_hint" = "放置门 · 点击墙体确定位置";
 "place_window_hint" = "放置窗 · 点击墙体确定位置";
 "place_column_hint" = "放置柱 · 点击画布";
 "wall_chain_hint" = "抬手确定端点；可连续画墙，完成退出";
 "help" = "帮助";
-"split_invalid" = "无法在此处拆墙：两段墙均需至少 100 mm，且不能切穿门窗";
+"split_invalid" = "无法在此处分割墙体：两段墙均需至少 100 mm，且不能切穿门窗";
 "dimension_invalid_faces" = "请选择不同对象的平行参考线，或同一面墙的两端，且两线之间有间距";
 "edit_different_walls" = "请选择两面不同的墙";
 "edit_wall_changed" = "墙体已变化，请重新选择";
@@ -363,10 +364,10 @@
 "sketch_short_window" = "窗";
 "sketch_short_dimension" = "尺寸";
 "sketch_short_tools" = "工具";
-"sketch_short_join" = "连接";
-"sketch_short_extend" = "延伸";
-"sketch_short_perpendicular" = "垂直";
-"sketch_short_split" = "拆墙";
+"sketch_short_join" = "连接两墙";
+"sketch_short_extend" = "延长或修剪";
+"sketch_short_perpendicular" = "旋转墙至垂直";
+"sketch_short_split" = "分割墙体";
 "sketch_short_measure" = "测距";
 "sketch_short_column" = "柱";
 "sketch_short_round_column" = "圆柱";
@@ -380,6 +381,8 @@
 "sketch_short_decoration" = "装饰";
 "sketch_tool_rect_column" = "方柱";
 "sketch_tool_circle_column" = "圆柱";
+"sketch_tool_group_wall_edit" = "墙体编辑";
+"sketch_wall_edit_help" = "从“工具 → 墙体编辑”先选命令，再点墙。双墙操作中，撤销可重选第一面墙，退出可取消配对。";
 "sketch_tool_group_building" = "建筑构件";
 "sketch_tool_group_spaces" = "空间";
 "sketch_tool_group_projection" = "投影";
@@ -451,3 +454,23 @@
 
 "measurement_clear_title" = "清空所有测量记录？";
 "measurement_clear_message" = "此操作无法撤销。";
+
+"wait_overflow" = "新读数过多，来不及处理，已结束等待并保留当前草稿。请重试或手动输入。";
+
+"project_photo_choose" = "选择照片";
+"annotation_angle_input" = "输入角度";
+"annotation_angle_mode_hint" = "角度模式：依次点按三个位置创建角度标注";
+"annotation_area_input" = "输入面积数值";
+"annotation_area_mode_hint" = "面积模式：连续点选顶点，点击完成闭合";
+"annotation_area_unit" = "面积单位";
+"annotation_dimension_mode_hint" = "尺寸模式：在图片上拖动添加尺寸线";
+"annotation_distance_input" = "选中尺寸后填写距离";
+"annotation_distance_unit" = "距离单位";
+"annotation_help_message" = "在下方选择“选择”“尺寸”“文字”“角度”或“面积”。点按标注可选中，再点击“属性”编辑；拖动已选标注或控制点可移动。双指平移和缩放。顶部栏提供撤销和重做。";
+"annotation_more" = "更多";
+"annotation_move_mode_hint" = "选择：点按选中标注；拖动已选标注或控制点进行移动";
+"annotation_recent_measurements" = "近期测量";
+"annotation_text_input" = "输入单行文字";
+"annotation_text_mode_hint" = "文字模式：点按图片位置添加单行文字";
+"annotation_use_last" = "使用上次";
+"annotation_waiting_measurement" = "等待测量填入此尺寸 · 点击取消";

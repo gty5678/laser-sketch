@@ -43,6 +43,25 @@ class ProjectCatalogTest {
         assertEquals(emptyList(), projectOpenDestinations(catalog.last(), ProjectFilter.PHOTO))
     }
 
+    @Test fun iosOpenRouteNeverShowsSketchForPhotoFilterAndKeepsStablePhotoAssetIds() {
+        val empty = ProjectCatalogEntry(ProjectInfo("empty", "Empty", 5L), emptyList(), hasSketch = true)
+        val sketchOnly = ProjectCatalogEntry(ProjectInfo("sketch", "Sketch", 6L), emptyList(), hasSketch = true)
+        val singlePhoto = ProjectCatalogEntry(ProjectInfo("one", "One", 7L), listOf("photo-1"), hasSketch = false)
+        val doublePhoto = ProjectCatalogEntry(ProjectInfo("two", "Two", 8L), listOf("photo-a", "photo-b"), hasSketch = false)
+        val mixed = ProjectCatalogEntry(ProjectInfo("mixed", "Mixed", 9L), listOf("photo-x", "photo-y"), hasSketch = true)
+        for (entry in listOf(empty, sketchOnly, singlePhoto, doublePhoto, mixed)) {
+            assertEquals(ProjectOpenRoute.Detail(entry.info.id), projectOpenRoute(entry, ProjectFilter.ALL))
+        }
+        assertEquals(ProjectOpenRoute.SketchDirect, projectOpenRoute(sketchOnly, ProjectFilter.SKETCH))
+        assertEquals(ProjectOpenRoute.SketchDirect, projectOpenRoute(empty, ProjectFilter.SKETCH))
+        assertEquals(ProjectOpenRoute.None, projectOpenRoute(singlePhoto, ProjectFilter.SKETCH))
+        assertEquals(ProjectOpenRoute.None, projectOpenRoute(empty, ProjectFilter.PHOTO))
+        assertEquals(ProjectOpenRoute.None, projectOpenRoute(sketchOnly, ProjectFilter.PHOTO))
+        assertEquals(ProjectOpenRoute.PhotoOnly("one", listOf("photo-1")), projectOpenRoute(singlePhoto, ProjectFilter.PHOTO))
+        assertEquals(ProjectOpenRoute.PhotoOnly("two", listOf("photo-a", "photo-b")), projectOpenRoute(doublePhoto, ProjectFilter.PHOTO))
+        assertEquals(ProjectOpenRoute.PhotoOnly("mixed", listOf("photo-x", "photo-y")), projectOpenRoute(mixed, ProjectFilter.PHOTO))
+    }
+
     @Test fun contextBarHeightDefaultsTo48AndScalesUniformlyFromWindowConditions() {
         assertEquals(48.dp, annotationContextBarHeight(360.dp, 1f))
         assertEquals(48.dp, annotationContextBarHeight(320.dp, 1f))

@@ -11,7 +11,7 @@
     <string name="column_rotation_angle">Angle (°)</string>
     <string name="column_rotation_apply">Apply angle</string>
     <string name="column_rotation_invalid">Enter a valid angle</string>
-    <string name="annotation_move_mode_hint">Move: tap to select; drag to move or adjust control points</string>
+    <string name="annotation_move_mode_hint">Select: tap to select; drag selected marks or control points to move</string>
     <string name="annotation_angle_mode_hint">Angle: tap three points in order</string>
     <string name="annotation_area_mode_hint">Area: place vertices, then tap Finish to close</string>
     <string name="annotation_area_created_hint">Area closed. Switch to Move to adjust or add vertices</string>
@@ -113,12 +113,12 @@
     <string name="sketch_tool_window">Place window</string>
     <string name="sketch_join">Join two walls</string>
     <string name="sketch_join_cancel">Cancel joining walls</string>
-    <string name="sketch_extend">Extend or trim to boundary wall</string>
+    <string name="sketch_extend">Extend or trim to boundary</string>
     <string name="sketch_extend_cancel">Cancel extending or trimming</string>
-    <string name="sketch_perpendicular">Make wall perpendicular</string>
+    <string name="sketch_perpendicular">Rotate wall to perpendicular</string>
     <string name="sketch_perpendicular_cancel">Cancel perpendicular walls</string>
-    <string name="sketch_perpendicular_pick_reference">Select the reference wall to keep fixed</string>
-    <string name="sketch_perpendicular_pick_movable">Select the second wall to rotate perpendicular to the first</string>
+    <string name="sketch_perpendicular_pick_reference">Tap the first wall to keep it fixed</string>
+    <string name="sketch_perpendicular_pick_movable">Tap the second wall to rotate it perpendicular to the first</string>
     <string name="sketch_perpendicular_preview_hint">Tap the second wall to preview a perpendicular result; release to apply.</string>
     <string name="sketch_perpendicular_success">Movable wall is now perpendicular to the reference wall</string>
     <string name="sketch_perpendicular_parallel">Parallel walls have no rotation center</string>
@@ -144,7 +144,7 @@
     <string name="sketch_action_straighten">Align wall horizontally or vertically</string>
     <string name="sketch_action_straighten_stair">Align stair horizontally or vertically</string>
     <string name="sketch_wall_required">Select a wall first</string>
-    <string name="annotation_tool_move">Move annotation</string>
+    <string name="annotation_tool_move">Select annotation</string>
     <string name="annotation_tool_dimension">Dimension</string>
     <string name="annotation_tool_text">Text</string>
     <string name="annotation_tool_angle">Angle</string>
@@ -242,8 +242,8 @@
     <string name="sketch_rectangle_properties">Column properties</string>
     <string name="sketch_door_properties">Door properties</string>
     <string name="sketch_window_properties">Window properties</string>
-    <string name="sketch_extend_pick_first">Select the first wall and the side to keep</string>
-    <string name="sketch_extend_pick_boundary">Select the second, boundary wall</string>
+    <string name="sketch_extend_pick_first">Tap the side to keep on the wall to change</string>
+    <string name="sketch_extend_pick_boundary">Tap the boundary wall. It stays fixed.</string>
     <string name="sketch_trim_success">Walls joined</string>
     <string name="sketch_extend_success">First wall extended or trimmed to target</string>
     <string name="sketch_edit_different_walls">Select two different walls</string>
@@ -258,7 +258,7 @@
     <string name="sketch_tool_split">Split wall</string>
     <string name="sketch_split_invalid">Cannot split here: both segments need 100 mm and must not cut openings</string>
     <string name="sketch_measure_hint">Tap start and end to measure; tap again for the next measurement. Finish to exit.</string>
-    <string name="sketch_split_hint">Tap a wall to split. Undo is available. Finish to exit.</string>
+    <string name="sketch_split_hint">Tap a wall to split it in two without deleting it. Finish to exit.</string>
     <string name="annotation_deleted_hint">Selected annotation deleted</string>
     <string name="annotation_area_point_deleted_hint">Area vertex deleted</string>
     <string name="annotation_dimension_empty_created_hint">Empty dimension added. Enter distance or choose a measurement.</string>
@@ -329,6 +329,7 @@
     <string name="annotation_area_pending">%1$d vertices placed. Continue; tap Finish after at least three.</string>
     <string name="annotation_area_minimum">Place at least three vertices to close the area</string>
     <string name="annotation_insert_area_point">Insert vertex on the next edge</string>
+    <string name="sketch_extend_preview_hint">The boundary stays fixed. Release to apply the change to the first wall.</string>
     <string name="sketch_wall_edit_preview_hint">Hold the second wall to preview; dashed parts will be removed. Move to select the retained side, release to apply.</string>
     <string name="sketch_wall_chain_hint">Release to confirm endpoint. Continue drawing walls; Finish to exit.</string>
     <string name="sketch_selection_gestures_hint">Tap to select, then drag to edit. Drag unselected objects to pan; use two fingers to pan and zoom.</string>
@@ -492,8 +493,8 @@
     <string name="board_delete_vertex_minimum">至少保留三个顶点</string>
     <string name="board_delete_vertex_invalid">删除会使轮廓交叉或退化</string>
     <string name="sketch_properties_action">属性</string>
-    <string name="sketch_trim_pick_first">请选择要连接的第一面墙</string>
-    <string name="sketch_trim_pick_second">请选择要连接的第二面墙</string>
+    <string name="sketch_trim_pick_first">Tap the side of the first wall to keep</string>
+    <string name="sketch_trim_pick_second">Tap the side of the second wall to keep</string>
     <string name="sketch_angle_pick_second">已选角度基准墙，请选择第二面墙的控制线</string>
     <string name="sketch_angle_place">点击放置角度标注</string>
     <string name="sketch_measure_end_hint">测距：点击终点</string>
@@ -516,10 +517,10 @@
     <string name="sketch_short_window">Window</string>
     <string name="sketch_short_dimension">Dimension</string>
     <string name="sketch_short_tools">Tools</string>
-    <string name="sketch_short_join">Join</string>
-    <string name="sketch_short_extend">Extend</string>
+    <string name="sketch_short_join">Join walls</string>
+    <string name="sketch_short_extend">Extend/trim</string>
     <string name="sketch_short_perpendicular">Perpendicular</string>
-    <string name="sketch_short_split">Split</string>
+    <string name="sketch_short_split">Split wall</string>
     <string name="sketch_short_measure">Measure</string>
     <string name="sketch_short_column">Column</string>
     <string name="sketch_short_round_column">Round column</string>
@@ -533,6 +534,8 @@
     <string name="sketch_short_decoration">Decoration</string>
     <string name="sketch_tool_rect_column">Square column</string>
     <string name="sketch_tool_circle_column">Round column</string>
+    <string name="sketch_tool_group_wall_edit">Wall editing</string>
+    <string name="sketch_wall_edit_help">Tools → Wall editing. Choose a command before tapping walls. Undo clears the first pick. Exit tool cancels the pair.</string>
     <string name="sketch_tool_group_building">Building</string>
     <string name="sketch_tool_group_spaces">Spaces</string>
     <string name="sketch_tool_group_projection">Projection</string>
@@ -596,4 +599,18 @@
     <string name="sketch_settings_summary_lighting">Cut %1$s mm · Shadows %2$s</string>
     <string name="sketch_settings_on">On</string>
     <string name="sketch_settings_off">Off</string>
+    <string name="sketch_measurement_wait_overflow">Too many new readings arrived before they could be processed. Waiting ended; your draft was kept. Try again or enter manually.</string>
+    <string name="annotation_tool_select">Select</string>
+    <string name="annotation_undo">Undo</string>
+    <string name="annotation_redo">Redo</string>
+    <string name="annotation_more">More</string>
+    <string name="annotation_help">Help</string>
+    <string name="annotation_help_message">Choose Select, Dimension, Text, Angle or Area below. Tap a mark to select it, then use Properties to edit; drag a selected mark or control point to move it. Use two fingers to pan and zoom. Undo and Redo are in the top bar.</string>
+    <string name="annotation_properties">Properties</string>
+    <string name="annotation_angle_points_status">%1$d of 3 angle points placed</string>
+    <string name="annotation_apply">Apply</string>
+    <string name="annotation_apply_failed">Unable to apply changes. Select the mark again and retry.</string>
+    <string name="annotation_cancel_waiting">Cancel waiting</string>
+    <string name="annotation_use_last">Use last</string>
+    <string name="annotation_recent_measurements">Recent measurements</string>
 </resources>

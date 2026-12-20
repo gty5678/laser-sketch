@@ -114,3 +114,9 @@ fun isDimensionInputInRange(angular: Boolean, value: Double): Boolean {
     if (!value.isFinite()) return false
     return if (angular) value > 0.0 && value < 180.0 else value in 1.0..1_000_000.0
 }
+
+/** Exact editable-number text for settings fields so untouched values are never rounded on display. */
+fun editableNumberText(value: Double): String {
+    require(value.isFinite())
+    return if (value == value.toLong().toDouble()) value.toLong().toString() else value.toString()
+}

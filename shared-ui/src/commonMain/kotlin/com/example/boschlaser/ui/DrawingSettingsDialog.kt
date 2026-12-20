@@ -79,6 +79,8 @@ fun DrawingSettingsDialog(initialGrid: String, initialMagnifier: String, initial
     var shadow by remember { mutableStateOf(initialLighting.enabled) }
     var direction by remember { mutableStateOf(initialLighting.azimuth.toFloat()) }
     var altitude by remember { mutableStateOf(initialLighting.altitude.toFloat()) }
+    var directionChanged by remember { mutableStateOf(false) }
+    var altitudeChanged by remember { mutableStateOf(false) }
     var ceilingShadow by remember { mutableStateOf(initialCeilingShadow) }
     var submitted by remember { mutableStateOf(false) }
 
@@ -223,9 +225,9 @@ fun DrawingSettingsDialog(initialGrid: String, initialMagnifier: String, initial
                     }
                 }
                 Text("${labels.lightDirection} ${direction.toInt()}°")
-                Slider(direction, { direction = it }, valueRange = 0f..360f)
+                Slider(direction, { direction = it; directionChanged = true }, valueRange = 0f..360f)
                 Text("${labels.lightAltitude} ${altitude.toInt()}°")
-                Slider(altitude, { altitude = it }, valueRange = 10f..90f)
+                Slider(altitude, { altitude = it; altitudeChanged = true }, valueRange = 10f..90f)
             }
         }
     }, confirmButton = { TextButton(onClick = {
@@ -242,7 +244,10 @@ fun DrawingSettingsDialog(initialGrid: String, initialMagnifier: String, initial
             expandedGroups = expandedGroups + errors.map { it.first }
             pendingFocus = errors.first().second
         } else {
-            onLighting(com.example.boschlaser.shared.geometry.PlanLighting(shadow, direction.toDouble(), altitude.toDouble(), cutHeight.toDouble()))
+            onLighting(com.example.boschlaser.shared.geometry.PlanLighting(shadow,
+                if (directionChanged) direction.toDouble() else initialLighting.azimuth,
+                if (altitudeChanged) altitude.toDouble() else initialLighting.altitude,
+                cutHeight.toDouble()))
             val style = initialAnnotationStyle.copy(
                 dimensionTextHeightMm = dimensionHeight!!,
                 noteTextHeightMm = noteHeight!!,

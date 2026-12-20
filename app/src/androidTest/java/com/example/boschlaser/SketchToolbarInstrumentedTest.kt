@@ -70,7 +70,7 @@ class SketchToolbarInstrumentedTest {
     private val labels = SketchChromeLabels(
         commandLabels = commands,
         shortCommandLabels = shorts,
-        groupLabels = mapOf("building" to "Building", "spaces" to "Spaces",
+        groupLabels = mapOf("wall_edit" to "Wall editing", "building" to "Building", "spaces" to "Spaces",
             "projection" to "Projection", "annotation" to "Annotation"),
         back = "Back fixture", modeMenu = "Mode", undo = "Undo fixture", redo = "Redo fixture",
         snap = "Snap fixture", more = "More fixture", settings = "Settings fixture",
@@ -158,10 +158,11 @@ class SketchToolbarInstrumentedTest {
         compose.runOnIdle { assertEquals(listOf(SketchUiCommand.MAIN_WALL), actions) }
 
         compose.onNodeWithContentDescription(commands.getValue(SketchUiCommand.MAIN_TOOLS)).performClick()
-        for (group in listOf("Building", "Spaces", "Projection", "Annotation")) {
+        for (group in listOf("Wall editing", "Building", "Spaces", "Projection", "Annotation")) {
             compose.onNodeWithText(group).assertExists()
         }
-        val expectedTools = listOf(SketchUiCommand.TOOL_RECT_COLUMN, SketchUiCommand.TOOL_CIRCLE_COLUMN,
+        val expectedTools = listOf(SketchUiCommand.MODE_TRIM, SketchUiCommand.MODE_EXTEND,
+            SketchUiCommand.MODE_PERPENDICULAR, SketchUiCommand.MODE_SPLIT, SketchUiCommand.TOOL_RECT_COLUMN, SketchUiCommand.TOOL_CIRCLE_COLUMN,
             SketchUiCommand.TOOL_BOARD, SketchUiCommand.TOOL_STAIR, SketchUiCommand.TOOL_ROOM,
             SketchUiCommand.TOOL_FLOOR, SketchUiCommand.TOOL_CEILING, SketchUiCommand.TOOL_NOTE,
             SketchUiCommand.TOOL_ANGLE)

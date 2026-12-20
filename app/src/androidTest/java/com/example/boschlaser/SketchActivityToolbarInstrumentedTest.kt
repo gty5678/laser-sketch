@@ -48,17 +48,19 @@ class SketchActivityToolbarInstrumentedTest {
     }
     private fun clickToolsItem(label: Int) {
         compose.onNodeWithContentDescription(context.getString(R.string.sketch_tool_tools)).performClick()
-        compose.onNodeWithContentDescription(context.getString(label)).performClick()
+        compose.onNodeWithContentDescription(context.getString(label)).performScrollTo().performClick()
     }
     private fun assertMode(fullLabel: Int) {
         compose.onNodeWithTag("sketch-mode-menu-button")
             .assertContentDescriptionEquals(context.getString(R.string.sketch_mode_menu) + ": " + context.getString(fullLabel))
     }
     private fun clickQuickAction(label: String) {
-        if (compose.onAllNodesWithContentDescription(label).fetchSemanticsNodes().isEmpty()) {
+        if (compose.onNodeWithContentDescription(label).isDisplayed()) {
+            compose.onNodeWithContentDescription(label).performClick()
+        } else {
             compose.onNodeWithContentDescription(context.getString(R.string.sketch_context_more)).performClick()
+            compose.onNode(hasContentDescription(label) and hasAnyAncestor(isPopup())).performClick()
         }
-        compose.onNodeWithContentDescription(label).performClick()
     }
 
     @Test fun bottomToolbarHasSixEqualCellsAndToolsPanelGroupsReachEveryExtensionTool() {
@@ -83,7 +85,7 @@ class SketchActivityToolbarInstrumentedTest {
             compose.onNodeWithContentDescription(context.getString(R.string.sketch_tool_select)).assertIsSelected()
 
             compose.onNodeWithContentDescription(context.getString(R.string.sketch_tool_tools)).performClick()
-            for (group in listOf(R.string.sketch_tool_group_building, R.string.sketch_tool_group_spaces,
+            for (group in listOf(R.string.sketch_tool_group_wall_edit, R.string.sketch_tool_group_building, R.string.sketch_tool_group_spaces,
                 R.string.sketch_tool_group_projection, R.string.sketch_tool_group_annotation)) {
                 compose.onNodeWithText(context.getString(group)).assertExists()
             }
@@ -96,7 +98,8 @@ class SketchActivityToolbarInstrumentedTest {
             compose.onNodeWithContentDescription(context.getString(R.string.sketch_tool_decoration)).assertDoesNotExist()
             compose.onNodeWithText(context.getString(R.string.sketch_tool_decoration)).assertDoesNotExist()
             compose.onNodeWithContentDescription(context.getString(R.string.sketch_tool_circle_column)).performClick()
-            compose.onNodeWithContentDescription(context.getString(R.string.sketch_tool_circle_column)).assertDoesNotExist()
+            compose.onNodeWithText(context.getString(R.string.sketch_tool_group_building)).assertDoesNotExist()
+            compose.onNodeWithContentDescription(context.getString(R.string.sketch_tool_circle_column)).assertIsSelected()
             assertMode(R.string.sketch_tool_circle_column)
             compose.onNodeWithContentDescription(context.getString(R.string.sketch_tool_tools)).assertIsSelected()
 
@@ -110,15 +113,48 @@ class SketchActivityToolbarInstrumentedTest {
         } finally { close(scenario, projectId) }
     }
 
+    private val wallCommands = mapOf(
+        R.string.sketch_join to R.string.sketch_trim_pick_first,
+        R.string.sketch_extend to R.string.sketch_extend_pick_first,
+        R.string.sketch_perpendicular to R.string.sketch_perpendicular_pick_reference,
+        R.string.sketch_tool_split to R.string.sketch_split_hint,
+    )
+
+    @Test fun wallCommandsStartWithoutPreselectionAndOnlyHighlightTools() {
+        val (scenario, projectId) = launchSketch("Wall commands")
+        try {
+            for ((command, hint) in wallCommands) {
+                clickToolsItem(command)
+                assertMode(command)
+                compose.onNodeWithText(context.getString(hint)).assertIsDisplayed()
+                compose.onNodeWithContentDescription(context.getString(R.string.sketch_tool_select)).assertIsNotSelected()
+                compose.onNodeWithContentDescription(context.getString(R.string.sketch_tool_tools))
+                    .assertIsSelected().performClick()
+                for (item in wallCommands.keys) {
+                    val entry = compose.onNodeWithContentDescription(context.getString(item))
+                    if (item == command) entry.assertIsSelected() else entry.assertIsNotSelected()
+                }
+                pressBack()
+                val exit = if (command == R.string.sketch_tool_split) R.string.sketch_action_confirm
+                    else R.string.sketch_action_exit
+                compose.onNodeWithContentDescription(context.getString(exit)).performClick()
+                assertMode(R.string.sketch_tool_select)
+                scenario.onActivity { assertFalse(view(it).canUndo()) }
+            }
+        } finally { close(scenario, projectId) }
+    }
+
     @Test fun modeMenuSnapMenuAndMoreMenuOnlyApplyRealCommands() {
         val (scenario, projectId) = launchSketch("Mode menu fixture")
         try {
             assertMode(R.string.sketch_tool_select)
             compose.onNodeWithTag("sketch-mode-menu-button").performClick()
             for (label in listOf(R.string.sketch_tool_select, R.string.sketch_tool_pan, R.string.sketch_box_select,
-                R.string.sketch_join, R.string.sketch_extend, R.string.sketch_perpendicular,
-                R.string.sketch_tool_split, R.string.sketch_tool_measure)) {
+                R.string.sketch_tool_measure)) {
                 compose.onNodeWithText(context.getString(label)).assertExists()
+            }
+            for (label in wallCommands.keys) {
+                compose.onNodeWithContentDescription(context.getString(label)).assertDoesNotExist()
             }
             // Opening the menu does not switch tools or write the document.
             scenario.onActivity {
@@ -154,7 +190,7 @@ class SketchActivityToolbarInstrumentedTest {
             compose.onNodeWithText(context.getString(R.string.sketch_settings_title)).assertExists()
             compose.onNodeWithText(context.getString(R.string.sketch_settings_cancel)).performClick()
             assertEquals(com.example.boschlaser.shared.model.SketchDocument(), runBlocking {
-                ProjectServices.get(context).loadSketch("sketch-$projectId").await()?.sketch
+                ProjectServices.get(context).loadSketch(projectId).await()?.sketch
             })
         } finally { close(scenario, projectId) }
     }
@@ -205,9 +241,16 @@ class SketchActivityToolbarInstrumentedTest {
             compose.onNodeWithContentDescription(context.getString(R.string.sketch_drawing_wall_thickness, "300")).assertIsDisplayed()
 
             val reference = context.getString(R.string.wall_control_line_label)
-            compose.onNodeWithContentDescription("$reference " + context.getString(R.string.wall_control_line_center)).performClick()
-            compose.onNodeWithContentDescription("$reference " + context.getString(R.string.wall_control_line_inner)).performClick()
-            compose.onNodeWithContentDescription("$reference " + context.getString(R.string.wall_control_line_inner)).assertIsDisplayed()
+            clickQuickAction("$reference " + context.getString(R.string.wall_control_line_center))
+            val inside = "$reference " + context.getString(R.string.wall_control_line_inner)
+            compose.onNodeWithContentDescription(inside).performClick()
+            if (!compose.onNodeWithContentDescription(inside).isDisplayed()) {
+                compose.onNodeWithContentDescription(context.getString(R.string.sketch_context_more)).performClick()
+                compose.onNode(hasContentDescription(inside) and hasAnyAncestor(isPopup())).assertIsDisplayed()
+                pressBack()
+            } else {
+                compose.onNodeWithContentDescription(inside).assertIsDisplayed()
+            }
             compose.onNodeWithContentDescription(context.getString(R.string.sketch_action_confirm)).performClick()
             assertMode(R.string.sketch_tool_select)
 

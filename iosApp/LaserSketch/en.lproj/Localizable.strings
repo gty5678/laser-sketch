@@ -16,7 +16,7 @@
 "door" = "Door";
 "window" = "Window";
 "measure" = "Measure";
-"split" = "Split";
+"split" = "Split wall";
 "snap_on" = "Grid snap: on";
 "snap_off" = "Grid snap: off";
 "finish" = "Finish";
@@ -69,9 +69,9 @@
 "zoom_range" = "1–8×";
 "show_annotations" = "Show annotations";
 "automatic_dimensions" = "Automatic dimensions";
-"trim" = "Join";
-"extend" = "Extend";
-"perpendicular" = "Perpendicular";
+"trim" = "Join two walls";
+"extend" = "Extend or trim to boundary";
+"perpendicular" = "Rotate wall to perpendicular";
 "perpendicular_cancel" = "Cancel perpendicular";
 "straighten" = "Align";
 "straighten_stair" = "Align stair";
@@ -101,12 +101,12 @@
 "csv_m" = "Distance (m)";
 "csv_total" = "Accumulated (mm)";
 "csv_raw" = "Raw frame";
-"annotation_move" = "Move";
+"annotation_move" = "Select";
 "annotation_dimension" = "Dimension";
 "annotation_text" = "Text";
 "annotation_angle" = "Angle";
 "annotation_area" = "Area";
-"annotation_hint" = "Choose a tool and place points on the photo. Use Move to select annotations.";
+"annotation_hint" = "Choose a tool and place points on the photo. Use Select to select or drag annotations.";
 "annotation_created" = "Annotation created. Select it to edit or delete.";
 "angle_points" = "Angle: %s points confirmed. Place the next point.";
 "area_points" = "Area: %s points. Tap Finish after placing at least three.";
@@ -141,7 +141,7 @@
 "thin" = "Thin";
 "thick" = "Thick";
 "delete_point" = "Delete vertex";
-"insert_point" = "Insert midpoint";
+"insert_point" = "Insert vertex on the next edge";
 "receive_measurement" = "Receive next measurement";
 "cancel_measurement" = "Cancel waiting";
 "measurement_applied" = "Measurement applied";
@@ -311,13 +311,14 @@
 "sketch_delete_whole_ceiling" = "Delete entire ceiling projection";
 "board_delete_vertex_minimum" = "At least three vertices must remain";
 "board_delete_vertex_invalid" = "Deleting would cross or collapse the outline";
-"trim_pick_first" = "Select the first wall to join";
-"trim_pick_second" = "Select the second wall to join";
-"extend_pick_first" = "Select the first wall and the side to keep";
-"extend_pick_boundary" = "Select the second, boundary wall";
+"trim_pick_first" = "Tap the side of the first wall to keep";
+"trim_pick_second" = "Tap the side of the second wall to keep";
+"extend_pick_first" = "Tap the side to keep on the wall to change";
+"extend_pick_boundary" = "Tap the boundary wall. It stays fixed.";
+"extend_preview_hint" = "The boundary stays fixed. Release to apply the change to the first wall.";
 "wall_edit_preview_hint" = "Hold the second wall to preview; dashed parts will be removed. Move to select the retained side, release to apply.";
-"perpendicular_pick_reference" = "Select the reference wall to keep fixed";
-"perpendicular_pick_movable" = "Select the second wall to rotate perpendicular to the first";
+"perpendicular_pick_reference" = "Tap the first wall to keep it fixed";
+"perpendicular_pick_movable" = "Tap the second wall to rotate it perpendicular to the first";
 "perpendicular_preview_hint" = "Tap the second wall to preview a perpendicular result; release to apply.";
 "dimension_pick_second" = "Reference selected. Pick a parallel reference on another object.";
 "dimension_place" = "Drag the preview line or number and release to place, or tap. Drag empty space to pan.";
@@ -327,7 +328,7 @@
 "measure_hint" = "Tap start and end to measure; tap again for the next measurement. Finish to exit.";
 "measure_end_hint" = "Measure: tap the end point.";
 "measure_next_hint" = "Measured. Tap to start the next measurement; Finish to exit.";
-"split_hint" = "Tap a wall to split. Undo is available. Finish to exit.";
+"split_hint" = "Tap a wall to split it in two without deleting it. Finish to exit.";
 "place_door_hint" = "Place door · tap a wall";
 "place_window_hint" = "Place window · tap a wall";
 "place_column_hint" = "Place column · tap the canvas";
@@ -363,10 +364,10 @@
 "sketch_short_window" = "Window";
 "sketch_short_dimension" = "Dimension";
 "sketch_short_tools" = "Tools";
-"sketch_short_join" = "Join";
-"sketch_short_extend" = "Extend";
+"sketch_short_join" = "Join walls";
+"sketch_short_extend" = "Extend/trim";
 "sketch_short_perpendicular" = "Perpendicular";
-"sketch_short_split" = "Split";
+"sketch_short_split" = "Split wall";
 "sketch_short_measure" = "Measure";
 "sketch_short_column" = "Column";
 "sketch_short_round_column" = "Round column";
@@ -380,6 +381,8 @@
 "sketch_short_decoration" = "Decoration";
 "sketch_tool_rect_column" = "Square column";
 "sketch_tool_circle_column" = "Round column";
+"sketch_tool_group_wall_edit" = "Wall editing";
+"sketch_wall_edit_help" = "Tools → Wall editing. Choose a command before tapping walls. Undo clears the first pick. Exit tool cancels the pair.";
 "sketch_tool_group_building" = "Building";
 "sketch_tool_group_spaces" = "Spaces";
 "sketch_tool_group_projection" = "Projection";
@@ -451,3 +454,23 @@
 
 "measurement_clear_title" = "Clear all measurements?";
 "measurement_clear_message" = "This cannot be undone.";
+
+"wait_overflow" = "Too many new readings arrived before they could be processed. Waiting ended; your draft was kept. Try again or enter manually.";
+
+"project_photo_choose" = "Choose photo";
+"annotation_angle_input" = "Enter angle";
+"annotation_angle_mode_hint" = "Angle: tap three points in order";
+"annotation_area_input" = "Enter area value";
+"annotation_area_mode_hint" = "Area: place vertices, then tap Finish to close";
+"annotation_area_unit" = "Area unit";
+"annotation_dimension_mode_hint" = "Dimension: drag on the image to add a line";
+"annotation_distance_input" = "Select a dimension and enter distance";
+"annotation_distance_unit" = "Distance unit";
+"annotation_help_message" = "Choose Select, Dimension, Text, Angle or Area below. Tap a mark to select it, then use Properties to edit; drag a selected mark or control point to move it. Use two fingers to pan and zoom. Undo and Redo are in the top bar.";
+"annotation_more" = "More";
+"annotation_move_mode_hint" = "Select: tap to select; drag selected marks or control points to move";
+"annotation_recent_measurements" = "Recent measurements";
+"annotation_text_input" = "Enter single-line text";
+"annotation_text_mode_hint" = "Text: tap the image to add single-line text";
+"annotation_use_last" = "Use last";
+"annotation_waiting_measurement" = "Waiting for measurement · tap to cancel";

@@ -36,6 +36,8 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Arrangement
@@ -338,10 +340,6 @@ class SketchActivity : AppCompatActivity() {
                             setMode(SketchMode.SELECT)
                             sketchView.setBoxSelectionEnabled(true)
                         }
-                        SketchUiCommand.MODE_TRIM -> startWallJoinMode()
-                        SketchUiCommand.MODE_EXTEND -> startWallExtendMode()
-                        SketchUiCommand.MODE_PERPENDICULAR -> startWallPerpendicularMode()
-                        SketchUiCommand.MODE_SPLIT -> setMode(SketchMode.SPLIT)
                         SketchUiCommand.MODE_MEASURE -> setMode(SketchMode.MEASURE)
                         else -> Unit
                     }
@@ -397,9 +395,10 @@ class SketchActivity : AppCompatActivity() {
                             angularDimension = true
                             sketchView.setAngularDimension(true)
                         }
-                        SketchUiCommand.MAIN_TOOLS, SketchUiCommand.MODE_BOX_SELECT,
-                        SketchUiCommand.MODE_TRIM, SketchUiCommand.MODE_EXTEND,
-                        SketchUiCommand.MODE_PERPENDICULAR -> Unit
+                        SketchUiCommand.MODE_TRIM -> startWallJoinMode()
+                        SketchUiCommand.MODE_EXTEND -> startWallExtendMode()
+                        SketchUiCommand.MODE_PERPENDICULAR -> startWallPerpendicularMode()
+                        SketchUiCommand.MODE_SPLIT -> setMode(SketchMode.SPLIT)
                         else -> Unit
                     }
                     uiRevision++
@@ -429,10 +428,11 @@ class SketchActivity : AppCompatActivity() {
             val services = MeasurementServices.get(this@SketchActivity)
             val records by services.service.records.collectAsStateWithLifecycle()
             val deviceStatus by services.acquisition.status.collectAsStateWithLifecycle()
+            val overflowCount by services.acquisition.overflowCount.collectAsStateWithLifecycle()
             val input = remember(dimension) {
                 com.example.boschlaser.ui.DimensionInputState(
                     if (summary.angular) summary.currentValueMm.toString() else formatSketchMillimeters(summary.currentValueMm),
-                    summary.angular)
+                    summary.angular, summary.currentValueMm)
             }
             var waitState by remember(dimension) { mutableStateOf(com.example.boschlaser.ui.DimensionMeasurementWaitState()) }
             val liveDocument = sketchView.snapshotDocument()
@@ -446,12 +446,13 @@ class SketchActivity : AppCompatActivity() {
             val recent = if (summary.angular) emptyList() else records.asReversed().take(3).map { record ->
                 val text = formatAnnotationMillimeters(record.measurement.valueMm)
                 com.example.boschlaser.ui.DimensionRecentValue(record.measurement.id,
-                    getString(R.string.measurement_distance, text), text)
+                    getString(R.string.measurement_distance, text), text, record.measurement.valueMm)
             }
             val waitPanel = if (summary.angular) null else {
                 val errorText = when (waitState.error) {
                     com.example.boschlaser.ui.DimensionWaitError.SAVE_FAILED -> labels.waitSaveFailedLabel
                     com.example.boschlaser.ui.DimensionWaitError.INVALID_VALUE -> labels.waitInvalidValueLabel
+                    com.example.boschlaser.ui.DimensionWaitError.BUFFER_OVERFLOW -> labels.waitOverflowLabel
                     null -> null
                 }
                 com.example.boschlaser.ui.DimensionWaitPanel(
@@ -474,8 +475,14 @@ class SketchActivity : AppCompatActivity() {
                     val result = com.example.boschlaser.ui.onDimensionWaitOutcome(current, outcome)
                     if (result.state != current) {
                         waitState = result.state
-                        result.receivedValueMm?.let { input.replaceText(formatAnnotationMillimeters(it)) }
+                        result.receivedValueMm?.let { input.replaceText(formatAnnotationMillimeters(it), it) }
                     }
+                }
+            }
+            LaunchedEffect(overflowCount, waitState.waiting) {
+                if (waitState.waiting) {
+                    val update = com.example.boschlaser.ui.onDimensionWaitOverflow(waitState, overflowCount)
+                    if (update.state != waitState) waitState = update.state
                 }
             }
             LaunchedEffect(deviceStatus.phase, deviceStatus.session, waitState.waiting) {
@@ -526,7 +533,7 @@ class SketchActivity : AppCompatActivity() {
                             sketchView.snapshotDocument(), dimension, sketchView.editorState().selection, deviceStatus.session)
                         if (target != null && deviceStatus.phase == com.example.boschlaser.shared.measurement.MeasurementConnectionPhase.READY) {
                             waitState = com.example.boschlaser.ui.startDimensionWait(target, services.acquisition.currentSequence(),
-                                records.map { it.measurement.id })
+                                records.map { it.measurement.id }, overflowCount)
                         }
                     }
                 }),
@@ -692,9 +699,10 @@ class SketchActivity : AppCompatActivity() {
             com.example.boschlaser.ui.SketchGuidanceKind.BOX_HINT -> getString(R.string.sketch_box_hint)
             com.example.boschlaser.ui.SketchGuidanceKind.WALL_EDIT_TRIM_PICK_FIRST -> getString(R.string.sketch_trim_pick_first)
             com.example.boschlaser.ui.SketchGuidanceKind.WALL_EDIT_TRIM_PICK_SECOND -> getString(R.string.sketch_trim_pick_second)
-            com.example.boschlaser.ui.SketchGuidanceKind.WALL_EDIT_TRIM_PREVIEW,
-            com.example.boschlaser.ui.SketchGuidanceKind.WALL_EDIT_EXTEND_PREVIEW ->
+            com.example.boschlaser.ui.SketchGuidanceKind.WALL_EDIT_TRIM_PREVIEW ->
                 getString(R.string.sketch_wall_edit_preview_hint)
+            com.example.boschlaser.ui.SketchGuidanceKind.WALL_EDIT_EXTEND_PREVIEW ->
+                getString(R.string.sketch_extend_preview_hint)
             com.example.boschlaser.ui.SketchGuidanceKind.WALL_EDIT_EXTEND_PICK_FIRST -> getString(R.string.sketch_extend_pick_first)
             com.example.boschlaser.ui.SketchGuidanceKind.WALL_EDIT_EXTEND_PICK_BOUNDARY -> getString(R.string.sketch_extend_pick_boundary)
             com.example.boschlaser.ui.SketchGuidanceKind.WALL_EDIT_PERPENDICULAR_PICK_REFERENCE ->
@@ -1057,9 +1065,10 @@ class SketchActivity : AppCompatActivity() {
                 dismissButton = {
                     TextButton(onClick = { helpVisible = false }) { Text(getString(R.string.sketch_settings_cancel)) }
                 }, title = { Text(getString(R.string.sketch_help)) }, text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(getString(R.string.sketch_selection_gestures_hint))
                         Text(getString(R.string.sketch_pan_hint))
+                        Text(getString(R.string.sketch_wall_edit_help))
                     }
                 })
         }
@@ -1101,6 +1110,7 @@ class SketchActivity : AppCompatActivity() {
         waitUnavailableLabel = getString(R.string.sketch_measurement_wait_unavailable),
         waitSaveFailedLabel = getString(R.string.sketch_measurement_wait_save_failed),
         waitInvalidValueLabel = getString(R.string.sketch_measurement_wait_invalid_value),
+        waitOverflowLabel = getString(R.string.sketch_measurement_wait_overflow),
     )
 
     private fun dimensionReferenceText(summary: com.example.boschlaser.ui.DimensionReferenceSummary): String {
@@ -1460,6 +1470,7 @@ class SketchActivity : AppCompatActivity() {
             SketchUiCommand.TOOL_DECORATION to getString(R.string.sketch_short_decoration),
         ),
         groupLabels = mapOf(
+            "wall_edit" to getString(R.string.sketch_tool_group_wall_edit),
             "building" to getString(R.string.sketch_tool_group_building),
             "spaces" to getString(R.string.sketch_tool_group_spaces),
             "projection" to getString(R.string.sketch_tool_group_projection),

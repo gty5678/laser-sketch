@@ -133,14 +133,17 @@ private val TOP_MODE_MENU = listOf(
     SketchUiCommand.MODE_SELECT,
     SketchUiCommand.MODE_PAN,
     SketchUiCommand.MODE_BOX_SELECT,
+    SketchUiCommand.MODE_MEASURE,
+)
+
+private val WALL_EDIT_COMMANDS = listOf(
     SketchUiCommand.MODE_TRIM,
     SketchUiCommand.MODE_EXTEND,
     SketchUiCommand.MODE_PERPENDICULAR,
     SketchUiCommand.MODE_SPLIT,
-    SketchUiCommand.MODE_MEASURE,
 )
 
-private val EXTENSION_TOOL_COMMANDS = setOf(
+private val EXTENSION_TOOL_COMMANDS = WALL_EDIT_COMMANDS.toSet() + setOf(
     SketchUiCommand.TOOL_RECT_COLUMN,
     SketchUiCommand.TOOL_CIRCLE_COLUMN,
     SketchUiCommand.TOOL_BOARD,
@@ -191,10 +194,10 @@ fun sketchTopModeModel(state: EditorState, boardFloor: Boolean = false): SketchT
 }
 
 fun sketchMainToolbarModel(state: EditorState, boardFloor: Boolean = false): SketchMainToolbarModel {
-    val active = activeCommand(state, boardFloor)
+    val active = sketchActiveCommand(state, boardFloor)
     val items = FIXED_MAIN_COMMANDS.map { command ->
         val selected = when (command) {
-            SketchUiCommand.MAIN_SELECT -> state.tool == ToolType.SELECT
+            SketchUiCommand.MAIN_SELECT -> active == SketchUiCommand.MODE_SELECT || active == SketchUiCommand.MODE_BOX_SELECT
             else -> active == command
         }
         SketchMainToolItem(command, selected = selected)
@@ -206,6 +209,7 @@ fun sketchToolsMenuModel(state: EditorState, boardFloor: Boolean = false): Sketc
     val active = activeCommand(state, boardFloor)
     fun item(command: SketchUiCommand) = SketchToolMenuItem(command, selected = active == command)
     return SketchToolsMenuModel(listOf(
+        SketchToolMenuGroup("wall_edit", WALL_EDIT_COMMANDS.map(::item)),
         SketchToolMenuGroup("building", listOf(
             item(SketchUiCommand.TOOL_RECT_COLUMN),
             item(SketchUiCommand.TOOL_CIRCLE_COLUMN),
@@ -240,6 +244,7 @@ fun sketchHasUnfinishedDraft(state: EditorState): Boolean =
 /** Read-only undo availability matching [com.example.boschlaser.shared.editor.SketchEditor.undoPlacement]. */
 fun sketchCanUndo(state: EditorState, documentCanUndo: Boolean, boardFloor: Boolean = false): Boolean =
     when (state.tool) {
+        ToolType.SELECT -> state.wallEditSession?.first != null || documentCanUndo
         ToolType.STAIR -> state.stairAnchor != null || documentCanUndo
         ToolType.BOARD -> (!boardFloor && state.boardPoints.isNotEmpty()) || documentCanUndo
         ToolType.WALL -> if (state.wallChainStarts.isNotEmpty()) documentCanUndo else state.wallAnchor != null
@@ -608,7 +613,7 @@ fun sketchContextRowModel(
         ToolType.SPLIT -> model(
             SketchContextKind.PARAM_SPLIT,
             actions = listOf(SketchContextAction(SketchContextActionId.FINISH)),
-            finish = true, exitOnly = true, delete = false, objectMenu = false,
+            finish = true, exitOnly = false, delete = false, objectMenu = false,
         )
         ToolType.MEASURE -> model(
             SketchContextKind.PARAM_MEASURE,

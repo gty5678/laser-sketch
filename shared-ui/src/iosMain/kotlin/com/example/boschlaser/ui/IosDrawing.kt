@@ -43,6 +43,23 @@ internal fun iosUpdatedLabel(epochMillis: Long): String {
     return formatter.stringFromDate(platform.Foundation.NSDate.dateWithTimeIntervalSince1970(epochMillis / 1000.0))
 }
 
+internal data class IosLocalSettingsUpdate(val grid: Double? = null, val zoom: Double? = null,
+    val automatic: Boolean? = null, val annotationsVisible: Boolean? = null)
+
+/** Only explicitly changed local settings are written; untouched exact values stay lossless. */
+internal fun iosLocalSettingsUpdate(initialGridText: String, initialZoomText: String,
+    initialAutomatic: Boolean, initialVisible: Boolean, gridText: String, zoomText: String,
+    automatic: Boolean, visible: Boolean): IosLocalSettingsUpdate {
+    val grid = requireNotNull(gridText.toDoubleOrNull()?.takeIf { it.isFinite() && it in 10.0..2000.0 })
+    val zoom = requireNotNull(zoomText.toDoubleOrNull()?.takeIf { it.isFinite() && it in 1.0..8.0 })
+    return IosLocalSettingsUpdate(
+        grid = grid.takeIf { gridText != initialGridText },
+        zoom = zoom.takeIf { zoomText != initialZoomText },
+        automatic = automatic.takeIf { it != initialAutomatic },
+        annotationsVisible = visible.takeIf { it != initialVisible },
+    )
+}
+
 internal fun millimeters(value: Double): String = label("length_mm").replace("%s", decimal(value))
 internal fun decimal(value: Double): String = formatNumber(value, 1, 0)
 internal fun fixedDecimal(value: Double, places: Int): String = formatNumber(value, places, places)

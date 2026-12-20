@@ -16,7 +16,7 @@
 "door" = "門";
 "window" = "窗";
 "measure" = "測量";
-"split" = "分割";
+"split" = "分割牆體";
 "snap_on" = "網格吸附：開";
 "snap_off" = "網格吸附：關";
 "finish" = "完成";
@@ -69,9 +69,9 @@
 "zoom_range" = "1～8 倍";
 "show_annotations" = "顯示標註";
 "automatic_dimensions" = "顯示自動淨距";
-"trim" = "連線";
-"extend" = "延伸";
-"perpendicular" = "垂直";
+"trim" = "連接兩牆";
+"extend" = "延長或修剪到邊界";
+"perpendicular" = "旋轉牆至垂直";
 "perpendicular_cancel" = "取消垂直";
 "straighten" = "拉平";
 "straighten_stair" = "樓梯拉平";
@@ -101,7 +101,7 @@
 "csv_m" = "距離 (m)";
 "csv_total" = "累計 (mm)";
 "csv_raw" = "原始幀";
-"annotation_move" = "移動";
+"annotation_move" = "選擇";
 "annotation_dimension" = "尺寸";
 "annotation_text" = "文字";
 "annotation_angle" = "角度";
@@ -141,7 +141,7 @@
 "thin" = "細";
 "thick" = "粗";
 "delete_point" = "刪除頂點";
-"insert_point" = "插入中點";
+"insert_point" = "在所選頂點的下一條邊新增頂點";
 "receive_measurement" = "接收下一次測量";
 "cancel_measurement" = "取消等待測量";
 "measurement_applied" = "已填入測量值";
@@ -311,13 +311,14 @@
 "sketch_delete_whole_ceiling" = "刪除整條天棚投影";
 "board_delete_vertex_minimum" = "至少保留三個頂點";
 "board_delete_vertex_invalid" = "刪除會使輪廓交叉或退化";
-"trim_pick_first" = "請選擇要連接的第一面牆";
-"trim_pick_second" = "請選擇要連接的第二面牆";
-"extend_pick_first" = "請選擇第一面牆，並點選要保留的部分";
-"extend_pick_boundary" = "請選擇作為邊界的第二面牆";
+"trim_pick_first" = "點第一面牆要保留的一側";
+"trim_pick_second" = "點第二面牆要保留的一側";
+"extend_pick_first" = "點待改牆要保留的一側";
+"extend_pick_boundary" = "點邊界牆，邊界牆不會移動";
+"extend_preview_hint" = "邊界牆不動，放開僅修改第一面牆";
 "wall_edit_preview_hint" = "按住第二面牆預覽，虛線為移除段；移動選擇保留側，抬手應用";
-"perpendicular_pick_reference" = "請選擇保持固定的基準牆";
-"perpendicular_pick_movable" = "請選擇要旋轉為垂直的第二面牆";
+"perpendicular_pick_reference" = "點第一面牆作為固定基準";
+"perpendicular_pick_movable" = "點第二面牆，將它旋轉至與第一面牆垂直";
 "perpendicular_preview_hint" = "點選第二面牆預覽垂直結果，抬手套用";
 "dimension_pick_second" = "參考線已選中，請選擇另一物件上的平行參考線";
 "dimension_place" = "拖動預覽尺寸線或數字調整後鬆手放置，也可點選放置；空白處拖動移圖";
@@ -327,13 +328,13 @@
 "measure_hint" = "依次點選起點和終點測距，再次點選開始下一次；完成退出測距";
 "measure_end_hint" = "測距：點選終點";
 "measure_next_hint" = "已測距。點選開始下一次測量；完成退出";
-"split_hint" = "點選牆身確定拆分位置，可撤銷；完成退出拆牆";
+"split_hint" = "點牆身將一面牆分成兩段，不刪除牆。點「完成」退出";
 "place_door_hint" = "放置門 · 點選牆體確定位置";
 "place_window_hint" = "放置窗 · 點選牆體確定位置";
 "place_column_hint" = "放置柱 · 點選畫布";
 "wall_chain_hint" = "抬手確定端點；可連續畫牆，完成退出";
 "help" = "說明";
-"split_invalid" = "無法在此處拆牆：兩段牆均需至少 100 mm，且不能切穿門窗";
+"split_invalid" = "無法在此處分割牆體：兩段牆均需至少 100 mm，且不能切穿門窗";
 "dimension_invalid_faces" = "請選擇不同物件的平行參考線，或同一面牆的兩端，且兩線之間有間距";
 "edit_different_walls" = "請選擇兩面不同的牆";
 "edit_wall_changed" = "牆體已變化，請重新選擇";
@@ -363,10 +364,10 @@
 "sketch_short_window" = "窗";
 "sketch_short_dimension" = "尺寸";
 "sketch_short_tools" = "工具";
-"sketch_short_join" = "連接";
-"sketch_short_extend" = "延伸";
-"sketch_short_perpendicular" = "垂直";
-"sketch_short_split" = "拆牆";
+"sketch_short_join" = "連接兩牆";
+"sketch_short_extend" = "延長或修剪";
+"sketch_short_perpendicular" = "旋轉牆至垂直";
+"sketch_short_split" = "分割牆體";
 "sketch_short_measure" = "測距";
 "sketch_short_column" = "柱";
 "sketch_short_round_column" = "圓柱";
@@ -380,6 +381,8 @@
 "sketch_short_decoration" = "裝飾";
 "sketch_tool_rect_column" = "方柱";
 "sketch_tool_circle_column" = "圓柱";
+"sketch_tool_group_wall_edit" = "牆體編輯";
+"sketch_wall_edit_help" = "從「工具 → 牆體編輯」先選指令，再點牆。雙牆操作時，復原可重選第一面牆，退出可取消配對。";
 "sketch_tool_group_building" = "建築構件";
 "sketch_tool_group_spaces" = "空間";
 "sketch_tool_group_projection" = "投影";
@@ -451,3 +454,23 @@
 
 "measurement_clear_title" = "清除所有測量記錄？";
 "measurement_clear_message" = "此操作無法復原。";
+
+"wait_overflow" = "新讀數過多，來不及處理，已結束等待並保留目前草稿。請重試或手動輸入。";
+
+"project_photo_choose" = "選擇照片";
+"annotation_angle_input" = "輸入角度";
+"annotation_angle_mode_hint" = "角度模式：依次點按三個位置建立角度標註";
+"annotation_area_input" = "輸入面積數值";
+"annotation_area_mode_hint" = "面積模式：連續點選頂點，點選完成閉合";
+"annotation_area_unit" = "面積單位";
+"annotation_dimension_mode_hint" = "尺寸模式：在圖片上拖動新增尺寸線";
+"annotation_distance_input" = "選中尺寸後填寫距離";
+"annotation_distance_unit" = "距離單位";
+"annotation_help_message" = "在下方選擇「選擇」「尺寸」「文字」「角度」或「面積」。點按標註可選取，再點擊「屬性」編輯；拖動已選標註或控制點可移動。雙指平移和縮放。頂部欄提供復原和重做。";
+"annotation_more" = "更多";
+"annotation_move_mode_hint" = "選擇：點按選取標註；拖動已選標註或控制點進行移動";
+"annotation_recent_measurements" = "近期測量";
+"annotation_text_input" = "輸入單行文字";
+"annotation_text_mode_hint" = "文字模式：點按圖片位置新增單行文字";
+"annotation_use_last" = "使用上次";
+"annotation_waiting_measurement" = "等待測量填入此尺寸 · 點選取消";

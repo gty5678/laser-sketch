@@ -10,7 +10,7 @@
     <string name="column_rotation_angle">角度 (°)</string>
     <string name="column_rotation_apply">角度を適用</string>
     <string name="column_rotation_invalid">有効な角度を入力してください</string>
-    <string name="annotation_move_mode_hint">移動：タップで選択し、本体や制御点をドラッグして調整</string>
+    <string name="annotation_move_mode_hint">選択：タップして選択、選択済みの注釈や制御点をドラッグして移動</string>
     <string name="annotation_angle_mode_hint">角度：3点を順にタップ</string>
     <string name="annotation_area_mode_hint">面積：頂点を指定し、完了で閉じます</string>
     <string name="annotation_area_created_hint">面積を閉じました。移動モードで頂点を調整・追加できます</string>
@@ -112,12 +112,12 @@
     <string name="sketch_tool_window">窓を配置</string>
     <string name="sketch_join">2つの壁を接続</string>
     <string name="sketch_join_cancel">壁の接続をキャンセル</string>
-    <string name="sketch_extend">境界の壁まで延長・トリム</string>
+    <string name="sketch_extend">境界まで延長またはトリム</string>
     <string name="sketch_extend_cancel">延長・トリムをキャンセル</string>
-    <string name="sketch_perpendicular">壁を別の壁に垂直にする</string>
+    <string name="sketch_perpendicular">壁を回転して直交させる</string>
     <string name="sketch_perpendicular_cancel">垂直化をキャンセル</string>
-    <string name="sketch_perpendicular_pick_reference">固定する基準の壁を選択してください</string>
-    <string name="sketch_perpendicular_pick_movable">垂直に回転する2つ目の壁を選択してください</string>
+    <string name="sketch_perpendicular_pick_reference">固定する基準の壁をタップ</string>
+    <string name="sketch_perpendicular_pick_movable">2つ目の壁をタップして基準の壁に直交させます</string>
     <string name="sketch_perpendicular_preview_hint">2つ目の壁をタップして垂直結果をプレビューし、離して適用</string>
     <string name="sketch_perpendicular_success">可動壁が基準壁に垂直になりました</string>
     <string name="sketch_perpendicular_parallel">平行な壁には回転中心がありません</string>
@@ -143,7 +143,7 @@
     <string name="sketch_action_straighten">壁を水平・垂直に整列</string>
     <string name="sketch_action_straighten_stair">階段を水平・垂直に整列</string>
     <string name="sketch_wall_required">先に壁を選択してください</string>
-    <string name="annotation_tool_move">注釈を移動</string>
+    <string name="annotation_tool_move">注釈を選択</string>
     <string name="annotation_tool_dimension">寸法注釈</string>
     <string name="annotation_tool_text">文字注釈</string>
     <string name="annotation_tool_angle">角度注釈</string>
@@ -241,8 +241,8 @@
     <string name="sketch_rectangle_properties">角柱のプロパティ</string>
     <string name="sketch_door_properties">ドアのプロパティ</string>
     <string name="sketch_window_properties">窓のプロパティ</string>
-    <string name="sketch_extend_pick_first">最初の壁の残したい部分を選択してください</string>
-    <string name="sketch_extend_pick_boundary">境界となる2つ目の壁を選択してください</string>
+    <string name="sketch_extend_pick_first">変更する壁の残す側をタップ</string>
+    <string name="sketch_extend_pick_boundary">境界の壁をタップ。この壁は動きません</string>
     <string name="sketch_trim_success">2つの壁を接続しました</string>
     <string name="sketch_extend_success">最初の壁を対象の壁まで延長・トリムしました</string>
     <string name="sketch_edit_different_walls">異なる2つの壁を選択してください</string>
@@ -257,7 +257,7 @@
     <string name="sketch_tool_split">壁を分割</string>
     <string name="sketch_split_invalid">分割できません。両側100 mm以上必要で、ドアや窓を横切ることはできません</string>
     <string name="sketch_measure_hint">始点と終点をタップして測距。次のタップで再開、完了で終了</string>
-    <string name="sketch_split_hint">壁をタップして分割。取り消し可能です。完了で終了</string>
+    <string name="sketch_split_hint">壁をタップして削除せずに2つに分割。「完了」で終了</string>
     <string name="annotation_deleted_hint">選択した注釈を削除しました</string>
     <string name="annotation_area_point_deleted_hint">面積の頂点を削除しました</string>
     <string name="annotation_dimension_empty_created_hint">空の寸法線を追加しました。距離を入力するか測定記録を選択してください</string>
@@ -328,6 +328,7 @@
     <string name="annotation_area_pending">%1$d点を配置。続けて指定し、3点以上で完了をタップ</string>
     <string name="annotation_area_minimum">面積を閉じるには3点以上必要です</string>
     <string name="annotation_insert_area_point">選択した頂点の次の辺に頂点を追加</string>
+    <string name="sketch_extend_preview_hint">境界の壁は固定されます。離すと最初の壁だけを変更します</string>
     <string name="sketch_wall_edit_preview_hint">2つ目の壁を長押しでプレビュー。破線部分は削除。残す側を選び、離して適用</string>
     <string name="sketch_wall_chain_hint">離して端点を確定。連続して壁を描き、完了で終了</string>
     <string name="sketch_selection_gestures_hint">タップで選択後、ドラッグで編集。未選択の図形をドラッグして画面移動。2本指で移動・拡大縮小。</string>
@@ -491,8 +492,8 @@
     <string name="board_delete_vertex_minimum">頂点は3つ以上必要です</string>
     <string name="board_delete_vertex_invalid">削除すると輪郭が交差または退化します</string>
     <string name="sketch_properties_action">プロパティ</string>
-    <string name="sketch_trim_pick_first">結合する1つ目の壁を選択してください</string>
-    <string name="sketch_trim_pick_second">結合する2つ目の壁を選択してください</string>
+    <string name="sketch_trim_pick_first">1つ目の壁の残す側をタップ</string>
+    <string name="sketch_trim_pick_second">2つ目の壁の残す側をタップ</string>
     <string name="sketch_angle_pick_second">角度の基準壁を選択しました。2つ目の壁の制御線を選択してください</string>
     <string name="sketch_angle_place">タップして角度寸法を配置</string>
     <string name="sketch_measure_end_hint">測距：終点をタップ</string>
@@ -515,10 +516,10 @@
     <string name="sketch_short_window">窓</string>
     <string name="sketch_short_dimension">寸法</string>
     <string name="sketch_short_tools">ツール</string>
-    <string name="sketch_short_join">結合</string>
-    <string name="sketch_short_extend">延長</string>
-    <string name="sketch_short_perpendicular">垂直</string>
-    <string name="sketch_short_split">壁分割</string>
+    <string name="sketch_short_join">壁を接続</string>
+    <string name="sketch_short_extend">延長・トリム</string>
+    <string name="sketch_short_perpendicular">直交回転</string>
+    <string name="sketch_short_split">壁を分割</string>
     <string name="sketch_short_measure">計測</string>
     <string name="sketch_short_column">柱</string>
     <string name="sketch_short_round_column">円柱</string>
@@ -532,6 +533,8 @@
     <string name="sketch_short_decoration">装飾</string>
     <string name="sketch_tool_rect_column">角柱</string>
     <string name="sketch_tool_circle_column">円柱</string>
+    <string name="sketch_tool_group_wall_edit">壁の編集</string>
+    <string name="sketch_wall_edit_help">「ツール → 壁の編集」で操作を選んでから壁をタップします。2つの壁を指定する際は、元に戻すと最初の壁を選び直せます。終了で指定を取り消します。</string>
     <string name="sketch_tool_group_building">建築部材</string>
     <string name="sketch_tool_group_spaces">空間</string>
     <string name="sketch_tool_group_projection">投影</string>
@@ -595,4 +598,18 @@
     <string name="sketch_settings_summary_lighting">切断 %1$s mm · 影 %2$s</string>
     <string name="sketch_settings_on">オン</string>
     <string name="sketch_settings_off">オフ</string>
+    <string name="sketch_measurement_wait_overflow">新しい読み取りが多すぎて処理できませんでした。待機を終了し、入力内容は保持しています。再試行するか手動入力してください。</string>
+    <string name="annotation_tool_select">選択</string>
+    <string name="annotation_undo">元に戻す</string>
+    <string name="annotation_redo">やり直す</string>
+    <string name="annotation_more">その他</string>
+    <string name="annotation_help">ヘルプ</string>
+    <string name="annotation_help_message">下の「選択」「寸法」「文字」「角度」「面積」から選びます。注釈をタップして選択し、「プロパティ」で編集します。選択した注釈や制御点をドラッグして移動できます。2本指でパンとズームができます。元に戻す・やり直すは上部バーにあります。</string>
+    <string name="annotation_properties">プロパティ</string>
+    <string name="annotation_angle_points_status">角度の点を %1$d/3 個配置しました</string>
+    <string name="annotation_apply">適用</string>
+    <string name="annotation_apply_failed">変更を適用できません。注釈を選択し直して再試行してください。</string>
+    <string name="annotation_cancel_waiting">待機をキャンセル</string>
+    <string name="annotation_use_last">前回を使用</string>
+    <string name="annotation_recent_measurements">最近の測定値</string>
 </resources>

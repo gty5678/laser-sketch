@@ -152,6 +152,83 @@ class DimensionInputModelTest {
         assertEquals(doc, editor.document)
     }
 
+    @Test fun savedIdCommandAndOrientedCommandMoveDifferentWallsSoHostMustUseOrientedReference() {
+        val storedDoc = document.copy(dimensions = mapOf(gap.id to gap))
+        val selectedRight = Selection.Wall("right")
+        val oriented = assertNotNull(com.example.boschlaser.shared.geometry.WallDimensionGeometry.forMovingSelection(gap, selectedRight))
+        assertNotNull(dimensionEditSummary(storedDoc, oriented, selectedRight))
+        // The stored ID command re-reads stored refs and moves the stored second side (left) even when the
+        // panel selection declares the right wall as moving; the host must use the oriented command instead.
+        val staleEditor = com.example.boschlaser.shared.editor.SketchEditor(storedDoc)
+        staleEditor.select(selectedRight)
+        assertTrue(staleEditor.execute(DriveWallDimensionCommand(gap.id, 2400.0)))
+        assertEquals(400.0, staleEditor.document.walls.getValue("left").start.x, 0.001)
+        assertEquals(rightWall, staleEditor.document.walls.getValue("right"))
+        // The oriented command moves the selected/moving right wall and returns an equal document object.
+        val editor = com.example.boschlaser.shared.editor.SketchEditor(storedDoc)
+        editor.select(selectedRight)
+        assertTrue(editor.execute(DriveWallFaceDistanceCommand(oriented, 2400.0)))
+        val rightMoved = editor.document
+        assertEquals(leftWall, rightMoved.walls.getValue("left"))
+        assertEquals(2600.0, rightMoved.walls.getValue("right").start.x, 0.001)
+        assertEquals(2600.0, rightMoved.walls.getValue("right").end.x, 0.001)
+        assertEquals(storedDoc.dimensions, rightMoved.dimensions)
+        assertEquals(gap.first, rightMoved.dimensions.getValue(gap.id).first)
+        assertEquals(gap.second, rightMoved.dimensions.getValue(gap.id).second)
+        assertTrue(editor.undo())
+        assertEquals(storedDoc, editor.document)
+        assertTrue(editor.redo())
+        assertEquals(rightMoved, editor.document)
+        // Reversed stored reference order and opposite selection must still move the selected wall.
+        val reversed = gap.copy(first = gap.second, second = gap.first)
+        val reversedDoc = document.copy(dimensions = mapOf(reversed.id to reversed))
+        val reversedOriented = assertNotNull(com.example.boschlaser.shared.geometry.WallDimensionGeometry.forMovingSelection(reversed, Selection.Wall("left")))
+        val reversedResult = assertNotNull(DriveWallFaceDistanceCommand(reversedOriented, 2400.0).apply(reversedDoc))
+        assertEquals(400.0, reversedResult.walls.getValue("left").start.x, 0.001)
+        assertEquals(reversedDoc.walls.getValue("right"), reversedResult.walls.getValue("right"))
+        assertEquals(reversedDoc.dimensions, reversedResult.dimensions)
+    }
+
+    @Test fun uneditedDisplayTextKeepsExactBusinessValueWhileManualEditsParseInput() {
+        val exact = 1234.56
+        val state = DimensionInputState("1235", angular = false, initialValue = exact)
+        // Cursor/selection-only update is not a text edit.
+        state.update(TextFieldValue("1235", androidx.compose.ui.text.TextRange(2)))
+        var submitted: Double? = null
+        assertTrue(state.submit { submitted = it; true })
+        assertEquals(exact, assertNotNull(submitted), 0.0)
+        assertTrue(state.closed)
+
+        val recent = DimensionInputState("1000", false, 1000.0)
+        recent.update(TextFieldValue("1000", androidx.compose.ui.text.TextRange(1)))
+        recent.replaceText("1234.6", 1234.56)
+        var recentValue: Double? = null
+        assertTrue(recent.submit { recentValue = it; true })
+        assertEquals(1234.56, assertNotNull(recentValue), 0.0)
+
+        val manual = DimensionInputState("1235", false, 1234.56)
+        manual.update(TextFieldValue("1235.5"))
+        var manualValue: Double? = null
+        assertTrue(manual.submit { manualValue = it; true })
+        assertEquals(1235.5, assertNotNull(manualValue), 0.0)
+
+        val angle = DimensionInputState("45.7", angular = true, initialValue = 45.67)
+        var angleValue: Double? = null
+        assertTrue(angle.submit { angleValue = it; true })
+        assertEquals(45.67, assertNotNull(angleValue), 0.0)
+        val badAngle = DimensionInputState("45.7", angular = true, initialValue = 45.67)
+        badAngle.update(TextFieldValue("180"))
+        assertFalse(badAngle.submit { error("angle must not consume distance rules") })
+        assertEquals(DimensionInputError.INVALID_VALUE, badAngle.error)
+    }
+
+    @Test fun editableNumberTextPreservesStoredSettingsPrecisionWithoutRounding() {
+        assertEquals("100", editableNumberText(100.0))
+        assertEquals("250.25", editableNumberText(250.25))
+        assertEquals("2.6", editableNumberText(2.6))
+        assertEquals("1234.56", editableNumberText(1234.56))
+    }
+
     @Test fun angleDraftRejectsOutOfRangeAndKeepsErrorUntilEdited() {
         val state = DimensionInputState("90", angular = true)
         state.replaceText("180")

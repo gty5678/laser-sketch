@@ -78,6 +78,7 @@ class AnnotationCanvasInstrumentedTest {
                         ImageAnnotationView(context).apply {
                             host = this
                             setBitmap(source)
+                            setMode(AnnotationMode.DIMENSION)
                             onAnnotationCreated = { creations++ }
                         }
                     }, modifier = Modifier.size(300.dp, 250.dp))

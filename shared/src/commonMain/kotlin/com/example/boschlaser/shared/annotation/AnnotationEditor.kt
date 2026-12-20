@@ -104,6 +104,30 @@ class AnnotationEditor(initial: AnnotationDocument = AnnotationDocument(), priva
     fun clearPendingArea() {
         state = state.copy(creation = state.creation.copy(areaPoints = emptyList()))
     }
+
+    /** True while an unconfirmed creation draft (dimension pointer or area/angle point) exists. */
+    val hasPendingCreation get() = state.creation.dimension != null ||
+        state.creation.areaPoints.isNotEmpty() || state.creation.anglePoints.isNotEmpty()
+
+    /**
+     * Undo for unconfirmed creation drafts. Removes only the last pending point/preview and never
+     * touches confirmed annotations or the formal undo stack.
+     */
+    fun undoPendingCreation(): Boolean {
+        if (state.creation.dimension != null) {
+            cancelDimension()
+            return true
+        }
+        if (state.creation.areaPoints.isNotEmpty()) {
+            state = state.copy(creation = state.creation.copy(areaPoints = state.creation.areaPoints.dropLast(1)))
+            return true
+        }
+        if (state.creation.anglePoints.isNotEmpty()) {
+            state = state.copy(creation = state.creation.copy(anglePoints = state.creation.anglePoints.dropLast(1)))
+            return true
+        }
+        return false
+    }
     fun beginDrag(target: AnnotationSelectionTarget, point: PhotoPoint): Boolean {
         if (state.mode != AnnotationMode.MOVE) return false
         val annotation = document.annotations[target.annotationId] ?: return false
@@ -218,6 +242,12 @@ class AnnotationEditor(initial: AnnotationDocument = AnnotationDocument(), priva
         return true
     }
     fun undo(): Boolean {
+        // An active creation draft or drag belongs to the gesture, not to the confirmed history.
+        if (hasPendingCreation) return false
+        if (state.drag != null) {
+            cancelEdit()
+            return false
+        }
         cancelEdit()
         val change = undo.removeLastOrNull() ?: return false
         document = change.apply(document, false)
@@ -226,6 +256,7 @@ class AnnotationEditor(initial: AnnotationDocument = AnnotationDocument(), priva
         return true
     }
     fun redo(): Boolean {
+        if (hasPendingCreation || state.drag != null) return false
         cancelEdit()
         val change = redo.removeLastOrNull() ?: return false
         document = change.apply(document, true)

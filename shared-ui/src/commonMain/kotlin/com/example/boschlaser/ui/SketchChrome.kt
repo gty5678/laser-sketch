@@ -229,7 +229,7 @@ fun SketchMainToolbar(
                     description = labels.command(item.command),
                     selected = item.selected,
                     enabled = item.enabled,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).height(56.dp),
                     onClick = { onCommand(item.command) },
                 )
             }

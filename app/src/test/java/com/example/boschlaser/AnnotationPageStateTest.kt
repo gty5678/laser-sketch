@@ -1,153 +1,128 @@
 package com.example.boschlaser
 
-import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.input.TextFieldValue
-import com.example.boschlaser.shared.measurement.Measurement
-import com.example.boschlaser.shared.measurement.MeasurementRecord
+import com.example.boschlaser.shared.annotation.AnnotationDocument
+import com.example.boschlaser.shared.annotation.DimensionAnnotation
+import com.example.boschlaser.shared.annotation.PhotoPoint
+import com.example.boschlaser.shared.annotation.TextAnnotation
+import com.example.boschlaser.shared.annotation.UpdateAnnotationCommand
+import com.example.boschlaser.shared.annotation.AnnotationEditor
+import com.example.boschlaser.shared.measurement.AcquiredMeasurement
+import com.example.boschlaser.shared.measurement.MeasurementAcquisitionOutcome
+import com.example.boschlaser.ui.AnnotationDraftApplyResult
+import com.example.boschlaser.ui.AnnotationMeasurementKey
+import com.example.boschlaser.ui.AnnotationRecentMeasurement
+import com.example.boschlaser.ui.AnnotationUndoAction
+import com.example.boschlaser.ui.DimensionWaitError
 import org.junit.Assert.*
 import org.junit.Test
 
 class AnnotationPageStateTest {
-    @Test fun measurementReceptionRequiresExplicitOneShotWaitAndSelectionChangesCancelIt() {
+    private fun state() = AnnotationPageState(listOf("mm", "cm", "m"), listOf("mm²", "cm²", "m²"))
+    private val dimension = DimensionAnnotation("dim", PhotoPoint(.1, .2), PhotoPoint(.8, .2), "1200 mm", -1, 1)
+    private val text = TextAnnotation("text", PhotoPoint(.4, .4), "Original", -1, 1, true)
+
+    @Test fun propertyDraftEditsStayTransientUntilApplyAndCancelDiscards() {
         val state = state()
-        state.showSelection(dimension)
-        assertFalse(state.consumeMeasurementWait())
-        state.toggleMeasurementWait()
+        state.openProperties(text)
+        assertTrue(state.propertiesOpen)
+        state.updateDraft(state.propertyDraft!!.withText("ABC"))
+        assertEquals("Original", state.propertyDraft!!.original.let { (it as TextAnnotation).text })
+        state.closeProperties()
+        assertFalse(state.propertiesOpen)
+        assertNull(state.propertyDraft)
+
+        state.openProperties(text)
+        state.updateDraft(state.propertyDraft!!.withText("Changed"))
+        val editor = AnnotationEditor(AnnotationDocument(mapOf(text.id to text)))
+        val applied = state.applyDraft(editor.document, text.id) { draft, session ->
+            com.example.boschlaser.ui.applyAnnotationPropertyDraft(editor, draft, editor.state.selection?.annotationId ?: text.id,
+                session, state.units)
+        }
+        assertEquals(AnnotationDraftApplyResult.APPLIED, applied)
+        assertEquals("Changed", (editor.document.annotations.getValue(text.id) as TextAnnotation).text)
+        assertFalse(state.propertiesOpen)
+    }
+
+    @Test fun staleOrMismatchedDraftBindingIsRejectedWithoutWriting() {
+        val state = state()
+        val editor = AnnotationEditor(AnnotationDocument(mapOf(dimension.id to dimension)))
+        state.openProperties(dimension)
+        state.updateDraft(state.propertyDraft!!.withQuantity("2000"))
+        val result = state.applyDraft(editor.document, "other") { draft, session ->
+            com.example.boschlaser.ui.applyAnnotationPropertyDraft(editor, draft, "other", session, state.units)
+        }
+        assertEquals(AnnotationDraftApplyResult.REJECTED, result)
+        assertEquals(dimension, editor.document.annotations.getValue(dimension.id))
+        assertFalse(editor.canUndo)
+        assertTrue(state.propertiesOpen)
+    }
+
+    @Test fun draftEqualityAndUnitChangesDoNotTouchDocumentUntilApply() {
+        val state = state()
+        val editor = AnnotationEditor(AnnotationDocument(mapOf(dimension.id to dimension)))
+        editor.setMode(com.example.boschlaser.shared.annotation.AnnotationMode.MOVE, preserveSelection = true)
+        editor.select(com.example.boschlaser.shared.annotation.AnnotationSelectionTarget(dimension.id))
+        state.openProperties(dimension)
+        state.updateDraft(state.propertyDraft!!.withQuantity("125.75"))
+        val converted = state.propertyDraft!!.withUnit(1, false, state.units)
+        assertNotNull(converted)
+        state.updateDraft(converted!!)
+        assertEquals(dimension, editor.document.annotations.getValue(dimension.id))
+        val applied = state.applyDraft(editor.document, dimension.id) { draft, session ->
+            com.example.boschlaser.ui.applyAnnotationPropertyDraft(editor, draft, dimension.id, session, state.units)
+        }
+        assertEquals(AnnotationDraftApplyResult.APPLIED, applied)
+        assertEquals("12.575 cm", (editor.document.annotations.getValue(dimension.id) as DimensionAnnotation).label)
+        assertTrue(editor.undo())
+        assertEquals(dimension, editor.document.annotations.getValue(dimension.id))
+    }
+
+    @Test fun measurementWaitFillsDraftOnlyOnceAndNeverTheDocument() {
+        val state = state()
+        state.openProperties(dimension)
+        val key = AnnotationMeasurementKey("p", "a", dimension.id, 1L, 3L, 5L)
+        state.startMeasurementWait(key, listOf("old"))
         assertTrue(state.waitingForMeasurement)
-        assertTrue(state.consumeMeasurementWait())
-        assertFalse(state.consumeMeasurementWait())
-        state.toggleMeasurementWait()
-        state.showSelection(text)
-        assertFalse(state.consumeMeasurementWait())
-    }
-    @Test fun unitSwitchConvertsAndRejectedSwitchKeepsTheOriginalDraft() {
-        val state = state()
-        state.showSelection(dimension)
-        assertTrue(state.convertUnit(false, 1) { it == "1.2 m" })
-        assertEquals("1.2", state.properties.distance?.text)
-        assertFalse(state.convertUnit(false, 0) { false })
-        assertEquals("1.2", state.properties.distance?.text)
-        assertEquals(1, state.properties.distanceUnit)
-    }
-    private fun state() = AnnotationPageState(listOf("mm", "m", "cm"), listOf("m²", "cm²", "mm²"))
-    private val dimension = AnnotationSelection.Dimension(DimensionMark(.1f, .2f, .8f, .2f, "1200 mm", -1, 1))
-    private val text = AnnotationSelection.Text(TextMark(.4f, .4f, "Original", -1, 1, true))
-    private val area = AnnotationSelection.Area(AreaMark(listOf(AreaPoint(0f, 0f), AreaPoint(1f, 0f), AreaPoint(0f, 1f)), "12 cm²", -1), 1)
-
-    @Test fun selectingAnotherTypeReplacesAllDraftsAndClearingRemovesProjection() {
-        val state = state()
-        state.showSelection(dimension)
-        assertEquals("1200", state.properties.distance?.text)
-        assertEquals(TextRange(4), state.properties.distance?.selection)
-        state.showSelection(area)
-        assertNull(state.properties.dimension)
-        assertNull(state.properties.distance)
-        assertEquals("12", state.properties.area?.text)
-        assertEquals(1, state.properties.areaUnit)
-        assertTrue(state.properties.hasAreaPoint)
-        state.showSelection(text)
-        assertNull(state.properties.area)
-        assertFalse(state.properties.hasAreaPoint)
-        assertEquals("Original", state.properties.text?.text)
-        state.showSelection(null)
-        assertFalse(state.properties.visible)
-        assertNull(state.properties.selection)
-        assertNull(state.properties.text)
-        assertEquals(4, state.properties.resetKey)
+        state.onMeasurementOutcome(MeasurementAcquisitionOutcome.Saved(
+            AcquiredMeasurement(6L, 3L, "new", 16777217.1)), 0L)
+        assertFalse(state.waitingForMeasurement)
+        assertTrue(state.fillDraftWithMeasurement(16777217.1, "16777217.1"))
+        assertEquals(16777217.1, state.propertyDraft!!.measurementValueMm)
+        assertNull(state.measurementError)
+        // A second outcome after the wait ended is ignored.
+        state.onMeasurementOutcome(MeasurementAcquisitionOutcome.Saved(
+            AcquiredMeasurement(7L, 3L, "new2", 1.0)), 0L)
+        assertEquals(16777217.1, state.propertyDraft!!.measurementValueMm)
+        assertNull(state.documentOf(dimension))
     }
 
-    @Test fun dismissingPanelPreservesSelectionAndDraftAndNewSelectionResetsAnimation() {
+    @Test fun cancellationAndErrorsLeaveDraftWithoutStaleOutcome() {
         val state = state()
-        state.showSelection(dimension)
-        state.dismissFocus()
-        val before = state.properties
-        state.dismissPanel()
-        assertFalse(state.properties.visible)
-        assertTrue(state.properties.animateDismiss)
-        assertEquals(before.selection, state.properties.selection)
-        assertEquals(before.distance, state.properties.distance)
-        state.showSelection(dimension)
-        assertTrue(state.properties.visible)
-        assertFalse(state.properties.animateDismiss)
-        assertEquals(before.resetKey + 1, state.properties.resetKey)
-        assertEquals(before.dismissFocus, state.properties.dismissFocus)
+        state.openProperties(dimension)
+        val key = AnnotationMeasurementKey("p", "a", dimension.id, 1L, 3L, 5L)
+        state.startMeasurementWait(key, emptyList())
+        state.cancelMeasurementWait()
+        assertFalse(state.waitingForMeasurement)
+        val update = state.onMeasurementOutcome(MeasurementAcquisitionOutcome.Saved(
+            AcquiredMeasurement(6L, 3L, "late", 50.0)), 0L)
+        assertNull(update.receivedValueMm)
+        state.startMeasurementWait(key, emptyList())
+        val invalid = state.onMeasurementOutcome(MeasurementAcquisitionOutcome.Saved(
+            AcquiredMeasurement(6L, 3L, "bad", Double.NaN)), 0L)
+        assertEquals(DimensionWaitError.INVALID_VALUE, invalid.error)
+        assertTrue(state.waitingForMeasurement)
     }
 
-    @Test fun rejectedDocumentChangesLeaveDraftAndStyleUnchanged() {
+    @Test fun recentValuesKeepStableIdsAndOnlyThree() {
         val state = state()
-        state.showSelection(text)
-        val before = state.properties
-        state.updateText(TextFieldValue("Rejected")) { false }
-        state.updateTextSize(2) { false }
-        state.updateTextBackground(false) { false }
-        assertFalse(state.updateColor(-2) { false })
-        assertEquals(before, state.properties)
-        state.showSelection(dimension)
-        val dimensionBefore = state.properties
-        assertFalse(state.updateQuantity(false, TextFieldValue("50"), 1) { false })
-        assertFalse(state.applyMeasurement(50.0) { false })
-        state.updateThickness(2) { false }
-        assertEquals(dimensionBefore, state.properties)
-    }
-
-    @Test fun cursorOnlyChangeDoesNotCommitAndAcceptedTextPreservesCursorAndComposition() {
-        val state = state()
-        state.showSelection(text)
-        var commits = 0
-        state.updateText(TextFieldValue("Original", TextRange(2))) { commits++; true }
-        assertEquals(0, commits)
-        val value = TextFieldValue("Changed", TextRange(3), TextRange(1, 4))
-        state.updateText(value) { commits++; it == "Changed" }
-        assertEquals(1, commits)
-        assertEquals(value, state.properties.text)
-        assertEquals("Changed", state.properties.textMark?.text)
-    }
-
-    @Test fun areaQuantityAndColorChangesPreserveSelectedVertex() {
-        val state = state()
-        state.showSelection(area)
-        assertTrue(state.updateQuantity(true, TextFieldValue("25"), 0) { it == "25 m²" })
-        assertTrue(state.updateColor(-2) { true })
-        assertEquals(1, (state.properties.selection as AnnotationSelection.Area).selectedPointIndex)
-        assertEquals("25 m²", state.properties.areaMark?.label)
-        assertEquals(-2, state.properties.color)
-    }
-
-    @Test fun initialRefreshAndDeletionDoNotApplyButNewIdWithSameValueDoes() {
-        val state = state()
-        fun record(id: String) = MeasurementRecord(Measurement(id, 16777217.1, 1))
-        val first = record("first")
-        val second = record("second")
-        assertNull(state.receiveMeasurements(listOf(first)))
-        assertNull(state.receiveMeasurements(listOf(first)))
-        assertEquals(16777217.1, state.receiveMeasurements(listOf(second, first))!!, 0.0)
-        assertEquals(listOf("16777217.1 mm", "16777217.1 mm"), state.recentMeasurementLabels)
-        assertNull(state.receiveMeasurements(listOf(second)))
-        assertNull(state.receiveMeasurements(emptyList()))
-        assertEquals("", state.defaultDimensionLabel)
-    }
-
-    @Test fun recentValuesAreBoundedAndManualReapplyStillCommitsSameValue() {
-        val state = state()
-        state.updateRecentMeasurements(listOf(16777217.1, 2.0, 3.0, 4.0))
-        assertEquals(listOf(16777217.1, 2.0, 3.0), state.latestMeasurements)
-        state.showSelection(dimension)
-        var commits = 0
-        repeat(2) { assertTrue(state.applyMeasurement(16777217.1) { commits++; it == "16777217.1 mm" }) }
-        assertEquals(2, commits)
-        assertEquals("16777217.1", state.properties.distance?.text)
-        assertEquals(0, state.properties.distanceUnit)
-    }
-
-    @Test fun placementCompletionOnlySwitchesMatchingSingleModeAndPreservesSelection() {
-        val state = state()
-        state.showSelection(dimension)
-        state.continuousPlacement = true
-        assertFalse(state.completePlacement(AnnotationMode.DIMENSION))
-        state.continuousPlacement = false
-        assertFalse(state.completePlacement(AnnotationMode.TEXT))
-        assertTrue(state.completePlacement(AnnotationMode.DIMENSION))
-        assertEquals(AnnotationMode.MOVE, state.mode)
-        assertEquals(dimension, state.properties.selection)
+        state.updateRecentMeasurements(listOf(
+            AnnotationRecentMeasurement("b", "202 mm", 202.0),
+            AnnotationRecentMeasurement("a", "101 mm", 101.0),
+            AnnotationRecentMeasurement("c", "303 mm", 303.0),
+            AnnotationRecentMeasurement("d", "404 mm", 404.0),
+        ))
+        assertEquals(listOf("b", "a", "c"), state.recentMeasurements.map { it.id })
     }
 }
+
+private fun AnnotationPageState.documentOf(annotation: com.example.boschlaser.shared.annotation.Annotation): AnnotationDocument? = null

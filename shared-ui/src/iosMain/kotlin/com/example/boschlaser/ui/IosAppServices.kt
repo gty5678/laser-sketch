@@ -35,6 +35,7 @@ internal class IosAppServices(private val storageRoot: String? = null) {
     private var scanJob: Job? = null
     private val connectionActions = Mutex()
     private val observers = mutableListOf<Any>()
+    private lateinit var saveQueue: MeasurementSaveQueue
     init {
         storageRoot?.let { check(NSFileManager.defaultManager.createDirectoryAtPath(it, true, null, null)) }
         if (storageRoot == null) {
@@ -54,16 +55,12 @@ internal class IosAppServices(private val storageRoot: String? = null) {
                 }
             }
         }
+        saveQueue = MeasurementSaveQueue(acquisition, save = { measurements.save(it) }, scope = scope,
+            onFailure = { failure.value = label("storage_error") })
         scope.launch {
             device.events.collect { event -> event.measurement?.let { measurement ->
-                val ticket = acquisition.reserve()
-                try {
-                    measurements.save(MeasurementRecord(measurement, event.frame))
-                    acquisition.publishSaved(ticket, measurement.id, measurement.valueMm)
-                } catch (_: Exception) {
-                    acquisition.publishFailed(ticket)
-                    failure.value = label("storage_error")
-                }
+                // Reserve at arrival before the serial writer can suspend on the previous save.
+                saveQueue.receive(MeasurementRecord(measurement, event.frame))
             } }
         }
         observers += NSNotificationCenter.defaultCenter.addObserverForName(UIApplicationDidEnterBackgroundNotification, null, NSOperationQueue.mainQueue) {
@@ -148,6 +145,7 @@ internal class IosAppServices(private val storageRoot: String? = null) {
     }
     fun close() {
         acquisition.onDisconnected()
+        if (::saveQueue.isInitialized) saveQueue.close()
         observers.forEach { NSNotificationCenter.defaultCenter.removeObserver(it) }; observers.clear()
         scanJob?.cancel()
         scope.launch {

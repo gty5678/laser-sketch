@@ -1,9 +1,14 @@
 package com.example.boschlaser.shared.measurement
 
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 
 enum class MeasurementConnectionPhase { DISCONNECTED, CONNECTING, READY, FAILED }
 data class MeasurementConnectionStatus(val phase: MeasurementConnectionPhase = MeasurementConnectionPhase.DISCONNECTED,
@@ -29,11 +34,15 @@ sealed interface MeasurementAcquisitionOutcome {
  * App-level readiness, connection session and acquisition sequencing shared by both platforms.
  * Live records are reserved at reception and published only after the original save path finishes.
  */
-class MeasurementAcquisitionState {
+class MeasurementAcquisitionState(outcomeBufferCapacity: Int = 64) {
+    init { require(outcomeBufferCapacity > 0) }
     private val mutableStatus = MutableStateFlow(MeasurementConnectionStatus())
     val status = mutableStatus.asStateFlow()
-    private val mutableOutcomes = MutableSharedFlow<MeasurementAcquisitionOutcome>(extraBufferCapacity = 64)
+    private val mutableOutcomes = MutableSharedFlow<MeasurementAcquisitionOutcome>(extraBufferCapacity = outcomeBufferCapacity)
     val outcomes = mutableOutcomes.asSharedFlow()
+    private val mutableOverflowCount = MutableStateFlow(0L)
+    /** Monotonic count of outcomes dropped by the bounded buffer; observers terminate waits explicitly. */
+    val overflowCount = mutableOverflowCount.asStateFlow()
     private var lastSequence = 0L
     private var lastSession = 0L
 
@@ -79,11 +88,53 @@ class MeasurementAcquisitionState {
     }
 
     fun publishSaved(ticket: AcquisitionTicket, id: String, valueMm: Double) {
-        mutableOutcomes.tryEmit(MeasurementAcquisitionOutcome.Saved(
+        publish(MeasurementAcquisitionOutcome.Saved(
             AcquiredMeasurement(ticket.sequence, ticket.session, id, valueMm)))
     }
 
     fun publishFailed(ticket: AcquisitionTicket) {
-        mutableOutcomes.tryEmit(MeasurementAcquisitionOutcome.SaveFailed(ticket.sequence, ticket.session))
+        publish(MeasurementAcquisitionOutcome.SaveFailed(ticket.sequence, ticket.session))
     }
+
+    private fun publish(outcome: MeasurementAcquisitionOutcome) {
+        if (!mutableOutcomes.tryEmit(outcome)) mutableOverflowCount.value += 1
+    }
+}
+
+/**
+ * Bounded live ingestion queue: reserves at arrival before a previous save can suspend, then
+ * persists once per record on the original repository path through one serial writer.
+ */
+class MeasurementSaveQueue(
+    private val acquisition: MeasurementAcquisitionState,
+    private val save: suspend (MeasurementRecord) -> Unit,
+    capacity: Int = 64,
+    scope: CoroutineScope,
+    private val onFailure: () -> Unit = {},
+) {
+    init { require(capacity > 0) }
+    private val queue = Channel<Pair<MeasurementRecord, AcquisitionTicket>>(capacity)
+    private val writer: Job = scope.launch {
+        for ((record, ticket) in queue) {
+            try {
+                save(record)
+                acquisition.publishSaved(ticket, record.measurement.id, record.measurement.valueMm)
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) {
+                acquisition.publishFailed(ticket)
+                onFailure()
+            }
+        }
+    }
+
+    /** Returns false only when bounded pressure explicitly failed this ticket instead of delaying arrival. */
+    fun receive(record: MeasurementRecord): Boolean {
+        val ticket = acquisition.reserve()
+        if (queue.trySend(record to ticket).isSuccess) return true
+        acquisition.publishFailed(ticket)
+        onFailure()
+        return false
+    }
+
+    fun close() { queue.close(); writer.cancel() }
 }

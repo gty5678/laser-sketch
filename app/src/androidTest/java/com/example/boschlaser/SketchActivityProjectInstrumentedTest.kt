@@ -62,7 +62,7 @@ class SketchActivityProjectInstrumentedTest {
     }
     private fun clickToolsItem(label: Int) {
         compose.onNodeWithContentDescription(context.getString(R.string.sketch_tool_tools)).performClick()
-        compose.onNodeWithContentDescription(context.getString(label)).performClick()
+        compose.onNodeWithContentDescription(context.getString(label)).performScrollTo().performClick()
     }
     private fun clickQuickAction(label: String) {
         if (compose.onAllNodesWithContentDescription(label).fetchSemanticsNodes().isEmpty()) {
@@ -972,6 +972,91 @@ class SketchActivityProjectInstrumentedTest {
         }
     }
 
+    @Test fun wallToolsDiscardTemporaryPicksAndPersistThePreviewAsOneChange() {
+        val first = Wall("fixed", Vec2(-2000.0, 0.0), Vec2(2000.0, 0.0))
+        val second = Wall("diagonal", Vec2(-600.0, -1500.0), Vec2(600.0, 1500.0))
+        val original = SketchDocument(walls = listOf(first, second).associateBy { it.id })
+        val services = ProjectServices.get(context)
+        val id = services.createSketch("Wall edit history").awaitResult().manifest.projectId
+        services.saveSketch(id, original).awaitResult()
+        val scenario = ActivityScenario.launch<SketchActivity>(Intent(context, SketchActivity::class.java)
+            .putExtra(SketchActivity.EXTRA_PROJECT_ID, id))
+        fun click(label: Int) = compose.onNodeWithContentDescription(context.getString(label)).performClick()
+        fun pickFirst() = scenario.onActivity {
+            view(it).sendWorldPointer(MotionEvent.ACTION_DOWN, SketchPoint(-1500f, 0f))
+            view(it).sendWorldPointer(MotionEvent.ACTION_UP, SketchPoint(-1500f, 0f))
+        }
+        try {
+            awaitDocument(scenario, original)
+            val pairs = listOf(R.string.sketch_join, R.string.sketch_extend, R.string.sketch_perpendicular)
+            for (command in pairs) {
+                if (command == R.string.sketch_extend) pickFirst()
+                if (command == R.string.sketch_perpendicular) click(R.string.sketch_tool_wall)
+                compose.onNodeWithTag("sketch-mode-menu-button").performClick()
+                for (label in pairs + R.string.sketch_tool_split) {
+                    compose.onNodeWithContentDescription(context.getString(label)).assertDoesNotExist()
+                }
+                pressBack()
+                clickToolsItem(command)
+                pickFirst()
+                click(R.string.sketch_action_undo)
+                scenario.onActivity {
+                    val canvas = view(it)
+                    assertNull(canvas.editorState().selection)
+                    assertNull(canvas.editorState().wallEditSession!!.first)
+                    assertEquals(original, canvas.snapshotDocument())
+                }
+                pickFirst()
+                lateinit var preview: SketchDocument
+                scenario.onActivity {
+                    val canvas = view(it)
+                    val point = SketchPoint(400f, 1000f)
+                    canvas.sendWorldPointer(MotionEvent.ACTION_DOWN, point)
+                    preview = canvas.renderDocument()
+                    assertNotEquals(original, preview)
+                    assertEquals(original, canvas.snapshotDocument())
+                    canvas.sendWorldPointer(MotionEvent.ACTION_UP, point)
+                    assertEquals(preview, canvas.snapshotDocument())
+                    if (command == R.string.sketch_extend) assertEquals(second, preview.walls[second.id])
+                    if (command == R.string.sketch_perpendicular) assertEquals(first, preview.walls[first.id])
+                }
+                click(R.string.sketch_action_undo)
+                scenario.onActivity { assertEquals(original, view(it).snapshotDocument()) }
+                click(R.string.sketch_action_redo)
+                services.flush().awaitResult()
+                assertEquals(preview, services.loadSketch(id).awaitResult()!!.sketch)
+                click(R.string.sketch_action_undo)
+                scenario.onActivity { assertFalse(view(it).canUndo()) }
+            }
+
+            clickToolsItem(R.string.sketch_extend)
+            pickFirst()
+            compose.onNodeWithTag("sketch-canvas").performTouchInput {
+                down(0, center)
+                down(1, center + Offset(80f, 0f))
+                moveTo(1, center + Offset(160f, 40f))
+                up(1)
+                up(0)
+            }
+            scenario.onActivity {
+                val canvas = view(it)
+                assertEquals(original, canvas.renderDocument())
+                assertEquals(first.id, canvas.editorState().wallEditSession?.first?.wallId)
+                canvas.sendWorldPointer(MotionEvent.ACTION_DOWN, SketchPoint(400f, 1000f))
+                assertNotEquals(original, canvas.renderDocument())
+                it.onBackPressedDispatcher.onBackPressed()
+                assertTrue(it.isFinishing)
+            }
+            compose.waitUntil(5000) { scenario.state == androidx.lifecycle.Lifecycle.State.DESTROYED }
+            services.flush().awaitResult()
+            assertEquals(original, services.loadSketch(id).awaitResult()!!.sketch)
+        } finally {
+            finishAndCloseScenario(scenario)
+            services.flush().awaitResult()
+            services.delete(id).awaitResult()
+        }
+    }
+
     @Test fun sharedWallPairToolUsesCanvasPicksAndCommitsOneUndoStep() {
         val horizontal = Wall("pair-horizontal", Vec2(0.0, 0.0), Vec2(2000.0, 0.0))
         val vertical = Wall("pair-vertical", Vec2(1000.0, -1000.0), Vec2(1000.0, 1000.0))
@@ -983,7 +1068,7 @@ class SketchActivityProjectInstrumentedTest {
             .putExtra(SketchActivity.EXTRA_PROJECT_ID, project.manifest.projectId))
         try {
             awaitDocument(scenario, original)
-            openModeItem(R.string.sketch_join)
+            clickToolsItem(R.string.sketch_join)
             scenario.onActivity {
                 val canvas = view(it)
                 assertEquals(com.example.boschlaser.shared.editor.WallEditOperation.TRIM,
@@ -1013,7 +1098,7 @@ class SketchActivityProjectInstrumentedTest {
                 assertEquals(original, view(it).snapshotDocument())
                 assertFalse(view(it).undo())
             }
-            openModeItem(R.string.sketch_extend)
+            clickToolsItem(R.string.sketch_extend)
             scenario.onActivity {
                 view(it).sendWorldPointer(MotionEvent.ACTION_UP, SketchPoint(100f, 0f))
                 assertNotNull(view(it).editorState().wallEditSession?.first)
@@ -1021,6 +1106,7 @@ class SketchActivityProjectInstrumentedTest {
             compose.onNodeWithContentDescription(context.getString(R.string.sketch_action_exit)).performClick()
             scenario.onActivity {
                 assertNull(view(it).editorState().wallEditSession)
+                assertNull(view(it).editorState().selection)
                 assertEquals(original, view(it).snapshotDocument())
                 assertFalse(view(it).undo())
             }
@@ -1086,7 +1172,7 @@ class SketchActivityProjectInstrumentedTest {
             assertEquals(original, services.loadSketch(project.manifest.projectId).awaitResult()!!.sketch)
             compose.onNodeWithContentDescription(context.getString(R.string.sketch_action_undo)).performClick()
             scenario.onActivity { assertNull(view(it).editorState().preview); assertEquals(original, view(it).snapshotDocument()) }
-            openModeItem(R.string.sketch_tool_split)
+            clickToolsItem(R.string.sketch_tool_split)
             scenario.onActivity {
                 val canvas = view(it)
                 assertEquals(com.example.boschlaser.shared.editor.ToolType.SPLIT, canvas.editorState().tool)
@@ -1101,7 +1187,9 @@ class SketchActivityProjectInstrumentedTest {
             assertEquals(2, services.loadSketch(project.manifest.projectId).awaitResult()!!.sketch!!.walls.size)
             compose.onNodeWithContentDescription(context.getString(R.string.sketch_action_undo)).performClick()
             scenario.onActivity { assertEquals(original, view(it).snapshotDocument()); assertFalse(view(it).undo()) }
-            compose.onNodeWithContentDescription(context.getString(R.string.sketch_action_exit)).performClick()
+            compose.onNodeWithContentDescription(context.getString(R.string.sketch_action_redo)).performClick()
+            scenario.onActivity { assertEquals(2, view(it).snapshotDocument().walls.size) }
+            compose.onNodeWithContentDescription(context.getString(R.string.sketch_action_confirm)).performClick()
             scenario.onActivity { assertEquals(com.example.boschlaser.shared.editor.ToolType.SELECT, view(it).editorState().tool) }
         } finally {
             finishAndCloseScenario(scenario)

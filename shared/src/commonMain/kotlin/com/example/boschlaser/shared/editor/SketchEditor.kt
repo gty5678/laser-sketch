@@ -344,7 +344,8 @@ class SketchEditor(initial: SketchDocument = SketchDocument(), private val histo
         cancelPointer()
         wallTool.resetChain(this)
         state = state.copy(tool = tool, selectedRoomId = null, selectedBoardVertex = null, selectedLineVertex = null,
-            linePoints = emptyList(), linePending = null, selection = if (tool == ToolType.SELECT) state.selection else null,
+            linePoints = emptyList(), linePending = null,
+            selection = if (tool == ToolType.SELECT && state.wallEditSession == null) state.selection else null,
             preview = null, snap = null, wallAnchor = null, wallEditSession = null, boxSelection = null)
     }
     fun startWallEdit(operation: WallEditOperation) {
@@ -381,7 +382,11 @@ class SketchEditor(initial: SketchDocument = SketchDocument(), private val histo
         if (!shown) state = state.copy(wallEditRemovedParts = emptyList(), wallEditPreviewing = false)
         return shown
     }
-    fun stopWallEdit() { cancelEdit(); state = state.copy(wallEditSession = null, wallEditPreviewing = false) }
+    fun stopWallEdit() {
+        if (state.wallEditSession == null) return
+        cancelEdit()
+        state = state.copy(selection = null, wallEditSession = null)
+    }
     fun pickWallEdit(point: Vec2, tolerance: Double): WallEditUpdate? {
         if (state.wallEditSession == null) return null
         cancelEdit()
@@ -414,6 +419,7 @@ class SketchEditor(initial: SketchDocument = SketchDocument(), private val histo
     /** Read-only availability matching [undoPlacement] for the current tool, draft and history. */
     val canUndoPlacement: Boolean
         get() = when (state.tool) {
+            ToolType.SELECT -> state.wallEditSession?.first != null || commands.canUndo
             ToolType.STAIR -> state.stairAnchor != null || commands.canUndo
             ToolType.BOARD -> (!placement.boardFloor && state.boardPoints.isNotEmpty()) || commands.canUndo
             ToolType.WALL -> if (state.wallChainStarts.isNotEmpty()) commands.canUndo else state.wallAnchor != null
@@ -590,7 +596,13 @@ class SketchEditor(initial: SketchDocument = SketchDocument(), private val histo
         val orphaned = document.floors.values.filter { plan.at(it.anchor) == null }.mapTo(mutableSetOf()) { it.id }
         return if (orphaned.isEmpty()) document else document.copy(floors = document.floors.filterKeys { it !in orphaned })
     }
-    fun undo(): Boolean = navigateHistory(undoing = true)
+    fun undo(): Boolean {
+        val session = state.wallEditSession
+        if (session?.first == null) return navigateHistory(undoing = true)
+        cancelEdit()
+        state = state.copy(selection = null, wallEditSession = session.copy(first = null))
+        return true
+    }
     fun redo(): Boolean {
         if (hasActiveEditTransaction) return false
         return navigateHistory(undoing = false)

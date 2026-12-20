@@ -16,7 +16,7 @@
 "door" = "ドア";
 "window" = "窓";
 "measure" = "測定";
-"split" = "分割";
+"split" = "壁を分割";
 "snap_on" = "グリッド吸着：オン";
 "snap_off" = "グリッド吸着：オフ";
 "finish" = "完了";
@@ -69,9 +69,9 @@
 "zoom_range" = "1～8倍";
 "show_annotations" = "注釈を表示";
 "automatic_dimensions" = "自動内法寸法";
-"trim" = "接続";
-"extend" = "延長";
-"perpendicular" = "垂直";
+"trim" = "2つの壁を接続";
+"extend" = "境界まで延長またはトリム";
+"perpendicular" = "壁を回転して直交させる";
 "perpendicular_cancel" = "垂直化をキャンセル";
 "straighten" = "整列";
 "straighten_stair" = "階段を整列";
@@ -101,7 +101,7 @@
 "csv_m" = "距離 (m)";
 "csv_total" = "累計 (mm)";
 "csv_raw" = "生フレーム";
-"annotation_move" = "移動";
+"annotation_move" = "選択";
 "annotation_dimension" = "寸法";
 "annotation_text" = "文字";
 "annotation_angle" = "角度";
@@ -141,7 +141,7 @@
 "thin" = "細";
 "thick" = "太";
 "delete_point" = "頂点を削除";
-"insert_point" = "中点を追加";
+"insert_point" = "選択した頂点の次の辺に頂点を追加";
 "receive_measurement" = "次の測定値を受信";
 "cancel_measurement" = "受信待機をキャンセル";
 "measurement_applied" = "測定値を適用しました";
@@ -311,13 +311,14 @@
 "sketch_delete_whole_ceiling" = "天井投影全体を削除";
 "board_delete_vertex_minimum" = "頂点は3つ以上必要です";
 "board_delete_vertex_invalid" = "削除すると輪郭が交差または退化します";
-"trim_pick_first" = "結合する1つ目の壁を選択してください";
-"trim_pick_second" = "結合する2つ目の壁を選択してください";
-"extend_pick_first" = "最初の壁の残したい部分を選択してください";
-"extend_pick_boundary" = "境界となる2つ目の壁を選択してください";
+"trim_pick_first" = "1つ目の壁の残す側をタップ";
+"trim_pick_second" = "2つ目の壁の残す側をタップ";
+"extend_pick_first" = "変更する壁の残す側をタップ";
+"extend_pick_boundary" = "境界の壁をタップ。この壁は動きません";
+"extend_preview_hint" = "境界の壁は固定されます。離すと最初の壁だけを変更します";
 "wall_edit_preview_hint" = "2つ目の壁を長押しでプレビュー。破線部分は削除。残す側を選び、離して適用";
-"perpendicular_pick_reference" = "固定する基準の壁を選択してください";
-"perpendicular_pick_movable" = "垂直に回転する2つ目の壁を選択してください";
+"perpendicular_pick_reference" = "固定する基準の壁をタップ";
+"perpendicular_pick_movable" = "2つ目の壁をタップして基準の壁に直交させます";
 "perpendicular_preview_hint" = "2つ目の壁をタップして垂直結果をプレビューし、離して適用";
 "dimension_pick_second" = "基準線を選択しました。別のオブジェクトの平行線を選択してください";
 "dimension_place" = "寸法線や数字をドラッグして離すか、タップで配置。空白をドラッグして移動";
@@ -327,7 +328,7 @@
 "measure_hint" = "始点と終点をタップして測距。次のタップで再開、完了で終了";
 "measure_end_hint" = "測距：終点をタップ";
 "measure_next_hint" = "測距しました。タップして次の測距を開始、完了で終了";
-"split_hint" = "壁をタップして分割。取り消し可能です。完了で終了";
+"split_hint" = "壁をタップして削除せずに2つに分割。「完了」で終了";
 "place_door_hint" = "ドア配置 · 壁をタップ";
 "place_window_hint" = "窓配置 · 壁をタップ";
 "place_column_hint" = "柱を配置 · キャンバスをタップ";
@@ -363,10 +364,10 @@
 "sketch_short_window" = "窓";
 "sketch_short_dimension" = "寸法";
 "sketch_short_tools" = "ツール";
-"sketch_short_join" = "結合";
-"sketch_short_extend" = "延長";
-"sketch_short_perpendicular" = "垂直";
-"sketch_short_split" = "壁分割";
+"sketch_short_join" = "壁を接続";
+"sketch_short_extend" = "延長・トリム";
+"sketch_short_perpendicular" = "直交回転";
+"sketch_short_split" = "壁を分割";
 "sketch_short_measure" = "計測";
 "sketch_short_column" = "柱";
 "sketch_short_round_column" = "円柱";
@@ -380,6 +381,8 @@
 "sketch_short_decoration" = "装飾";
 "sketch_tool_rect_column" = "角柱";
 "sketch_tool_circle_column" = "円柱";
+"sketch_tool_group_wall_edit" = "壁の編集";
+"sketch_wall_edit_help" = "「ツール → 壁の編集」で操作を選んでから壁をタップします。2つの壁を指定する際は、元に戻すと最初の壁を選び直せます。終了で指定を取り消します。";
 "sketch_tool_group_building" = "建築部材";
 "sketch_tool_group_spaces" = "空間";
 "sketch_tool_group_projection" = "投影";
@@ -451,3 +454,23 @@
 
 "measurement_clear_title" = "すべての測定記録を削除しますか？";
 "measurement_clear_message" = "この操作は元に戻せません。";
+
+"wait_overflow" = "新しい読み取りが多すぎて処理できませんでした。待機を終了し、入力内容は保持しています。再試行するか手動入力してください。";
+
+"project_photo_choose" = "写真を選択";
+"annotation_angle_input" = "角度を入力";
+"annotation_angle_mode_hint" = "角度：3点を順にタップ";
+"annotation_area_input" = "面積の値を入力";
+"annotation_area_mode_hint" = "面積：頂点を指定し、完了で閉じます";
+"annotation_area_unit" = "面積の単位";
+"annotation_dimension_mode_hint" = "寸法：画像上をドラッグして寸法線を追加";
+"annotation_distance_input" = "寸法を選択して距離を入力";
+"annotation_distance_unit" = "距離の単位";
+"annotation_help_message" = "下の「選択」「寸法」「文字」「角度」「面積」から選びます。注釈をタップして選択し、「プロパティ」で編集します。選択した注釈や制御点をドラッグして移動できます。2本指でパンとズームができます。元に戻す・やり直すは上部バーにあります。";
+"annotation_more" = "その他";
+"annotation_move_mode_hint" = "選択：タップして選択、選択済みの注釈や制御点をドラッグして移動";
+"annotation_recent_measurements" = "最近の測定値";
+"annotation_text_input" = "1行の文字を入力";
+"annotation_text_mode_hint" = "文字：画像をタップして1行の文字を追加";
+"annotation_use_last" = "前回を使用";
+"annotation_waiting_measurement" = "測定待機中 · タップでキャンセル";

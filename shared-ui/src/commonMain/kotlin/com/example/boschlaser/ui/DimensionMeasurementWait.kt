@@ -22,7 +22,7 @@ data class DimensionWaitTarget(
 
 data class ReceivedDeviceMeasurement(val id: String, val valueMm: Double)
 
-enum class DimensionWaitError { SAVE_FAILED, INVALID_VALUE }
+enum class DimensionWaitError { SAVE_FAILED, INVALID_VALUE, BUFFER_OVERFLOW }
 
 data class DimensionMeasurementWaitState(
     val target: DimensionWaitTarget? = null,
@@ -33,6 +33,7 @@ data class DimensionMeasurementWaitState(
     val error: DimensionWaitError? = null,
     val pending: Map<Long, MeasurementAcquisitionOutcome> = emptyMap(),
     val knownIds: Set<String> = emptySet(),
+    val startOverflowCount: Long = 0L,
 )
 
 data class DimensionWaitUpdate(
@@ -63,10 +64,19 @@ fun isDimensionWaitTargetCurrent(target: DimensionWaitTarget, projectId: String,
 }
 
 fun startDimensionWait(target: DimensionWaitTarget?, currentSequence: Long,
-    knownIds: Collection<String>): DimensionMeasurementWaitState {
+    knownIds: Collection<String>, overflowCount: Long = 0L): DimensionMeasurementWaitState {
     if (target == null || target.angular || target.connectionSession <= 0L) return DimensionMeasurementWaitState()
     return DimensionMeasurementWaitState(target = target, startSequence = currentSequence,
-        nextExpectedSequence = currentSequence + 1, waiting = true, knownIds = knownIds.toSet())
+        nextExpectedSequence = currentSequence + 1, waiting = true, knownIds = knownIds.toSet(),
+        startOverflowCount = overflowCount)
+}
+
+/** Explicitly terminate a wait when outcome delivery overflowed instead of stalling on a missing sequence. */
+fun onDimensionWaitOverflow(state: DimensionMeasurementWaitState, overflowCount: Long): DimensionWaitUpdate {
+    if (!state.waiting || overflowCount <= state.startOverflowCount) return DimensionWaitUpdate(state)
+    val terminated = state.copy(target = null, waiting = false, received = null,
+        error = DimensionWaitError.BUFFER_OVERFLOW, pending = emptyMap())
+    return DimensionWaitUpdate(terminated, error = DimensionWaitError.BUFFER_OVERFLOW)
 }
 
 /** Release waiting and discard any received/error source status because the user chose a different value. */
@@ -106,7 +116,7 @@ fun onDimensionWaitOutcome(state: DimensionMeasurementWaitState, outcome: Measur
                 if (event.session == target.connectionSession) {
                     when {
                         event.id in working.knownIds -> Unit
-                        !event.valueMm.isFinite() || event.valueMm < 0.0 -> {
+                        !isDimensionInputInRange(false, event.valueMm) -> {
                             working = working.copy(error = DimensionWaitError.INVALID_VALUE)
                             terminalError = DimensionWaitError.INVALID_VALUE
                         }

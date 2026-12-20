@@ -9,6 +9,21 @@ sealed interface ProjectOpenDestination {
     data class Photo(val assetId: String) : ProjectOpenDestination
 }
 
+/** Host route plan: photo filter can never reach the sketch/detail page; all keeps the detail page. */
+sealed interface ProjectOpenRoute {
+    data object SketchDirect : ProjectOpenRoute
+    data class Detail(val projectId: String) : ProjectOpenRoute
+    data class PhotoOnly(val projectId: String, val assetIds: List<String>) : ProjectOpenRoute
+    data object None : ProjectOpenRoute
+}
+
+fun projectOpenRoute(entry: ProjectCatalogEntry, filter: ProjectFilter): ProjectOpenRoute = when (filter) {
+    ProjectFilter.ALL -> ProjectOpenRoute.Detail(entry.info.id)
+    ProjectFilter.SKETCH -> if (entry.hasSketch) ProjectOpenRoute.SketchDirect else ProjectOpenRoute.None
+    ProjectFilter.PHOTO -> if (entry.photoAssetIds.isEmpty()) ProjectOpenRoute.None
+    else ProjectOpenRoute.PhotoOnly(entry.info.id, entry.photoAssetIds.toList())
+}
+
 /** Single deduplicated projection from one catalog: stable ID, newest first, tie by ID. */
 fun projectCatalogProjection(catalog: List<ProjectCatalogEntry>, filter: ProjectFilter): List<ProjectCatalogEntry> =
     catalog.asSequence()

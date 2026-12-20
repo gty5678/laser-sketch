@@ -13,6 +13,10 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class ImageAnnotationViewTransactionInstrumentedTest {
     private val original = DimensionMark(.25f, .5f, .75f, .5f, "1000")
+    private fun select(view: ImageAnnotationView, x: Float, y: Float) {
+        touch(view, MotionEvent.ACTION_DOWN, x, y)
+        touch(view, MotionEvent.ACTION_UP, x, y)
+    }
     private fun view(): ImageAnnotationView {
         if (Looper.myLooper() == null) Looper.prepare()
         return ImageAnnotationView(InstrumentationRegistry.getInstrumentation().targetContext).apply {
@@ -24,6 +28,7 @@ class ImageAnnotationViewTransactionInstrumentedTest {
     }
     @Test fun cancelledBodyDragRestoresOriginalAndCreatesNoUndoRecord() {
         val view = view()
+        select(view, 200f, 200f)
         touch(view, MotionEvent.ACTION_DOWN, 200f, 200f)
         assertEquals(AnnotationKind.DIMENSION, view.editorState().drag?.kind)
         assertEquals(PhotoPoint(.5, .5), view.editorState().drag?.start)
@@ -40,6 +45,7 @@ class ImageAnnotationViewTransactionInstrumentedTest {
         val view = view()
         var manipulationStarts = 0
         view.onManipulationStarted = { manipulationStarts++ }
+        select(view, 200f, 200f)
         touch(view, MotionEvent.ACTION_DOWN, 200f, 200f)
         touch(view, MotionEvent.ACTION_MOVE, 220f, 220f)
         touch(view, MotionEvent.ACTION_MOVE, 240f, 230f)
@@ -65,6 +71,7 @@ class ImageAnnotationViewTransactionInstrumentedTest {
     }
     @Test fun lifecycleCancellationKeepsSavedStateFreeOfGesturePreview() {
         val view = view()
+        select(view, 200f, 200f)
         touch(view, MotionEvent.ACTION_DOWN, 200f, 200f)
         touch(view, MotionEvent.ACTION_MOVE, 240f, 230f)
         view.cancelGesture()
@@ -127,6 +134,7 @@ class ImageAnnotationViewTransactionInstrumentedTest {
 
     @Test fun bodyDragOutsideThePhotoClampsTheWholeShapeAndToolSwitchRollsItBack() {
         val view = view()
+        select(view, 200f, 200f)
         touch(view, MotionEvent.ACTION_DOWN, 200f, 200f)
         val target = view.editorState().drag!!.target
         touch(view, MotionEvent.ACTION_MOVE, 800f, -400f)

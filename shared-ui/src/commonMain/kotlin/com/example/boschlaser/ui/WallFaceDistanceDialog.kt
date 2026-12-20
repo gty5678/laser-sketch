@@ -43,30 +43,34 @@ import androidx.compose.ui.unit.dp
 enum class DimensionInputError { INVALID_VALUE, GEOMETRY_FAILED }
 
 /** One draft for manual entry, recent values and received measurements; accepted submission closes once. */
-class DimensionInputState(initialText: String, val angular: Boolean) {
+class DimensionInputState(initialText: String, val angular: Boolean, initialValue: Double? = null) {
     var text by mutableStateOf(TextFieldValue(initialText, TextRange(0, initialText.length)))
         private set
     var error by mutableStateOf<DimensionInputError?>(null)
         private set
     var closed by mutableStateOf(false)
         private set
+    /** Exact business value bound to an unedited/selected draft; cleared only by real text edits. */
+    private var exactValue: Double? = initialValue
 
     fun update(value: TextFieldValue) {
         if (closed) return
+        if (value.text != text.text) exactValue = null
         text = value
         error = null
     }
 
-    fun replaceText(raw: String) {
+    fun replaceText(raw: String, exact: Double? = null) {
         if (closed) return
         text = TextFieldValue(raw, TextRange(0, raw.length))
+        exactValue = exact
         error = null
     }
 
     /** Returns true once applied; repeated button/IME calls after acceptance are ignored. */
     fun submit(apply: (Double) -> Boolean): Boolean {
         if (closed) return false
-        val parsed = text.text.toDoubleOrNull()
+        val parsed = exactValue ?: text.text.toDoubleOrNull()
         if (parsed == null || !isDimensionInputInRange(angular, parsed)) {
             error = DimensionInputError.INVALID_VALUE
             return false
@@ -84,7 +88,7 @@ class DimensionInputState(initialText: String, val angular: Boolean) {
     fun dismiss() { closed = true }
 }
 
-data class DimensionRecentValue(val id: String, val label: String, val input: String)
+data class DimensionRecentValue(val id: String, val label: String, val input: String, val valueMm: Double)
 
 data class DimensionInputLabels(
     val title: String,
@@ -105,6 +109,7 @@ data class DimensionInputLabels(
     val waitUnavailableLabel: String = "",
     val waitSaveFailedLabel: String = "",
     val waitInvalidValueLabel: String = "",
+    val waitOverflowLabel: String = "",
 )
 
 /** Optional explicit "receive next measurement" row; hidden for angles by the panel. */
@@ -173,7 +178,7 @@ fun DimensionInputPanel(
                         recentValues.forEach { item ->
                             key(item.id) {
                                 OutlinedButton(
-                                    onClick = { onManualEdit?.invoke(); state.replaceText(item.input) },
+                                    onClick = { onManualEdit?.invoke(); state.replaceText(item.input, item.valueMm) },
                                     modifier = Modifier.testTag("dimension-recent-${item.id}").semantics {
                                         contentDescription = "${labels.recentLabel} ${item.label}"
                                     },

@@ -25,6 +25,7 @@ class ImageAnnotationViewDimensionInstrumentedTest {
         val view = ImageAnnotationView(context).apply {
             setBitmap(Bitmap.createBitmap(400, 400, Bitmap.Config.ARGB_8888))
             layout(0, 0, 400, 400)
+            setMode(AnnotationMode.DIMENSION)
         }
         val magnifierFocusX = privateField("magnifierFocusX")
         val magnifierFocusY = privateField("magnifierFocusY")
@@ -66,6 +67,7 @@ class ImageAnnotationViewDimensionInstrumentedTest {
         val view = ImageAnnotationView(context).apply {
             setBitmap(Bitmap.createBitmap(400, 400, Bitmap.Config.ARGB_8888))
             layout(0, 0, 400, 400)
+            setMode(AnnotationMode.DIMENSION)
         }
         val magnifierFocusX = privateField("magnifierFocusX")
 
@@ -114,6 +116,7 @@ class ImageAnnotationViewDimensionInstrumentedTest {
         val view = ImageAnnotationView(context).apply {
             setBitmap(Bitmap.createBitmap(400, 400, Bitmap.Config.ARGB_8888))
             layout(0, 0, 400, 400)
+            setMode(AnnotationMode.DIMENSION)
             onAnnotationCreated = { createdModes += it }
         }
 
@@ -133,6 +136,7 @@ class ImageAnnotationViewDimensionInstrumentedTest {
         val view = ImageAnnotationView(context).apply {
             setBitmap(Bitmap.createBitmap(400, 400, Bitmap.Config.ARGB_8888))
             layout(0, 0, 400, 400)
+            setMode(AnnotationMode.DIMENSION)
         }
         view.onAnnotationCreated = { view.setMode(AnnotationMode.MOVE, preserveSelection = true) }
 

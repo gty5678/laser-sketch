@@ -457,7 +457,12 @@ class SketchView @JvmOverloads constructor(
 
     fun undoPlacement(): Boolean {
         onToolFailure?.invoke(null)
-        if (mode != SketchMode.STAIR && mode != SketchMode.BOARD && mode != SketchMode.WALL && mode != SketchMode.MEASURE && mode != SketchMode.DIMENSION && mode != SketchMode.NOTE && mode != SketchMode.LINE) return undo()
+        when (mode) {
+            SketchMode.SELECT -> if (editor.state.wallEditSession == null) return undo()
+            SketchMode.STAIR, SketchMode.BOARD, SketchMode.WALL, SketchMode.MEASURE,
+            SketchMode.DIMENSION, SketchMode.NOTE, SketchMode.LINE -> Unit
+            else -> return undo()
+        }
         val previous = editor.document
         if (!editor.undoPlacement()) return false
 
