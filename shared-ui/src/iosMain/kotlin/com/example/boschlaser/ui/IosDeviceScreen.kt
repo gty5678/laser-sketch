@@ -46,6 +46,7 @@ internal fun IosDevicePanel(services: IosAppServices, presentation: HomeDevicePr
     val found by services.transport.found.collectAsState()
     val busy by services.busy.collectAsState()
     val connectionRequested by services.connectionRequested.collectAsState()
+    val scanRound by services.scanRound.collectAsState()
     val errorPhase = presentation.phase == HomeDevicePhase.PERMISSION_DENIED ||
         presentation.phase == HomeDevicePhase.BLUETOOTH_OFF || presentation.phase == HomeDevicePhase.ERROR
     val controlShape = RoundedCornerShape(UiTokens.Sizes.controlCorner)
@@ -104,10 +105,14 @@ internal fun IosDevicePanel(services: IosAppServices, presentation: HomeDevicePr
                 }
             }
         }
-        found.forEach { target ->
-            Button(enabled = !busy, onClick = { services.connect(target) }, shape = controlShape,
-                modifier = Modifier.fillMaxWidth()) {
-                Text(target.name ?: label("bosch_device"), maxLines = 1)
+        // Only the active scan round may offer candidates; selecting one ends the round and removes the list.
+        if (scanRound.outcome == HomeScanOutcome.AWAITING_CHOICE) {
+            found.forEachIndexed { index, target ->
+                Button(enabled = !busy, onClick = { services.connect(target) }, shape = controlShape,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = UiTokens.Sizes.touchTarget)
+                        .testTag("device-candidate-$index")) {
+                    Text(target.name ?: label("bosch_device"), maxLines = 1)
+                }
             }
         }
     }

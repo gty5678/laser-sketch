@@ -10,6 +10,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.unit.Density
@@ -18,6 +19,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.example.boschlaser.ui.*
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -239,5 +241,170 @@ class HomeScreenInstrumentedTest {
         compose.onNodeWithText("Device status ready").assertIsDisplayed()
         compose.onNodeWithTag("device-disconnect").assertIsEnabled().performClick()
         compose.runOnIdle { assertEquals(listOf("scan", "disconnect"), actions) }
+    }
+
+    @Test fun measureNeedsProtocolReadyEvenWhenHostAllowsAndExplainsDisabledState() {
+        val presentation = mutableStateOf(HomeDevicePresentation(HomeDevicePhase.SCANNING,
+            detailStatus = HomeDeviceDetail.SCANNING, inProgress = true))
+        val hostAllows = mutableStateOf(true)
+        var measures = 0
+        compose.setContent {
+            MaterialTheme {
+                HomeScreen(labels, style, devicePresentation = presentation.value, showDevice = false,
+                    latestValue = "— mm", canMeasure = hostAllows.value, filter = ProjectFilter.ALL,
+                    onFilterChange = {}, onImport = {}, onSettings = {}, onMeasure = { measures++ },
+                    onOpenHistory = {}, onAddPhoto = {}, onAddSketch = {}, onOpenDevice = {},
+                    onDismissDevice = {}, projects = emptyProjects, device = {}, deviceIcon = { Text("D") })
+            }
+        }
+        compose.onNodeWithTag("home-measure").assertIsNotEnabled()
+        compose.onNodeWithText(labels.lastMeasurement).assertIsDisplayed()
+        compose.onNodeWithText(labels.latestMeasurement).assertDoesNotExist()
+        compose.onNodeWithText("— mm").assertIsDisplayed()
+        compose.onNodeWithTag("home-measure").performClick()
+        compose.runOnIdle { assertEquals("Disabled measure tap must not call the host", 0, measures) }
+
+        val blockedPhases = listOf(
+            HomeDevicePhase.DISCONNECTED, HomeDevicePhase.SCANNING, HomeDevicePhase.CONNECTING,
+            HomeDevicePhase.RECONNECTING, HomeDevicePhase.PERMISSION_DENIED, HomeDevicePhase.BLUETOOTH_OFF,
+            HomeDevicePhase.ERROR, HomeDevicePhase.SCAN_EMPTY, HomeDevicePhase.AWAITING_CHOICE,
+        )
+        for (phase in blockedPhases) {
+            compose.runOnIdle { presentation.value = HomeDevicePresentation(phase) }
+            compose.waitForIdle()
+            compose.onNodeWithTag("home-measure").assertIsNotEnabled()
+            val disabledState = compose.onNodeWithTag("home-measure").fetchSemanticsNode()
+                .config[SemanticsProperties.StateDescription]
+            compose.runOnIdle {
+                assertEquals("${phase.name} must explain the disabled action",
+                    homeDevicePhaseLabel(labels, phase), disabledState)
+            }
+        }
+        compose.runOnIdle {
+            presentation.value = HomeDevicePresentation(HomeDevicePhase.READY, "GLM fixture",
+                HomeDeviceDetail.READY, ready = true)
+            hostAllows.value = false
+        }
+        compose.waitForIdle()
+        compose.onNodeWithTag("home-measure").assertIsNotEnabled()
+        compose.runOnIdle { hostAllows.value = true }
+        compose.waitForIdle()
+        compose.onNodeWithText(labels.latestMeasurement).assertIsDisplayed()
+        compose.onNodeWithTag("home-measure").assertIsEnabled().performClick()
+        compose.runOnIdle { assertEquals(1, measures) }
+    }
+
+    @Test fun devicePhaseChangesKeepScrolledGridAndProjectIdentityStable() {
+        val presentation = mutableStateOf(HomeDevicePresentation())
+        val actions = mutableListOf<String>()
+        val cards = (1..14).map { index ->
+            ProjectCardState(
+                id = "p$index",
+                name = if (index % 2 == 0) "Same project fixture" else "Project $index fixture",
+                updatedLabel = "Time fixture",
+                hasSketch = index % 3 != 0,
+                photoAssetIds = if (index % 2 == 0) listOf("photo-$index") else emptyList(),
+            )
+        }
+        val projects = HomeProjects(
+            cards = cards, labels = projectLabels,
+            onOpen = { actions += "open:$it" }, onRename = { actions += "rename:$it" },
+            onDelete = { actions += "delete:$it" }, onExport = { actions += "export:$it" },
+        )
+        compose.setContent {
+            MaterialTheme {
+                HomeScreen(labels, style, devicePresentation = presentation.value, showDevice = false,
+                    latestValue = "1234.5 mm", canMeasure = false, filter = ProjectFilter.ALL,
+                    onFilterChange = {}, onImport = {}, onSettings = {}, onMeasure = {},
+                    onOpenHistory = {}, onAddPhoto = {}, onAddSketch = {}, onOpenDevice = {},
+                    onDismissDevice = {}, projects = projects, device = {}, deviceIcon = { Text("D") })
+            }
+        }
+        // Grid item 0 is the measurement card, item 1 the header, items 2..15 are project cards p1..p14.
+        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(15)
+        compose.waitForIdle()
+        compose.onNodeWithTag("project-card-p14").assertExists()
+        val before = compose.onNodeWithTag("project-card-p14").fetchSemanticsNode().boundsInRoot
+        for (phase in listOf(
+            HomeDevicePhase.SCANNING, HomeDevicePhase.CONNECTING, HomeDevicePhase.READY,
+            HomeDevicePhase.RECONNECTING, HomeDevicePhase.AWAITING_CHOICE, HomeDevicePhase.ERROR,
+            HomeDevicePhase.PERMISSION_DENIED, HomeDevicePhase.DISCONNECTED,
+        )) {
+            compose.runOnIdle {
+                presentation.value = HomeDevicePresentation(phase, "GLM fixture",
+                    HomeDeviceDetail.SCANNING, ready = phase == HomeDevicePhase.READY,
+                    inProgress = phase == HomeDevicePhase.SCANNING || phase == HomeDevicePhase.RECONNECTING)
+            }
+            compose.waitForIdle()
+            val after = compose.onNodeWithTag("project-card-p14").fetchSemanticsNode().boundsInRoot
+            assertEquals("$phase must not move project cards", before, after)
+            compose.onNodeWithTag("project-card-p14").assertExists()
+        }
+        // The menu still belongs to the same project ID after the device updates.
+        compose.onNodeWithTag("project-menu-p14").performClick()
+        compose.onNodeWithText("Rename").performClick()
+        compose.runOnIdle { assertEquals(listOf("rename:p14"), actions) }
+        assertTrue("Device changes must not open a project", actions.none { it.startsWith("open:") })
+    }
+
+    @Test fun backAndCloseDismissSheetWithoutTriggeringOtherActions() {
+        val shown = mutableStateOf(false)
+        val actions = mutableListOf<String>()
+        compose.setContent {
+            MaterialTheme {
+                HomeScreen(labels, style, devicePresentation = HomeDevicePresentation(), showDevice = shown.value,
+                    latestValue = "— mm", canMeasure = false, filter = ProjectFilter.ALL, onFilterChange = {},
+                    onImport = { actions += "import" }, onSettings = { actions += "settings" },
+                    onMeasure = { actions += "measure" }, onOpenHistory = { actions += "history" },
+                    onAddPhoto = { actions += "photo" }, onAddSketch = { actions += "sketch" },
+                    onOpenDevice = { shown.value = true },
+                    onDismissDevice = { actions += "dismiss"; shown.value = false },
+                    projects = emptyProjects,
+                    device = {
+                        DeviceScreen(DeviceScreenState("Device fixture", "Saved fixture", connected = true), deviceLabels,
+                            onScan = { actions += "scan" }, onConnectSaved = { actions += "saved" },
+                            onDisconnect = { actions += "disconnect" })
+                    }, deviceIcon = { Text("D") })
+            }
+        }
+        compose.onNodeWithContentDescription(labels.device).performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("home-device-sheet").assertExists()
+        // Send back to the focused bottom-sheet window, which routes through ModalBottomSheet onDismissRequest.
+        androidx.test.espresso.Espresso.pressBack()
+        compose.waitForIdle()
+        compose.onNodeWithTag("home-device-sheet").assertDoesNotExist()
+        compose.runOnIdle { assertEquals(listOf("dismiss"), actions) }
+
+        compose.onNodeWithContentDescription(labels.device).performClick()
+        compose.onNodeWithTag("home-device-sheet").assertExists()
+        compose.onNodeWithTag("home-device-sheet-close").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("home-device-sheet").assertDoesNotExist()
+        compose.runOnIdle {
+            assertEquals("Only dismiss callbacks may run", listOf("dismiss", "dismiss"), actions)
+            assertEquals(true, !shown.value)
+        }
+    }
+
+    @Test fun homeCriticalControlsKeep48dpTouchTargetsAndSelectedFilterState() {
+        compose.setContent {
+            MaterialTheme {
+                HomeScreen(labels, style, devicePresentation = HomeDevicePresentation(), showDevice = false,
+                    latestValue = "1234.5 mm", canMeasure = false, filter = ProjectFilter.SKETCH,
+                    onFilterChange = {}, onImport = {}, onSettings = {}, onMeasure = {}, onOpenHistory = {},
+                    onAddPhoto = {}, onAddSketch = {}, onOpenDevice = {}, onDismissDevice = {},
+                    projects = emptyProjects, device = {}, deviceIcon = { Text("D") })
+            }
+        }
+        compose.onNodeWithTag("home-settings").assertHeightIsAtLeast(48.dp)
+        compose.onNodeWithContentDescription(labels.device).assertHeightIsAtLeast(48.dp)
+        compose.onNodeWithTag("home-create-sketch").assertHeightIsAtLeast(48.dp)
+        compose.onNodeWithTag("home-create-photo").assertHeightIsAtLeast(48.dp)
+        compose.onNodeWithTag("home-measure").assertHeightIsAtLeast(48.dp)
+        compose.onNodeWithTag("home-measurement-history").assertHeightIsAtLeast(48.dp)
+        compose.onNodeWithText(labels.filterSketch).assertIsSelected()
+        compose.onNodeWithText(labels.filterAll).assertIsNotSelected()
+        compose.onNodeWithText(labels.filterPhoto).assertIsNotSelected()
     }
 }

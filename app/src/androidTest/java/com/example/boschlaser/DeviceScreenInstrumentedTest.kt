@@ -5,6 +5,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.example.boschlaser.ui.*
 import org.junit.After
@@ -45,5 +46,33 @@ class DeviceScreenInstrumentedTest {
         compose.onNodeWithText("First fixture").assertDoesNotExist()
         compose.onNodeWithText("Permission fixture").assertIsDisplayed()
         compose.onNodeWithText("Second fixture").assertIsDisplayed()
+    }
+
+    @Test fun candidateButtonsReportStableIndexesOnceAndKeepTouchTargets() {
+        val selected = mutableListOf<Int>()
+        compose.setContent {
+            MaterialTheme {
+                DeviceScreen(DeviceScreenState("Candidates fixture", "Saved fixture"), labels,
+                    onScan = {}, onConnectSaved = {}, onDisconnect = {},
+                    candidates = listOf("Candidate A fixture", "Candidate B fixture"),
+                    onSelectCandidate = { selected += it })
+            }
+        }
+        compose.onNodeWithTag("device-candidate-0").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+        compose.onNodeWithTag("device-candidate-1").assertHeightIsAtLeast(48.dp).performClick()
+        compose.runOnIdle { assertEquals(listOf(1), selected) }
+        compose.onNodeWithTag("device-candidate-0").performClick()
+        compose.runOnIdle { assertEquals(listOf(1, 0), selected) }
+    }
+
+    @Test fun transportReadyBeforeProtocolReadyDoesNotEnableMeasureAffordances() {
+        // Host status says the link is initializing while the protocol has not reached READY.
+        val state = mutableStateOf(DeviceScreenState("Connected, initializing", "Saved fixture", canConnectSaved = false))
+        compose.setContent {
+            MaterialTheme { DeviceScreen(state.value, labels, {}, {}, {}) }
+        }
+        compose.onNodeWithText(labels.scan).assertIsEnabled()
+        compose.onNodeWithText(labels.connectSaved).assertIsNotEnabled()
+        compose.onNodeWithText(labels.disconnect).assertIsNotEnabled()
     }
 }

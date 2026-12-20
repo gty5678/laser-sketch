@@ -15,6 +15,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -29,6 +30,7 @@ import com.example.boschlaser.ui.HomeLabels
 import com.example.boschlaser.ui.HomeProjects
 import com.example.boschlaser.ui.HomeScreen
 import com.example.boschlaser.ui.HomeStyle
+import com.example.boschlaser.ui.ProjectCardState
 import com.example.boschlaser.ui.ProjectFilter
 import com.example.boschlaser.ui.ProjectLabels
 import java.util.Locale
@@ -228,5 +230,74 @@ class HomeMeasurementLayoutInstrumentedTest {
             assertEquals(1, measureClicks)
         }
         assertHistoryAtLeast48()
+    }
+
+    @Test fun fullHomeLayoutMetricsAt360dpAndOpenSheetLeavesGridAnchored() {
+        val shown = mutableStateOf(false)
+        val english = labelsFor(resourcesFor("en"))
+        labels.value = english
+        val cards = (1..14).map { index ->
+            ProjectCardState("p$index", "Project $index fixture", "Time fixture",
+                hasSketch = index % 3 != 0, photoAssetIds = if (index % 2 == 0) listOf("photo-$index") else emptyList())
+        }
+        compose.setContent {
+            MaterialTheme {
+                CompositionLocalProvider(LocalDensity provides Density(1f, 1f)) {
+                    Box(Modifier.requiredSize(360.dp, 640.dp)) {
+                        HomeScreen(
+                            labels = english, style = style,
+                            devicePresentation = HomeDevicePresentation(), showDevice = shown.value,
+                            latestValue = "1234.5 mm", canMeasure = false, filter = ProjectFilter.ALL,
+                            onFilterChange = {}, onImport = {}, onSettings = {}, onMeasure = {},
+                            onOpenHistory = {}, onAddPhoto = {}, onAddSketch = {},
+                            onOpenDevice = { shown.value = true }, onDismissDevice = { shown.value = false },
+                            projects = HomeProjects(cards, projectLabels), device = {}, deviceIcon = {})
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+        // The test composes with Density(1f, 1f), so semantics pixels equal dp inside the 360x640dp box.
+        val density = 1f
+        fun heightDp(tag: String) = compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot.height / density
+        fun topDp(tag: String) = compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot.top / density
+        val topBar = heightDp("home-top-bar")
+        val measurementCard = heightDp("home-measurement-card")
+        val firstProjectTop = topDp("project-card-p1")
+        val bottomActions = heightDp("home-bottom-actions")
+        val before = compose.onNodeWithTag("project-card-p1").fetchSemanticsNode().boundsInRoot
+        // Opening the device sheet is layered above the same grid; underlying card bounds stay fixed.
+        compose.runOnIdle { shown.value = true }
+        compose.waitForIdle()
+        val after = compose.onNodeWithTag("project-card-p1").fetchSemanticsNode().boundsInRoot
+        assertEquals("Opening the device sheet must not move project cards", before, after)
+        compose.runOnIdle { shown.value = false }
+        compose.waitForIdle()
+        val visible = (1..14).count { index ->
+            val node = compose.onAllNodesWithTag("project-card-p$index").fetchSemanticsNodes().firstOrNull() ?: return@count false
+            node.boundsInRoot.top < 640f * density - bottomActions * density && node.boundsInRoot.bottom > topBar * density
+        }
+        println("P2_METRICS topBar=${"%.1f".format(Locale.US, topBar)}dp " +
+            "measurementCard=${"%.1f".format(Locale.US, measurementCard)}dp " +
+            "firstProjectTop=${"%.1f".format(Locale.US, firstProjectTop)}dp " +
+            "bottomActions=${"%.1f".format(Locale.US, bottomActions)}dp " +
+            "visibleProjects=$visible/14")
+        val labelLayouts = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithText(english.measure, useUnmergedTree = true).fetchSemanticsNode()
+            .config[SemanticsActions.GetTextLayoutResult].action?.invoke(labelLayouts)
+        val buttonLabel = labelLayouts.single()
+        assertTrue("Measure label should wrap at most two lines", buttonLabel.lineCount in 1..2)
+        assertEquals("Measure label must stay complete without truncation",
+            english.measure.length, buttonLabel.getLineEnd(buttonLabel.lineCount - 1))
+        (0 until buttonLabel.lineCount).forEach { line ->
+            assertFalse("Measure label line $line must not be ellipsized", buttonLabel.isLineEllipsized(line))
+        }
+        assertTrue("Top bar budget was $topBar dp", topBar in 48.0..64.0)
+        assertTrue("Measurement row should stay within its 64-80dp budget, was $measurementCard dp",
+            measurementCard in 60.0..84.0)
+        assertTrue("First project row should start in the upper part of the screen, was $firstProjectTop dp",
+            firstProjectTop <= 340.0)
+        assertTrue("Bottom actions occupied $bottomActions dp", bottomActions <= 96.0)
+        assertTrue("At least two projects should be visible at 360x640dp, was $visible", visible >= 2)
     }
 }

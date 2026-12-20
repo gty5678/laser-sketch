@@ -7,6 +7,7 @@ import com.example.boschlaser.shared.measurement.LaserDevicePhase
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import platform.Foundation.*
+import platform.UIKit.*
 import kotlin.test.*
 
 class IosHomeDeviceFlowTest {
@@ -189,6 +190,38 @@ class IosHomeDeviceFlowTest {
             val cancelled = presentation(services)
             assertEquals(HomeDevicePhase.DISCONNECTED, cancelled.phase)
             assertEquals(HomeScanOutcome.CANCELLED, services.scanRound.value.outcome)
+            assertFalse(services.connectionRequested.value)
+            assertNull(services.preferences.stringForKey("laserDevice"))
+        } finally {
+            services.close()
+            NSFileManager.defaultManager.removeItemAtPath(root, null)
+        }
+    }
+
+    @Test fun appBackgroundAndActiveManageTheConnectionWithoutAnySheetLifecycle() = runBlocking {
+        val backend = FakeBackend()
+        val root = NSTemporaryDirectory() + "LaserSketchLifecycle-" + NSUUID().UUIDString
+        val services = IosAppServices(root, backend, CoroutineScope(SupervisorJob() + Dispatchers.Unconfined))
+        try {
+            services.connect(deviceA)
+            assertEquals(deviceA.id, services.preferences.stringForKey("laserDevice"))
+            assertTrue(services.connectionRequested.value)
+            withTimeout(5_000) { services.device.state.first { it.phase == LaserDevicePhase.READY } }
+            assertEquals(HomeDevicePhase.READY, presentation(services).phase)
+
+            val disconnectsBeforeBackground = backend.disconnectCalls
+            NSNotificationCenter.defaultCenter.postNotificationName(UIApplicationDidEnterBackgroundNotification, null)
+            withTimeout(5_000) { services.reconnecting.first { !it } }
+            assertTrue(backend.disconnectCalls > disconnectsBeforeBackground, "Background must release the link")
+            assertEquals(HomeDevicePhase.DISCONNECTED, presentation(services).phase)
+
+            // Foreground resumes the host-owned reconnect loop; no sheet boolean participates in lifecycle.
+            NSNotificationCenter.defaultCenter.postNotificationName(UIApplicationDidBecomeActiveNotification, null)
+            withTimeout(5_000) { services.reconnecting.first { it } }
+            withTimeout(5_000) { services.device.state.first { it.phase == LaserDevicePhase.READY } }
+            assertEquals(HomeDevicePhase.READY, presentation(services).phase)
+
+            services.disconnect()
             assertFalse(services.connectionRequested.value)
             assertNull(services.preferences.stringForKey("laserDevice"))
         } finally {

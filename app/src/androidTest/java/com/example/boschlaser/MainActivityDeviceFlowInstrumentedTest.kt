@@ -1,6 +1,8 @@
 package com.example.boschlaser
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -19,6 +21,8 @@ import androidx.test.espresso.matcher.ViewMatchers.withText
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.boschlaser.shared.ble.BleFailure
+import com.example.boschlaser.shared.ble.BlePhase
+import com.example.boschlaser.shared.measurement.LaserDevicePhase
 import com.example.boschlaser.ui.HomeScanOutcome
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.After
@@ -47,9 +51,21 @@ class MainActivityDeviceFlowInstrumentedTest {
         override fun scanAndConnect(scanId: Long) { scanIds += scanId }
         override fun connectSaved(): Boolean { connectSavedCalls++; return false }
         override fun connectAddress(address: String) { connectedAddresses += address }
-        override fun disconnect() { disconnectCalls++ }
+        override fun disconnect() {
+            disconnectCalls++
+            isConnected = false
+            state.value = BleManagerState()
+        }
         override fun send(payload: ByteArray): Boolean = false
         override fun close() { closeCalls++ }
+        fun ready(name: String = "GLM fixture", address: String = "AA:BB:CC:DD:EE:FF") {
+            savedAddress = address
+            savedName = name
+            isConnected = true
+            state.value = BleManagerState(BlePhase.READY, null, LaserDevicePhase.READY, null)
+            listener.onConnected(name, address)
+        }
+        fun error(message: String) = listener.onError(message)
         fun deliver(scanId: Long, names: List<String> = listOf("Candidate fixture A", "Candidate fixture B")) {
             val list = names.mapIndexed { index, name ->
                 BoschBleManager.ScanCandidate(name, "fixture-address-$index", -50 - index, emptyList())
@@ -255,5 +271,66 @@ class MainActivityDeviceFlowInstrumentedTest {
         assertTrue(fake.connectedAddresses.isEmpty())
         assertEquals(1, fake.scanIds.size)
         assertEquals(0, fake.disconnectCalls)
+    }
+
+    @Test fun writeFailureWhileReadyKeepsMeasureAvailableAndShowsTheRealError() {
+        deliverOnMain { fake.ready() }
+        compose.waitForIdle()
+        compose.onNodeWithText(compose.activity.getString(R.string.measurement_measure)).assertIsEnabled()
+        deliverOnMain {
+            fake.fail(BleFailure.WRITE)
+            fake.error("BLE write fixture")
+        }
+        compose.waitForIdle()
+        // The host surfaces the real error text without turning READY into a disconnect.
+        compose.onNodeWithTag("home-device-status").performClick()
+        waitForTag("home-device-sheet")
+        compose.waitForIdle()
+        compose.onNodeWithTag("device-status").assertTextEquals("BLE write fixture")
+        compose.onNodeWithTag("home-device-sheet-close").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText(compose.activity.getString(R.string.measurement_measure)).assertIsEnabled()
+        compose.onNodeWithText("GLM fixture").assertIsDisplayed()
+        assertEquals(0, fake.disconnectCalls)
+        assertEquals(0, fake.connectedAddresses.size)
+    }
+
+    @Test fun manualDisconnectStopsAutoReconnectAndPreservesSavedDevice() {
+        deliverOnMain { fake.ready() }
+        compose.waitForIdle()
+        compose.onNodeWithTag("home-device-status").performClick()
+        waitForTag("home-device-sheet")
+        compose.waitForIdle()
+        compose.onNodeWithTag("device-disconnect").performClick()
+        compose.waitForIdle()
+        assertEquals(1, fake.disconnectCalls)
+        assertEquals("AA:BB:CC:DD:EE:FF", fake.savedAddress)
+        // Let the original reconnect interval elapse: manual disconnect must not schedule a retry.
+        Thread.sleep(1_300)
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+        compose.waitForIdle()
+        assertEquals(0, fake.connectSavedCalls)
+        assertEquals(0, fake.connectedAddresses.size)
+        compose.onNodeWithTag("home-device-sheet-close").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText(compose.activity.getString(R.string.home_device_disconnected)).assertIsDisplayed()
+        compose.runOnIdle { assertEquals(1, fake.disconnectCalls) }
+    }
+
+    @Test fun recreationClosesTransientSheetAndRestoresFilterWithoutIssuingCommands() {
+        val photoLabel = compose.activity.getString(R.string.project_filter_photo)
+        compose.onNodeWithText(photoLabel).performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("home-device-status").performClick()
+        waitForTag("home-device-sheet")
+        compose.waitForIdle()
+        compose.activityRule.scenario.recreate()
+        compose.waitForIdle()
+        compose.onNodeWithTag("home-device-sheet").assertDoesNotExist()
+        compose.onNodeWithText(photoLabel).assertIsSelected()
+        val recreated = fake
+        assertEquals(0, recreated.scanIds.size)
+        assertEquals(0, recreated.connectedAddresses.size)
+        assertEquals(0, recreated.connectSavedCalls)
     }
 }

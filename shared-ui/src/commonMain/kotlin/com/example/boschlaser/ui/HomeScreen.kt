@@ -98,9 +98,12 @@ fun HomeScreen(
     modifier: Modifier = Modifier,
     gridState: LazyGridState = rememberLazyGridState(),
 ) {
+    val phaseLabel = homeDevicePhaseLabel(labels, devicePresentation.phase)
+    // Protocol READY is the only measurable state, even if a host accidentally passes canMeasure early.
+    val measureEnabled = canMeasure && devicePresentation.ready
     Box(modifier.fillMaxSize().background(style.pageBackground)) {
         Column(Modifier.fillMaxSize().systemBarsPadding()) {
-            HomeTopBar(labels, style, devicePresentation, onOpenDevice, onSettings, deviceIcon)
+            HomeTopBar(labels, style, devicePresentation, phaseLabel, onOpenDevice, onSettings, deviceIcon)
             HorizontalDivider(color = style.border)
             // One lazy grid owns the entire vertical scroll: measurement, header, filters and cards.
             ProjectGrid(
@@ -111,7 +114,8 @@ fun HomeScreen(
                 fullSpanItem("home-measurement") {
                     MeasurementCard(
                         labels, style, connected = devicePresentation.ready,
-                        latestValue = latestValue, canMeasure = canMeasure,
+                        latestValue = latestValue, canMeasure = measureEnabled,
+                        disabledReason = if (!measureEnabled && !devicePresentation.ready) phaseLabel else null,
                         onMeasure = onMeasure, onOpenHistory = onOpenHistory,
                     )
                 }
@@ -263,11 +267,25 @@ private fun ProjectsHeader(
     }
 }
 
+fun homeDevicePhaseLabel(labels: HomeLabels, phase: HomeDevicePhase): String = when (phase) {
+    HomeDevicePhase.DISCONNECTED -> labels.deviceDisconnected
+    HomeDevicePhase.SCANNING -> labels.deviceScanning
+    HomeDevicePhase.CONNECTING -> labels.deviceConnecting
+    HomeDevicePhase.RECONNECTING -> labels.deviceReconnecting
+    HomeDevicePhase.READY -> labels.deviceReady
+    HomeDevicePhase.PERMISSION_DENIED -> labels.devicePermission
+    HomeDevicePhase.BLUETOOTH_OFF -> labels.deviceBluetoothOff
+    HomeDevicePhase.ERROR -> labels.deviceError
+    HomeDevicePhase.SCAN_EMPTY -> labels.deviceScanEmpty
+    HomeDevicePhase.AWAITING_CHOICE -> labels.deviceAwaitingChoice
+}
+
 @Composable
 private fun HomeTopBar(
     labels: HomeLabels,
     style: HomeStyle,
     presentation: HomeDevicePresentation,
+    phaseLabel: String,
     onOpenDevice: () -> Unit,
     onSettings: () -> Unit,
     deviceIcon: @Composable () -> Unit,
@@ -276,18 +294,6 @@ private fun HomeTopBar(
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val compact = maxWidth < 320.dp
             val largeLayout = maxWidth >= 600.dp
-            val phaseLabel = when (presentation.phase) {
-                HomeDevicePhase.DISCONNECTED -> labels.deviceDisconnected
-                HomeDevicePhase.SCANNING -> labels.deviceScanning
-                HomeDevicePhase.CONNECTING -> labels.deviceConnecting
-                HomeDevicePhase.RECONNECTING -> labels.deviceReconnecting
-                HomeDevicePhase.READY -> labels.deviceReady
-                HomeDevicePhase.PERMISSION_DENIED -> labels.devicePermission
-                HomeDevicePhase.BLUETOOTH_OFF -> labels.deviceBluetoothOff
-                HomeDevicePhase.ERROR -> labels.deviceError
-                HomeDevicePhase.SCAN_EMPTY -> labels.deviceScanEmpty
-                HomeDevicePhase.AWAITING_CHOICE -> labels.deviceAwaitingChoice
-            }
             val ready = presentation.phase == HomeDevicePhase.READY
             val pillText = if (ready && !compact) presentation.displayName.ifBlank { labels.deviceReady } else phaseLabel
             val description = if (ready && presentation.displayName.isNotBlank()) {
@@ -385,6 +391,7 @@ private fun MeasurementCard(
     connected: Boolean,
     latestValue: String,
     canMeasure: Boolean,
+    disabledReason: String?,
     onMeasure: () -> Unit,
     onOpenHistory: () -> Unit,
 ) {
@@ -409,9 +416,20 @@ private fun MeasurementCard(
             measuredWidth(if (connected) labels.latestMeasurement else labels.lastMeasurement, labelStyle),
         )
         val measureTextWidth = measuredWidth(labels.measure, measureStyle)
-        val measureButtonWidth = maxOf(64.dp, measureTextWidth + 32.dp)
-        val singleRowAvailable = maxWidth - 24.dp - 48.dp - 12.dp
-        val stacked = maxWidth < 300.dp || singleRowAvailable < readingWidth + measureButtonWidth + 16.dp
+        val singleRowAvailable = maxWidth - 16.dp - 48.dp - 8.dp
+        val compactButtonCap = 104.dp
+        val compactContentWidth = compactButtonCap - 16.dp
+        val twoLineLayout = with(density) {
+            measurer.measure(labels.measure, measureStyle,
+                constraints = Constraints(maxWidth = compactContentWidth.roundToPx()), maxLines = 2)
+        }
+        val twoLineFits = twoLineLayout.lineCount <= 2 &&
+            twoLineLayout.getLineEnd(twoLineLayout.lineCount - 1) == labels.measure.length
+        val fullButtonWidth = maxOf(64.dp, measureTextWidth + 16.dp)
+        // Keep the one-line button on roomy widths; wrap the label to two lines only when that keeps a narrow row compact.
+        val buttonWidth = if (singleRowAvailable >= readingWidth + fullButtonWidth) fullButtonWidth
+            else if (twoLineFits) minOf(fullButtonWidth, compactButtonCap) else fullButtonWidth
+        val stacked = maxWidth < 300.dp || singleRowAvailable < readingWidth + buttonWidth
         Surface(
             Modifier.fillMaxWidth().testTag("home-measurement-card"),
             shape = RoundedCornerShape(UiTokens.Sizes.corner),
@@ -440,9 +458,12 @@ private fun MeasurementCard(
                 Button(
                     onClick = onMeasure,
                     enabled = canMeasure,
-                    modifier = modifier.heightIn(min = UiTokens.Sizes.touchTarget),
+                    modifier = modifier.heightIn(min = UiTokens.Sizes.touchTarget).testTag("home-measure")
+                        .semantics {
+                            if (!canMeasure && !disabledReason.isNullOrBlank()) stateDescription = disabledReason
+                        },
                     shape = RoundedCornerShape(UiTokens.Sizes.controlCorner),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                 ) {
                     Text(labels.measure, maxLines = 2, textAlign = TextAlign.Center)
                 }
@@ -474,12 +495,12 @@ private fun MeasurementCard(
             } else {
                 Row(
                     Modifier.fillMaxWidth().testTag("home-measurement-row")
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                        .padding(horizontal = 8.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     reading(Modifier.weight(1f))
-                    measureButton(Modifier)
+                    measureButton(Modifier.width(buttonWidth))
                     historyButton()
                 }
             }

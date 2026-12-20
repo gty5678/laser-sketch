@@ -319,9 +319,28 @@ final class LaserSketchUITests: XCTestCase {
         XCTAssertTrue(oldest.waitForNonExistence(timeout: 10))
 
         let newest = projectCard(named: "Grid project 6")
-        for _ in 0..<6 where !newest.exists { app.swipeDown() }
+        for _ in 0..<8 where !newest.isHittable { app.swipeDown() }
         XCTAssertTrue(newest.waitForExistence(timeout: 5))
+        XCTAssertTrue(newest.isHittable)
         XCTAssertTrue(projectCard(named: "Grid project 2").exists || projectCard(named: "Grid project 5").exists)
+
+        // Rename the newest project through its own menu without opening the card.
+        let newestMenu = app.buttons["More actions for Grid project 6"]
+        XCTAssertTrue(newestMenu.waitForExistence(timeout: 5))
+        newestMenu.tap()
+        XCTAssertTrue(button("Rename").waitForExistence(timeout: 5))
+        button("Rename").tap()
+        let renameField = app.textViews.firstMatch
+        XCTAssertTrue(renameField.waitForExistence(timeout: 5))
+        renameField.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        let introduction = app.buttons["Continue"]
+        if introduction.waitForExistence(timeout: 2) { introduction.tap() }
+        renameField.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 18) + "Renamed project 6")
+        for _ in 0..<15 where !button("Apply").isEnabled { Thread.sleep(forTimeInterval: 0.2) }
+        button("Apply").tap()
+        XCTAssertTrue(projectCard(named: "Renamed project 6").waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["More actions for Renamed project 6"].waitForExistence(timeout: 10))
     }
 
     func testEmptyLibraryAndFilteredEmptyStateUseControlNames() throws {

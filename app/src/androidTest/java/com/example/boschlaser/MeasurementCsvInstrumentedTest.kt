@@ -24,7 +24,14 @@ class MeasurementCsvInstrumentedTest {
             AndroidMeasurementCsv(context).export(uri, listOf(MeasurementRecord(
                 Measurement("fixture", 16777217.25, 1, accumulatedMm = -16777217.75), byteArrayOf(0, -1), "Fixture, type")))
             val csv = output.readText(Charsets.UTF_8)
-            assertTrue(csv.startsWith("序号,时间,类型,本次毫米,本次米,累计毫米,原始报文\n"))
+            // Match AndroidMeasurementCsv: explicit app locales override the base context resources.
+            val locales = androidx.appcompat.app.AppCompatDelegate.getApplicationLocales()
+            val localized = if (locales.isEmpty) context else context.createConfigurationContext(
+                android.content.res.Configuration(context.resources.configuration).apply {
+                    setLocales(android.os.LocaleList.forLanguageTags(locales.toLanguageTags()))
+                })
+            val headers = localized.resources.getStringArray(R.array.measurement_csv_headers).joinToString(",")
+            assertTrue(csv.startsWith("$headers\n"))
             assertTrue(csv.contains(",\"Fixture, type\",16777217.3,16777.2173,-16777217.8,00 ff\n"))
             AndroidMeasurementCsv(context).export(uri, emptyList())
             assertEquals(1, output.readLines().size)

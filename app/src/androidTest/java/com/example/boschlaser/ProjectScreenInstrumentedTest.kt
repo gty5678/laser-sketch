@@ -507,6 +507,31 @@ class ProjectScreenInstrumentedTest {
         compose.runOnIdle { assertEquals("same-a", opened) }
     }
 
+    @Test fun removingLastProjectTransitionsToEmptyStateAndKeepsNoStaleCard() {
+        val cards = mutableStateOf(listOf(
+            ProjectCardState("only", "Only project fixture", "10:00", hasSketch = true,
+                photoAssetIds = listOf("photo-only")),
+        ))
+        var deleted: String? = null
+        compose.setContent {
+            MaterialTheme {
+                ProjectScreen(cards.value, labels, {}, {}, { deleted = it }, {}, {})
+            }
+        }
+        compose.onNodeWithText(labels.sketchBadge).assertIsDisplayed()
+        compose.onNodeWithText(labels.photoBadge).assertIsDisplayed()
+        compose.onNodeWithTag("project-menu-only").performClick()
+        compose.onNodeWithText(labels.delete).performClick()
+        compose.runOnIdle {
+            assertEquals("only", deleted)
+            cards.value = emptyList()
+        }
+        compose.waitForIdle()
+        compose.onNodeWithText(labels.emptyTitle).assertIsDisplayed()
+        compose.onNodeWithTag("project-card-only").assertDoesNotExist()
+        compose.onNodeWithTag("project-menu-only").assertDoesNotExist()
+    }
+
     @Test fun androidHostObservesRenameAndDeletionFromApplicationCatalog() {
         val context = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
         val services = ProjectServices.get(context)

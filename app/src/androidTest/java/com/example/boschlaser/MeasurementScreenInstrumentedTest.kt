@@ -57,7 +57,9 @@ class MeasurementScreenInstrumentedTest {
         }
         compose.onNodeWithText("Fixture 100").assertDoesNotExist()
         compose.onNodeWithText("More 98").performClick()
-        compose.onNodeWithText("Fixture 100").assertExists()
+        // Paging reveals older rows lazily; the oldest row is reachable after scrolling the list.
+        compose.onNodeWithTag("measurement-list").performScrollToIndex(100)
+        compose.onNodeWithText("Fixture 100").assertIsDisplayed()
         compose.onNodeWithText("More 98").assertDoesNotExist()
         assertEquals(101, rows.size)
     }
@@ -75,13 +77,17 @@ class MeasurementScreenInstrumentedTest {
         compose.setContent {
             MaterialTheme { AndroidMeasurements(service, false, {}, {}, {}, { deletedId = it }) }
         }
-        compose.onNodeWithText(context.getString(R.string.measurement_distance, "16777217.5")).assertIsDisplayed()
+        val newest = context.getString(R.string.measurement_distance, "16777217.5")
+        // The current reading and the newest history row both show the exact double value.
+        compose.onAllNodesWithText(newest).assertCountEquals(2)
+        compose.onAllNodesWithText(newest)[0].assertIsDisplayed()
         compose.onAllNodesWithText(context.getString(R.string.measurement_delete))[0].performClick()
         compose.runOnIdle { assertEquals(null, deletedId) }
         compose.mainClock.advanceTimeBy(5001)
         compose.runOnIdle { assertEquals("newer", deletedId) }
         kotlinx.coroutines.runBlocking { service.delete(requireNotNull(deletedId)) }
-        compose.onNodeWithText(context.getString(R.string.measurement_distance, "101.1")).assertIsDisplayed()
+        compose.waitForIdle()
+        compose.onAllNodesWithText(context.getString(R.string.measurement_distance, "101.1")).assertCountEquals(2)
         assertEquals("older", service.records.value.single().measurement.id)
     }
 

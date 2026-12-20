@@ -665,9 +665,9 @@ class MainActivity : AppCompatActivity(), BoschBleManager.Listener {
         val permitted = hasPermissions()
         permissionsGranted = permitted
         if (permitted) {
-            val permissionStatus = getString(R.string.device_permission_needed)
+            // Only explicit host state decides whether a denial was being shown; never inspect localized text.
             val wasDenied = permissionDenied || deviceLocalNotice == HomeDeviceDetail.PERMISSION_NEEDED ||
-                deviceUi.status == permissionStatus
+                (scanRound.outcome == HomeScanOutcome.FAILED && scanRound.failure == BleFailure.PERMISSION)
             permissionDenied = false
             if (deviceLocalNotice == HomeDeviceDetail.PERMISSION_NEEDED) deviceLocalNotice = HomeDeviceDetail.NONE
             if (scanRound.outcome == HomeScanOutcome.FAILED && scanRound.failure == BleFailure.PERMISSION) {
