@@ -33,6 +33,9 @@ class AndroidBleDevicePickerInstrumentedTest {
             scenario.onActivity {
                 val list = requireNotNull(dialog).listView
                 assertTrue(list.performItemClick(list.getChildAt(1), 1, list.adapter.getItemId(1)))
+            }
+            androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+            scenario.onActivity {
                 assertEquals(1, selected)
                 assertEquals(0, dismissed)
                 assertFalse(requireNotNull(dialog).isShowing)

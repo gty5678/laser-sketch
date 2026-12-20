@@ -16,7 +16,9 @@ internal fun iosHomeDeviceDetailLabel(detail: HomeDeviceDetail): String = when (
     HomeDeviceDetail.NONE, HomeDeviceDetail.DISCONNECTED, HomeDeviceDetail.NO_SAVED_DEVICE ->
         label("ble_phase_disconnected")
     HomeDeviceDetail.SCANNING -> label("ble_phase_scanning")
-    HomeDeviceDetail.CONNECTING, HomeDeviceDetail.TRYING_DEVICE, HomeDeviceDetail.CHOOSING_DEVICE,
+    HomeDeviceDetail.CHOOSING_DEVICE -> label("home_device_awaiting_choice")
+    HomeDeviceDetail.SCAN_EMPTY -> label("home_device_scan_empty")
+    HomeDeviceDetail.CONNECTING, HomeDeviceDetail.TRYING_DEVICE,
     HomeDeviceDetail.RECONNECTING, HomeDeviceDetail.PERMISSION_GRANTED -> label("ble_phase_connecting")
     HomeDeviceDetail.DISCOVERING -> label("ble_phase_discovering")
     HomeDeviceDetail.CONNECTED_INITIALIZING -> label("ble_phase_connected")
@@ -25,7 +27,7 @@ internal fun iosHomeDeviceDetailLabel(detail: HomeDeviceDetail): String = when (
     HomeDeviceDetail.RECONNECT_TIMEOUT, HomeDeviceDetail.TIMEOUT -> label("ble_timeout")
     HomeDeviceDetail.PERMISSION_NEEDED -> label("ble_permission")
     HomeDeviceDetail.BLUETOOTH_OFF -> label("ble_disabled")
-    HomeDeviceDetail.SCAN_EMPTY, HomeDeviceDetail.SCAN_FAILED -> label("ble_scan")
+    HomeDeviceDetail.SCAN_FAILED -> label("ble_scan")
     HomeDeviceDetail.CONNECT_FAILED -> label("ble_connect")
     HomeDeviceDetail.DEVICE_DISCONNECTED, HomeDeviceDetail.CONNECTION_CLOSED -> label("ble_disconnected")
     HomeDeviceDetail.SERVICE_MISSING -> label("ble_service")

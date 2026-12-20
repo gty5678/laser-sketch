@@ -209,6 +209,8 @@
 "home_device_permission" = "권한 필요";
 "home_device_bluetooth_off" = "Bluetooth 꺼짐";
 "home_device_error" = "연결 오류";
+"home_device_scan_empty" = "기기 없음";
+"home_device_awaiting_choice" = "기기 선택";
 "projects" = "프로젝트";
 "language_system" = "시스템 설정 따르기";
 "language_zh_hans" = "简体中文";

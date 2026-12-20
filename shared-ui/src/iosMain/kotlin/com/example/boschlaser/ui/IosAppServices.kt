@@ -14,13 +14,17 @@ import kotlinx.coroutines.sync.withLock
 import platform.Foundation.*
 import platform.UIKit.*
 
-internal class IosAppServices(private val storageRoot: String? = null) {
+internal class IosAppServices(
+    private val storageRoot: String? = null,
+    bleBackend: IosBleBackend = IosBleTransport(),
+    scopeOverride: CoroutineScope? = null,
+) {
     val preferences = storageRoot?.let { NSUserDefaults(suiteName = "LaserSketchUITest.${it.substringAfterLast('-')}") } ?: NSUserDefaults.standardUserDefaults
-    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    val scope = scopeOverride ?: CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     val store = IosProjectStore(storageRoot?.let { "$it/projects" })
     val projects = ProjectService(IosProjectRepository(store), ::now, ::uuid)
     private val accepted = mutableSetOf<Job>()
-    val transport = IosBleTransport()
+    val transport: IosBleBackend = bleBackend
     val device = BoschLaserDevice(transport, scope, ::now, { (NSProcessInfo.processInfo.systemUptime * 1000).toLong() }, ::uuid)
     val measurements = IosMeasurementRepository(storageRoot?.let { "$it/measurements.json" })
     /** App-level readiness, connection session and single post-save acquisition outcome stream. */
@@ -28,6 +32,9 @@ internal class IosAppServices(private val storageRoot: String? = null) {
     val failure = MutableStateFlow<String?>(null)
     val busy = MutableStateFlow(false)
     val connectionFailure = MutableStateFlow<BleFailure?>(null)
+    val scanRound = MutableStateFlow(HomeScanRound())
+    val reconnecting = MutableStateFlow(false)
+    private var scanOperation = 0L
     private var wanted: BleDevice? = if (storageRoot == null) preferences.stringForKey("laserDevice")?.let { BleDevice(it) } else null
     val connectionRequested = MutableStateFlow(wanted != null)
     private var foreground = true
@@ -48,7 +55,12 @@ internal class IosAppServices(private val storageRoot: String? = null) {
         scope.launch {
             device.state.collect { state ->
                 when (state.phase) {
-                    LaserDevicePhase.READY -> acquisition.onReady()
+                    LaserDevicePhase.READY -> {
+                        acquisition.onReady()
+                        if (scanRound.value.outcome != HomeScanOutcome.IDLE) {
+                            scanRound.value = HomeScanRound(operation = ++scanOperation, outcome = HomeScanOutcome.CANCELLED)
+                        }
+                    }
                     LaserDevicePhase.CONNECTING -> acquisition.onConnecting()
                     LaserDevicePhase.FAILED -> acquisition.onFailed()
                     LaserDevicePhase.DISCONNECTED -> acquisition.onDisconnected()
@@ -65,6 +77,7 @@ internal class IosAppServices(private val storageRoot: String? = null) {
         }
         observers += NSNotificationCenter.defaultCenter.addObserverForName(UIApplicationDidEnterBackgroundNotification, null, NSOperationQueue.mainQueue) {
             foreground = false; scanJob?.cancel()
+            if (scanRound.value.outcome == HomeScanOutcome.SCANNING) scanRound.value = scanRound.value.cancelled()
             scope.launch { connectionActions.withLock { stopReconnect(); device.disconnect() } }
         }
         observers += NSNotificationCenter.defaultCenter.addObserverForName(UIApplicationDidBecomeActiveNotification, null, NSOperationQueue.mainQueue) {
@@ -94,18 +107,40 @@ internal class IosAppServices(private val storageRoot: String? = null) {
     private suspend fun stopReconnect() {
         val previous = reconnect
         reconnect = null
+        reconnecting.value = false
         previous?.cancelAndJoin()
     }
     fun scan() {
+        val operation = ++scanOperation
+        scanRound.value = HomeScanRound().started(operation)
+        connectionFailure.value = null
         scanJob?.cancel()
-        scanJob = run { connectionActions.withLock {
-            stopReconnect()
-            device.disconnect()
-            busy.value = true
-            try { transport.scan() } finally { busy.value = false }
-        } }
+        scanJob = scope.launch {
+            try {
+                connectionActions.withLock {
+                    stopReconnect()
+                    device.disconnect()
+                    busy.value = true
+                    val devices = try { transport.scan() } finally { busy.value = false }
+                    scanRound.value = scanRound.value.completed(operation, devices.size)
+                }
+            } catch (cancelled: CancellationException) {
+                if (scanRound.value.operation == operation) {
+                    scanRound.value = scanRound.value.cancelled(operation)
+                }
+                throw cancelled
+            } catch (error: Exception) {
+                if (scanRound.value.operation == operation) {
+                    val reason = (error as? BleException)?.reason ?: BleFailure.SCAN
+                    scanRound.value = scanRound.value.failed(operation, reason)
+                    failure.value = if (error is BleException) label("ble_${reason.name.lowercase()}") else label("operation_failed")
+                }
+            }
+        }
     }
     fun connect(target: BleDevice) {
+        scanRound.value = HomeScanRound(operation = ++scanOperation, outcome = HomeScanOutcome.CANCELLED)
+        connectionFailure.value = null
         scanJob?.cancel()
         run { connectionActions.withLock {
             stopReconnect()
@@ -117,6 +152,7 @@ internal class IosAppServices(private val storageRoot: String? = null) {
         } }
     }
     fun disconnect() {
+        scanRound.value = HomeScanRound(operation = ++scanOperation, outcome = HomeScanOutcome.CANCELLED)
         scanJob?.cancel()
         run { connectionActions.withLock {
             stopReconnect()
@@ -129,7 +165,9 @@ internal class IosAppServices(private val storageRoot: String? = null) {
     }
     private fun startReconnect() {
         if (reconnect?.isActive == true || !foreground || wanted == null) return
-        reconnect = scope.launch {
+        reconnecting.value = true
+        lateinit var job: Job
+        job = scope.launch(start = CoroutineStart.LAZY) {
             var attempt = 0
             while (isActive && foreground && wanted != null) {
                 if (device.state.value.phase != LaserDevicePhase.READY) {
@@ -142,11 +180,20 @@ internal class IosAppServices(private val storageRoot: String? = null) {
                 delay(if (attempt > 2) 10_000 else 2_000)
             }
         }
+        reconnect = job
+        job.invokeOnCompletion {
+            if (reconnect === job) {
+                reconnect = null
+                reconnecting.value = false
+            }
+        }
+        job.start()
     }
     fun close() {
         acquisition.onDisconnected()
         if (::saveQueue.isInitialized) saveQueue.close()
         observers.forEach { NSNotificationCenter.defaultCenter.removeObserver(it) }; observers.clear()
+        scanRound.value = HomeScanRound(operation = ++scanOperation, outcome = HomeScanOutcome.CANCELLED)
         scanJob?.cancel()
         scope.launch {
             try { accepted.toList().joinAll(); connectionActions.withLock { stopReconnect(); device.disconnect() } }

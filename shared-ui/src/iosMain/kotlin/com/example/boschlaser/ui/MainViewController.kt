@@ -145,14 +145,18 @@ private fun IosApplication(platform: IosPlatform, services: IosAppServices) {
                     val busy by services.busy.collectAsState()
                     val connectionFailure by services.connectionFailure.collectAsState()
                     val connectionRequested by services.connectionRequested.collectAsState()
-                    val presentation = remember(transport, device, busy, connectionRequested, connectionFailure) {
+                    val scanRound by services.scanRound.collectAsState()
+                    val reconnectingActive by services.reconnecting.collectAsState()
+                    val presentation = remember(transport, device, busy, connectionRequested, connectionFailure, scanRound, reconnectingActive) {
                         projectHomeDevice(HomeDeviceInput(
                             bluetooth = transport.phase, transportFailure = transport.failure,
                             device = device.phase, deviceFailure = device.failure,
                             connectionFailure = connectionFailure, busy = busy,
-                            connectionRequested = connectionRequested, deviceName = transport.device?.name,
+                            connectionRequested = connectionRequested, reconnecting = reconnectingActive,
+                            deviceName = transport.device?.name,
                             hasSavedDevice = false, permissionsGranted = true,
-                            allowScanWhenReady = false, allowDisconnectWhileActive = true))
+                            allowScanWhenReady = false, allowDisconnectWhileActive = true,
+                            scanRound = scanRound))
                     }
                     val catalog = remember(projects) { projects.map { it.toCatalogEntry() } }
                     val projected = remember(catalog, projectFilter) { projectCatalogProjection(catalog, projectFilter) }
@@ -174,6 +178,8 @@ private fun IosApplication(platform: IosPlatform, services: IosAppServices) {
                             devicePermission = label("home_device_permission"),
                             deviceBluetoothOff = label("home_device_bluetooth_off"),
                             deviceError = label("home_device_error"),
+                            deviceScanEmpty = label("home_device_scan_empty"),
+                            deviceAwaitingChoice = label("home_device_awaiting_choice"),
                             latestMeasurement = label("latest_reading"), lastMeasurement = label("last_reading"),
                             measure = label("measure"), history = label("measurement_history"), projects = label("projects"),
                             filterAll = label("filter_all"), filterSketch = label("filter_sketch"),

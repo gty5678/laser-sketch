@@ -209,6 +209,8 @@
 "home_device_permission" = "Permission needed";
 "home_device_bluetooth_off" = "Bluetooth off";
 "home_device_error" = "Connection error";
+"home_device_scan_empty" = "No devices found";
+"home_device_awaiting_choice" = "Select device";
 "projects" = "Projects";
 "language_system" = "Follow system";
 "language_zh_hans" = "简体中文";

@@ -17,13 +17,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -44,6 +49,8 @@ data class HomeLabels(
     val devicePermission: String,
     val deviceBluetoothOff: String,
     val deviceError: String,
+    val deviceScanEmpty: String,
+    val deviceAwaitingChoice: String,
     val latestMeasurement: String,
     val lastMeasurement: String,
     val measure: String,
@@ -172,6 +179,8 @@ private fun HomeTopBar(
                 HomeDevicePhase.PERMISSION_DENIED -> labels.devicePermission
                 HomeDevicePhase.BLUETOOTH_OFF -> labels.deviceBluetoothOff
                 HomeDevicePhase.ERROR -> labels.deviceError
+                HomeDevicePhase.SCAN_EMPTY -> labels.deviceScanEmpty
+                HomeDevicePhase.AWAITING_CHOICE -> labels.deviceAwaitingChoice
             }
             val ready = presentation.phase == HomeDevicePhase.READY
             val pillText = if (ready && !compact) presentation.displayName.ifBlank { labels.deviceReady } else phaseLabel
@@ -179,7 +188,8 @@ private fun HomeTopBar(
                 "${labels.deviceReady}: ${presentation.displayName}"
             } else phaseLabel
             val errorPhase = presentation.phase == HomeDevicePhase.PERMISSION_DENIED ||
-                presentation.phase == HomeDevicePhase.BLUETOOTH_OFF || presentation.phase == HomeDevicePhase.ERROR
+                presentation.phase == HomeDevicePhase.BLUETOOTH_OFF || presentation.phase == HomeDevicePhase.ERROR ||
+                presentation.phase == HomeDevicePhase.SCAN_EMPTY
             val tint = when {
                 ready -> style.connectedDevice
                 errorPhase -> style.error
@@ -229,17 +239,34 @@ private fun MeasurementCard(
     onOpenHistory: () -> Unit,
 ) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val stacked = maxWidth < 300.dp || LocalDensity.current.fontScale > 1.25f
+        val density = LocalDensity.current
+        val layoutDirection = LocalLayoutDirection.current
+        val measurer = rememberTextMeasurer()
+        val valueStyle = MaterialTheme.typography.headlineSmall.copy(fontSize = 24.sp,
+            fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum")
+        val labelStyle = MaterialTheme.typography.labelMedium
+        val measureStyle = MaterialTheme.typography.labelLarge
+        fun measuredWidth(text: String, style: TextStyle): Dp = with(density) {
+            measurer.measure(text, style, constraints = Constraints(), layoutDirection = layoutDirection,
+                maxLines = 1, softWrap = false).size.width.toDp()
+        }
+        // Measure real localized text so the reading keeps every digit and its unit at any font scale.
+        val readingWidth = maxOf(
+            measuredWidth(latestValue, valueStyle),
+            measuredWidth(if (connected) labels.latestMeasurement else labels.lastMeasurement, labelStyle),
+        )
+        val measureTextWidth = measuredWidth(labels.measure, measureStyle)
+        val measureButtonWidth = maxOf(58.dp, measureTextWidth + 20.dp)
+        val singleRowAvailable = maxWidth - 24.dp - 48.dp - 12.dp
+        val stacked = maxWidth < 300.dp || singleRowAvailable < readingWidth + measureButtonWidth + 2.dp
         Surface(Modifier.fillMaxWidth().testTag("home-measurement-card"), shape = RoundedCornerShape(12.dp),
             color = style.surface, tonalElevation = 1.dp) {
             val reading: @Composable (Modifier) -> Unit = { modifier ->
                 Column(modifier) {
                     Text(if (connected) labels.latestMeasurement else labels.lastMeasurement,
-                        style = MaterialTheme.typography.labelMedium, color = UiTokens.SecondaryText)
+                        style = labelStyle, color = UiTokens.SecondaryText)
                     Text(latestValue, modifier = Modifier.testTag("home-latest-value"),
-                        style = MaterialTheme.typography.headlineSmall.copy(fontSize = 24.sp,
-                            fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"),
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        style = valueStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
             val measureButton: @Composable (Modifier) -> Unit = { modifier ->
@@ -256,7 +283,8 @@ private fun MeasurementCard(
                 }
             }
             if (stacked) {
-                Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.fillMaxWidth().testTag("home-measurement-stacked").padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     reading(Modifier.fillMaxWidth())
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -265,7 +293,7 @@ private fun MeasurementCard(
                     }
                 }
             } else {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                Row(Modifier.fillMaxWidth().testTag("home-measurement-row").padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     reading(Modifier.weight(1f))
                     measureButton(Modifier)

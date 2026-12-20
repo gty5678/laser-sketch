@@ -16,7 +16,9 @@ data class DeviceLabels(val title: String, val scan: String, val connectSaved: S
 @Composable
 fun DeviceScreen(state: DeviceScreenState, labels: DeviceLabels,
     onScan: () -> Unit, onConnectSaved: () -> Unit, onDisconnect: () -> Unit,
-    modifier: Modifier = Modifier) {
+    modifier: Modifier = Modifier,
+    candidates: List<String> = emptyList(),
+    onSelectCandidate: (Int) -> Unit = {}) {
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Surface(Modifier.fillMaxWidth().testTag("device-status-card"),
             shape = RoundedCornerShape(12.dp),
@@ -75,6 +77,17 @@ fun DeviceScreen(state: DeviceScreenState, labels: DeviceLabels,
                     scan(Modifier.weight(1f))
                     connectSaved(Modifier.weight(1f))
                     disconnect(Modifier.weight(1f))
+                }
+            }
+        }
+        if (candidates.isNotEmpty()) {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                candidates.forEachIndexed { index, label ->
+                    OutlinedButton(onClick = { onSelectCandidate(index) },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                            .testTag("device-candidate-$index")) {
+                        Text(label, maxLines = 2)
+                    }
                 }
             }
         }

@@ -209,6 +209,8 @@
 "home_device_permission" = "需要权限";
 "home_device_bluetooth_off" = "蓝牙已关闭";
 "home_device_error" = "连接异常";
+"home_device_scan_empty" = "未找到设备";
+"home_device_awaiting_choice" = "请选择设备";
 "projects" = "项目";
 "language_system" = "跟随系统";
 "language_zh_hans" = "简体中文";

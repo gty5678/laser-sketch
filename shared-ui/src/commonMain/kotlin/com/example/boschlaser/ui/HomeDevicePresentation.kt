@@ -4,10 +4,44 @@ import com.example.boschlaser.shared.ble.BleFailure
 import com.example.boschlaser.shared.ble.BlePhase
 import com.example.boschlaser.shared.measurement.LaserDevicePhase
 
+enum class HomeScanOutcome { IDLE, SCANNING, COMPLETED_EMPTY, AWAITING_CHOICE, FAILED, CANCELLED }
+
+/**
+ * Read-only result of the host's current scan operation. The operation token lets hosts reject
+ * callbacks from a superseded or cancelled scan without creating another BLE state machine.
+ */
+data class HomeScanRound(
+    val operation: Long = 0L,
+    val outcome: HomeScanOutcome = HomeScanOutcome.IDLE,
+    val failure: BleFailure? = null,
+    val candidateCount: Int = 0,
+) {
+    fun started(nextOperation: Long): HomeScanRound = HomeScanRound(operation = nextOperation, outcome = HomeScanOutcome.SCANNING)
+
+    fun completed(operation: Long, candidateCount: Int): HomeScanRound {
+        if (!accepts(operation)) return this
+        val count = candidateCount.coerceAtLeast(0)
+        return HomeScanRound(operation = operation,
+            outcome = if (count == 0) HomeScanOutcome.COMPLETED_EMPTY else HomeScanOutcome.AWAITING_CHOICE,
+            candidateCount = count)
+    }
+
+    fun failed(operation: Long, reason: BleFailure): HomeScanRound =
+        if (!accepts(operation)) this else HomeScanRound(operation = operation, outcome = HomeScanOutcome.FAILED, failure = reason)
+
+    fun cancelled(operation: Long? = null): HomeScanRound = when {
+        operation != null && this.operation != operation -> this
+        outcome == HomeScanOutcome.IDLE || outcome == HomeScanOutcome.CANCELLED -> this
+        else -> copy(outcome = HomeScanOutcome.CANCELLED, failure = null, candidateCount = 0)
+    }
+
+    fun accepts(operation: Long): Boolean = this.operation == operation && outcome == HomeScanOutcome.SCANNING
+}
+
 /** Read-only presentation of existing BLE transport/device state; never owns connection policy. */
 enum class HomeDevicePhase {
     DISCONNECTED, SCANNING, CONNECTING, RECONNECTING, READY,
-    PERMISSION_DENIED, BLUETOOTH_OFF, ERROR,
+    PERMISSION_DENIED, BLUETOOTH_OFF, ERROR, SCAN_EMPTY, AWAITING_CHOICE,
 }
 
 enum class HomeDeviceDetail {
@@ -45,6 +79,8 @@ data class HomeDeviceInput(
     val permissionsGranted: Boolean = true,
     val allowScanWhenReady: Boolean = true,
     val allowDisconnectWhileActive: Boolean = false,
+    val scanRound: HomeScanRound = HomeScanRound(),
+    val reconnecting: Boolean = false,
 )
 
 fun homeDeviceDetailForFailure(failure: BleFailure): HomeDeviceDetail = when (failure) {
@@ -83,33 +119,71 @@ fun projectHomeDevice(input: HomeDeviceInput): HomeDevicePresentation {
     )
 
     val notice = input.localNotice
-    val permissionFailure = input.permissionDenied ||
-        notice == HomeDeviceDetail.PERMISSION_NEEDED ||
-        (input.device == LaserDevicePhase.FAILED && input.deviceFailure == BleFailure.PERMISSION) ||
-        (input.bluetooth == BlePhase.FAILED && input.transportFailure == BleFailure.PERMISSION) ||
-        ((input.connectionRequested || input.connectionFailure != null) && input.connectionFailure == BleFailure.PERMISSION)
-    if (permissionFailure) return HomeDevicePresentation(
+    val scan = input.scanRound
+    if (input.permissionDenied || notice == HomeDeviceDetail.PERMISSION_NEEDED) return HomeDevicePresentation(
         HomeDevicePhase.PERMISSION_DENIED, displayName, HomeDeviceDetail.PERMISSION_NEEDED,
         ready = false, actions = actions, inProgress = false,
     )
-
-    val bluetoothOff = notice == HomeDeviceDetail.BLUETOOTH_OFF ||
-        (input.device == LaserDevicePhase.FAILED && input.deviceFailure == BleFailure.DISABLED) ||
-        (input.bluetooth == BlePhase.FAILED && input.transportFailure == BleFailure.DISABLED) ||
-        ((input.connectionRequested || input.connectionFailure != null) && input.connectionFailure == BleFailure.DISABLED)
-    if (bluetoothOff) return HomeDevicePresentation(
+    if (notice == HomeDeviceDetail.BLUETOOTH_OFF) return HomeDevicePresentation(
         HomeDevicePhase.BLUETOOTH_OFF, displayName, HomeDeviceDetail.BLUETOOTH_OFF,
         ready = false, actions = actions, inProgress = false,
     )
 
+    // The current scan round is authoritative over failures left by an earlier operation.
+    when (scan.outcome) {
+        HomeScanOutcome.SCANNING -> return HomeDevicePresentation(
+            HomeDevicePhase.SCANNING, displayName, HomeDeviceDetail.SCANNING,
+            ready = false, actions = actions, inProgress = true,
+        )
+        HomeScanOutcome.AWAITING_CHOICE -> return HomeDevicePresentation(
+            HomeDevicePhase.AWAITING_CHOICE, displayName, HomeDeviceDetail.CHOOSING_DEVICE,
+            ready = false, actions = actions, inProgress = false,
+        )
+        HomeScanOutcome.COMPLETED_EMPTY -> return HomeDevicePresentation(
+            HomeDevicePhase.SCAN_EMPTY, displayName, HomeDeviceDetail.SCAN_EMPTY,
+            ready = false, actions = actions, inProgress = false,
+        )
+        HomeScanOutcome.FAILED -> {
+            val detail = homeDeviceDetailForFailure(scan.failure ?: BleFailure.SCAN)
+            val phase = when (detail) {
+                HomeDeviceDetail.PERMISSION_NEEDED -> HomeDevicePhase.PERMISSION_DENIED
+                HomeDeviceDetail.BLUETOOTH_OFF -> HomeDevicePhase.BLUETOOTH_OFF
+                else -> HomeDevicePhase.ERROR
+            }
+            return HomeDevicePresentation(phase, displayName, detail, ready = false, actions = actions, inProgress = false)
+        }
+        HomeScanOutcome.IDLE, HomeScanOutcome.CANCELLED -> Unit
+    }
+
     if (notice == HomeDeviceDetail.SCAN_EMPTY) return HomeDevicePresentation(
-        HomeDevicePhase.ERROR, displayName, HomeDeviceDetail.SCAN_EMPTY,
+        HomeDevicePhase.SCAN_EMPTY, displayName, HomeDeviceDetail.SCAN_EMPTY,
         ready = false, actions = actions, inProgress = false,
     )
     if (notice == HomeDeviceDetail.CHOOSING_DEVICE) return HomeDevicePresentation(
-        HomeDevicePhase.CONNECTING, displayName, HomeDeviceDetail.CHOOSING_DEVICE,
+        HomeDevicePhase.AWAITING_CHOICE, displayName, HomeDeviceDetail.CHOOSING_DEVICE,
         ready = false, actions = actions, inProgress = false,
     )
+    if (notice == HomeDeviceDetail.SCANNING) return HomeDevicePresentation(
+        HomeDevicePhase.SCANNING, displayName, HomeDeviceDetail.SCANNING,
+        ready = false, actions = actions, inProgress = true,
+    )
+
+    val currentPermissionFailure = (input.device == LaserDevicePhase.FAILED && input.deviceFailure == BleFailure.PERMISSION) ||
+        (input.bluetooth == BlePhase.FAILED && input.transportFailure == BleFailure.PERMISSION) ||
+        (input.reconnecting && input.connectionFailure == BleFailure.PERMISSION)
+    if (currentPermissionFailure) return HomeDevicePresentation(
+        HomeDevicePhase.PERMISSION_DENIED, displayName, HomeDeviceDetail.PERMISSION_NEEDED,
+        ready = false, actions = actions, inProgress = false,
+    )
+
+    val currentBluetoothOff = (input.device == LaserDevicePhase.FAILED && input.deviceFailure == BleFailure.DISABLED) ||
+        (input.bluetooth == BlePhase.FAILED && input.transportFailure == BleFailure.DISABLED) ||
+        (input.reconnecting && input.connectionFailure == BleFailure.DISABLED)
+    if (currentBluetoothOff) return HomeDevicePresentation(
+        HomeDevicePhase.BLUETOOTH_OFF, displayName, HomeDeviceDetail.BLUETOOTH_OFF,
+        ready = false, actions = actions, inProgress = false,
+    )
+
     if (notice == HomeDeviceDetail.RECONNECTING || notice == HomeDeviceDetail.RECONNECT_TIMEOUT) {
         val detail = if (notice == HomeDeviceDetail.RECONNECT_TIMEOUT) HomeDeviceDetail.RECONNECT_TIMEOUT
             else progressDetail(input) ?: HomeDeviceDetail.CONNECTING
@@ -120,9 +194,9 @@ fun projectHomeDevice(input: HomeDeviceInput): HomeDevicePresentation {
     }
 
     val progress = progressDetail(input)
-    val reconnecting = input.connectionRequested && input.bluetooth != BlePhase.SCANNING &&
-        (input.connectionFailure != null || input.device == LaserDevicePhase.FAILED)
-    if (reconnecting) {
+    val reconnectActive = input.reconnecting &&
+        (input.connectionFailure != null || input.device == LaserDevicePhase.FAILED || input.bluetooth == BlePhase.FAILED)
+    if (reconnectActive) {
         val detail = input.connectionFailure?.let(::homeDeviceDetailForFailure)
             ?: input.deviceFailure?.let(::homeDeviceDetailForFailure)
             ?: progress ?: HomeDeviceDetail.CONNECTING
@@ -147,11 +221,9 @@ fun projectHomeDevice(input: HomeDeviceInput): HomeDevicePresentation {
     )
 
     val failure = when {
-        input.device == LaserDevicePhase.FAILED ->
-            input.deviceFailure ?: input.transportFailure ?: input.connectionFailure
-        input.bluetooth == BlePhase.FAILED ->
-            input.transportFailure ?: input.deviceFailure ?: input.connectionFailure
-        input.connectionFailure != null && !input.connectionRequested -> input.connectionFailure
+        input.device == LaserDevicePhase.FAILED -> input.deviceFailure ?: input.transportFailure
+        input.bluetooth == BlePhase.FAILED -> input.transportFailure ?: input.deviceFailure
+        input.reconnecting && input.connectionFailure != null -> input.connectionFailure
         else -> null
     }
     if (failure != null) {

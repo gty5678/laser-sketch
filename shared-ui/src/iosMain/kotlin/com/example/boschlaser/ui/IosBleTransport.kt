@@ -13,14 +13,18 @@ import platform.CoreBluetooth.*
 import platform.Foundation.*
 import platform.darwin.NSObject
 
+internal interface IosBleBackend : BleTransport {
+    val found: kotlinx.coroutines.flow.StateFlow<List<BleDevice>>
+}
+
 /** All GATT and delegate state is main-queue confined. A new central isolates each connection session. */
-internal class IosBleTransport : BleTransport {
+internal class IosBleTransport : IosBleBackend {
     private val delegate = Delegate()
     private val mutableState = MutableStateFlow(BleState())
     override val state = mutableState.asStateFlow()
     private val chunks = IosNotificationChannel(state)
     override val notifications = chunks.flow
-    val found = MutableStateFlow<List<BleDevice>>(emptyList())
+    override val found = MutableStateFlow<List<BleDevice>>(emptyList())
     private val power = MutableStateFlow(CBManagerStateUnknown)
     private var manager: CBCentralManager? = null
     private var peripheral: CBPeripheral? = null

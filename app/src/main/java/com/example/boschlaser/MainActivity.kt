@@ -40,6 +40,8 @@ import com.example.boschlaser.ui.DeviceScreen
 import com.example.boschlaser.ui.DeviceScreenState
 import com.example.boschlaser.ui.HomeDeviceDetail
 import com.example.boschlaser.ui.HomeDeviceInput
+import com.example.boschlaser.ui.HomeScanOutcome
+import com.example.boschlaser.ui.HomeScanRound
 import com.example.boschlaser.ui.homeDeviceDetailForFailure
 import com.example.boschlaser.ui.projectHomeDevice
 import com.example.boschlaser.shared.ble.BleFailure
@@ -56,7 +58,13 @@ import java.util.Date
 import java.util.Locale
 
 class MainActivity : AppCompatActivity(), BoschBleManager.Listener {
-    private lateinit var ble: BoschBleManager
+    companion object {
+        /** Test-only hooks; production uses the real manager and platform permission check. */
+        internal var bleControllerFactory: ((MainActivity, BoschBleManager.Listener) -> BoschBleController)? = null
+        @Volatile internal var permissionStateOverride: Boolean? = null
+    }
+
+    private lateinit var ble: BoschBleController
     private var showDevice by mutableStateOf(false)
     private var showMeasurements by mutableStateOf(false)
     private var projectFilter by mutableStateOf(ProjectFilter.ALL)
@@ -65,6 +73,16 @@ class MainActivity : AppCompatActivity(), BoschBleManager.Listener {
     private var deviceLocalNotice by mutableStateOf(HomeDeviceDetail.NONE)
     private var permissionDenied by mutableStateOf(false)
     private var permissionsGranted by mutableStateOf(false)
+    private var scanRound by mutableStateOf(HomeScanRound())
+    private var pendingCandidates by mutableStateOf<List<BoschBleManager.ScanCandidate>>(emptyList())
+    private var panelInteractionId = 0L
+    private var scanPanelInteractionId = -1L
+    private var candidatePicker: AlertDialog? = null
+    private var pickerScanId: Long? = null
+    private var pickerPanelInteractionId = -1L
+    private var homeVisible = false
+    private var homeFocused = false
+    private var permissionRequestInFlight = false
 
     private val measurementScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val projectServices by lazy { ProjectServices.get(this) }
@@ -101,8 +119,10 @@ class MainActivity : AppCompatActivity(), BoschBleManager.Listener {
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
     ) { result ->
+        permissionRequestInFlight = false
         if (result.values.all { it }) {
             permissionDenied = false
+            permissionsGranted = hasPermissions()
             deviceLocalNotice = HomeDeviceDetail.NONE
             updateDisconnectedControls()
             deviceUi = deviceUi.copy(status = getString(R.string.device_permission_granted))
@@ -114,8 +134,8 @@ class MainActivity : AppCompatActivity(), BoschBleManager.Listener {
             permissionDenied = true
             permissionsGranted = false
             deviceLocalNotice = HomeDeviceDetail.NONE
-            showDevice = true
-            deviceUi = deviceUi.copy(status = getString(R.string.device_permission_needed))
+            openDevicePanel()
+            deviceUi = deviceUi.copy(status = getString(R.string.device_permission_needed), canConnectSaved = false)
         }
     }
 
@@ -175,7 +195,7 @@ class MainActivity : AppCompatActivity(), BoschBleManager.Listener {
         @Suppress("DEPRECATION")
         window.navigationBarColor = ContextCompat.getColor(this, R.color.home_page_background)
         deviceUi = DeviceScreenState(getString(R.string.device_disconnected), getString(R.string.device_none_saved))
-        ble = BoschBleManager(this, this)
+        ble = bleControllerFactory?.invoke(this, this) ?: BoschBleManager(this, this)
         deviceUi = deviceUi.copy(device = if (ble.savedAddress != null) {
             getString(R.string.device_saved, ble.savedName ?: getString(R.string.ble_default_device), ble.savedAddress)
         } else getString(R.string.device_none_saved))
@@ -189,6 +209,7 @@ class MainActivity : AppCompatActivity(), BoschBleManager.Listener {
 
     override fun onStart() {
         super.onStart()
+        homeVisible = true
         projectJob = measurementScope.launch {
             launch { projectServices.errors.collect { pending ->
                 if (pending) { toast(getString(R.string.project_storage_failed)); projectServices.acknowledgeError() }
@@ -199,7 +220,22 @@ class MainActivity : AppCompatActivity(), BoschBleManager.Listener {
         }
     }
 
+    override fun onPause() {
+        homeFocused = false
+        if (!permissionRequestInFlight) {
+            invalidatePanelInteraction()
+            detachCandidatePicker()
+            showDevice = false
+        }
+        super.onPause()
+    }
+
     override fun onStop() {
+        homeVisible = false
+        homeFocused = false
+        invalidatePanelInteraction()
+        detachCandidatePicker()
+        showDevice = false
         projectJob?.cancel()
         projectJob = null
         super.onStop()
@@ -207,7 +243,9 @@ class MainActivity : AppCompatActivity(), BoschBleManager.Listener {
 
     override fun onResume() {
         super.onResume()
+        homeFocused = true
         projectServices.refresh()
+        if (::ble.isInitialized) syncBluetoothPermissionState()
     }
 
     private fun buildInterface() {
@@ -235,14 +273,23 @@ class MainActivity : AppCompatActivity(), BoschBleManager.Listener {
                             ?.let { getString(R.string.measurement_distance, "%.1f".format(Locale.US, it)) }
                             ?: getString(R.string.measurement_distance_empty)
                         val bleState by ble.connectionState.collectAsStateWithLifecycle()
+                        val stalePermissionFailure = permissionsGranted && !permissionDenied &&
+                            deviceLocalNotice != HomeDeviceDetail.PERMISSION_NEEDED
                         val devicePresentation = projectHomeDevice(HomeDeviceInput(
-                            bluetooth = bleState.transportPhase, transportFailure = bleState.transportFailure,
-                            device = bleState.devicePhase, deviceFailure = bleState.deviceFailure,
+                            bluetooth = bleState.transportPhase,
+                            transportFailure = bleState.transportFailure?.takeUnless {
+                                stalePermissionFailure && it == BleFailure.PERMISSION
+                            },
+                            device = bleState.devicePhase,
+                            deviceFailure = bleState.deviceFailure?.takeUnless {
+                                stalePermissionFailure && it == BleFailure.PERMISSION
+                            },
                             localNotice = deviceLocalNotice, permissionDenied = permissionDenied,
                             deviceName = connectedName, savedName = ble.savedName,
                             hasSavedDevice = ble.savedAddress != null && permissionsGranted,
                             permissionsGranted = permissionsGranted,
-                            allowScanWhenReady = true, allowDisconnectWhileActive = false))
+                            allowScanWhenReady = true, allowDisconnectWhileActive = false,
+                            scanRound = scanRound))
                         HomeScreen(
                             labels = HomeLabels(
                                 importProject = getString(R.string.project_import_copy),
@@ -257,6 +304,8 @@ class MainActivity : AppCompatActivity(), BoschBleManager.Listener {
                                 devicePermission = getString(R.string.home_device_permission),
                                 deviceBluetoothOff = getString(R.string.home_device_bluetooth_off),
                                 deviceError = getString(R.string.home_device_error),
+                                deviceScanEmpty = getString(R.string.home_device_scan_empty),
+                                deviceAwaitingChoice = getString(R.string.home_device_awaiting_choice),
                                 latestMeasurement = getString(R.string.home_latest_reading),
                                 lastMeasurement = getString(R.string.home_last_reading),
                                 measure = getString(R.string.measurement_measure),
@@ -270,20 +319,30 @@ class MainActivity : AppCompatActivity(), BoschBleManager.Listener {
                             devicePresentation = devicePresentation,
                             showDevice = showDevice, latestValue = latestValue, canMeasure = deviceUi.connected,
                             filter = projectFilter, onFilterChange = { projectFilter = it },
-                            onImport = { showDevice = false; projectImportLauncher.launch(arrayOf("*/*")) },
-                            onSettings = ::showAppSettings,
+                            onImport = { closeDevicePanel(); projectImportLauncher.launch(arrayOf("*/*")) },
+                            onSettings = { closeDevicePanel(); showAppSettings() },
                             onMeasure = { ble.send(BoschProtocol.greenMeasureKey) },
-                            onOpenHistory = { showDevice = false; showMeasurements = true },
-                            onAddPhoto = { showDevice = false; showImageSourceChooser() },
-                            onAddSketch = { showDevice = false; createSketchProject() },
-                            onOpenDevice = { showDevice = true }, onDismissDevice = { showDevice = false },
+                            onOpenHistory = { closeDevicePanel(); showMeasurements = true },
+                            onAddPhoto = { closeDevicePanel(); showImageSourceChooser() },
+                            onAddSketch = { closeDevicePanel(); createSketchProject() },
+                            onOpenDevice = { openDevicePanel() }, onDismissDevice = { closeDevicePanel() },
                             projects = { ProjectList() },
                             device = {
                                 DeviceScreen(deviceUi, DeviceLabels(getString(R.string.device_title), getString(R.string.device_scan),
                                     getString(R.string.device_connect_saved), getString(R.string.device_disconnect)),
                                     onScan = { requirePermissionThen(PermissionAction.SCAN) },
                                     onConnectSaved = { requirePermissionThen(PermissionAction.CONNECT_SAVED) },
-                                    onDisconnect = { autoReconnectEnabled = false; cancelAutoReconnect(); ble.disconnect(); onDisconnected() })
+                                    onDisconnect = {
+                                        autoReconnectEnabled = false
+                                        cancelAutoReconnect()
+                                        endScanRound(clearCandidates = true)
+                                        ble.disconnect()
+                                        onDisconnected()
+                                    },
+                                    candidates = if (scanRound.outcome == HomeScanOutcome.AWAITING_CHOICE) {
+                                        pendingCandidates.map { it.displayText }
+                                    } else emptyList(),
+                                    onSelectCandidate = ::selectPendingCandidate)
                             },
                             deviceIcon = { Icon(painterResource(R.drawable.ic_device), contentDescription = null) },
                         )
@@ -294,7 +353,7 @@ class MainActivity : AppCompatActivity(), BoschBleManager.Listener {
     }
 
     private fun showAppSettings() {
-        showDevice = false
+        closeDevicePanel()
         AlertDialog.Builder(this).setTitle(R.string.app_settings)
             .setItems(arrayOf(getString(R.string.app_language))) { _, _ -> showLanguageChooser() }
             .setNegativeButton(R.string.action_cancel, null).show()
@@ -334,7 +393,7 @@ class MainActivity : AppCompatActivity(), BoschBleManager.Listener {
     }
 
     private fun createSketchProject() {
-        showDevice = false
+        closeDevicePanel()
         val date = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date())
         val pending = projectServices.createSketch(getString(R.string.project_sketch_default_name, date))
         measurementScope.launch {
@@ -368,7 +427,7 @@ class MainActivity : AppCompatActivity(), BoschBleManager.Listener {
     }
 
     private fun openProjectFromHome(id: String) {
-        showDevice = false
+        closeDevicePanel()
         val entry = projectServices.projects.value.firstOrNull { it.info.id == id } ?: return
         val destinations = projectOpenDestinations(entry, projectFilter)
         if (destinations.size <= 1) {
@@ -427,7 +486,7 @@ class MainActivity : AppCompatActivity(), BoschBleManager.Listener {
     }
 
     private fun openAnnotationProject(projectId: String) {
-        showDevice = false
+        closeDevicePanel()
         val photos = projectServices.projects.value.firstOrNull { it.info.id == projectId }?.photoAssetIds.orEmpty()
         if (photos.size > 1) {
             AlertDialog.Builder(this).setTitle(R.string.project_photo_choose)
@@ -458,6 +517,7 @@ class MainActivity : AppCompatActivity(), BoschBleManager.Listener {
         connectedName = name
         permissionDenied = false
         deviceLocalNotice = HomeDeviceDetail.NONE
+        endScanRound(clearCandidates = true)
         deviceUi = deviceUi.copy(status = getString(R.string.device_ready))
         deviceUi = deviceUi.copy(device = getString(R.string.device_connected_name, name, address))
         updateConnectedControls()
@@ -468,6 +528,7 @@ class MainActivity : AppCompatActivity(), BoschBleManager.Listener {
         handler.removeCallbacksAndMessages(null)
         measurementServices.acquisition.onDisconnected()
         connectedName = null
+        endScanRound(clearCandidates = true)
         deviceLocalNotice = if (autoReconnectEnabled) HomeDeviceDetail.RECONNECTING
             else HomeDeviceDetail.CONNECTION_CLOSED
         deviceUi = deviceUi.copy(status = getString(R.string.device_connection_closed))
@@ -479,32 +540,59 @@ class MainActivity : AppCompatActivity(), BoschBleManager.Listener {
         measurementServices.receive(measurement)
     }
 
-    override fun onScanCandidates(devices: List<BoschBleManager.ScanCandidate>) {
-        if (devices.isEmpty() || isFinishing) return
+    override fun onScanCandidates(devices: List<BoschBleManager.ScanCandidate>, scanId: Long) {
+        if (devices.isEmpty() || isFinishing || isDestroyed) return
+        if (!scanRound.accepts(scanId)) return
         val visible = devices.take(30)
-        deviceLocalNotice = HomeDeviceDetail.CHOOSING_DEVICE
-        // Hide the Compose sheet before the native chooser so the two windows never overlap.
+        scanRound = scanRound.completed(scanId, visible.size)
+        pendingCandidates = visible
+        val keepInteraction = homeVisible && homeFocused && showDevice && scanPanelInteractionId == panelInteractionId
+        if (!keepInteraction) return
+        // Hide the Compose sheet before the native chooser; the picker callback runs after dismiss.
         showDevice = false
-        com.example.boschlaser.platform.showBleDevicePicker(this, visible.map { it.displayText }, onSelected = { position ->
-            val selected = visible[position]
-            deviceLocalNotice = HomeDeviceDetail.CONNECTING
-            deviceUi = deviceUi.copy(device = getString(R.string.device_trying, selected.displayText))
-            if (!isFinishing && !isDestroyed) showDevice = true
-            ble.connectAddress(selected.address)
-        }, onDismiss = {
-            deviceLocalNotice = HomeDeviceDetail.NONE
-            if (!isFinishing && !isDestroyed) showDevice = true
-        })
+        val panelId = panelInteractionId
+        pickerScanId = scanId
+        pickerPanelInteractionId = panelId
+        candidatePicker = com.example.boschlaser.platform.showBleDevicePicker(this, visible.map { it.displayText },
+            onSelected = { position -> onCandidatePickerSelected(scanId, panelId, visible, position) },
+            onDismiss = { onCandidatePickerDismissed(scanId, panelId) })
     }
 
-    override fun onScanEmpty() {
-        deviceLocalNotice = HomeDeviceDetail.SCAN_EMPTY
+    override fun onScanEmpty(scanId: Long) {
+        if (!scanRound.accepts(scanId)) return
+        scanRound = scanRound.completed(scanId, 0)
+        pendingCandidates = emptyList()
+        deviceLocalNotice = HomeDeviceDetail.NONE
     }
 
-    override fun onBleFailure(reason: BleFailure) {
+    override fun onScanMatched(scanId: Long) {
+        if (!scanRound.accepts(scanId)) return
+        scanRound = scanRound.cancelled(scanId)
+        pendingCandidates = emptyList()
+        deviceLocalNotice = HomeDeviceDetail.NONE
+    }
+
+    override fun onBleFailure(reason: BleFailure, scanId: Long) {
         if (::ble.isInitialized && ble.isConnected &&
             (reason == BleFailure.WRITE || reason == BleFailure.NOT_CONNECTED)) return
+        if (scanId != 0L) {
+            if (!scanRound.accepts(scanId)) return
+            scanRound = scanRound.failed(scanId, reason)
+            pendingCandidates = emptyList()
+            deviceLocalNotice = HomeDeviceDetail.NONE
+            if (reason == BleFailure.PERMISSION) {
+                permissionDenied = true
+                permissionsGranted = hasPermissions()
+                if (!ble.isConnected) deviceUi = deviceUi.copy(canConnectSaved = false)
+            }
+            return
+        }
         deviceLocalNotice = homeDeviceDetailForFailure(reason)
+        if (reason == BleFailure.PERMISSION) {
+            permissionDenied = true
+            permissionsGranted = hasPermissions()
+            if (!ble.isConnected) deviceUi = deviceUi.copy(canConnectSaved = false)
+        }
     }
 
     override fun onError(message: String) {
@@ -538,12 +626,121 @@ class MainActivity : AppCompatActivity(), BoschBleManager.Listener {
         deviceUi = deviceUi.copy(connected = false, canConnectSaved = permitted && ::ble.isInitialized && ble.savedAddress != null)
     }
 
+    /** Uses permission declarations only to update affordances; never starts an operation or drops READY. */
+    private fun syncBluetoothPermissionState() {
+        val permitted = hasPermissions()
+        permissionsGranted = permitted
+        if (permitted) {
+            val permissionStatus = getString(R.string.device_permission_needed)
+            val wasDenied = permissionDenied || deviceLocalNotice == HomeDeviceDetail.PERMISSION_NEEDED ||
+                deviceUi.status == permissionStatus
+            permissionDenied = false
+            if (deviceLocalNotice == HomeDeviceDetail.PERMISSION_NEEDED) deviceLocalNotice = HomeDeviceDetail.NONE
+            if (scanRound.outcome == HomeScanOutcome.FAILED && scanRound.failure == BleFailure.PERMISSION) {
+                scanRound = scanRound.cancelled()
+            }
+            if (wasDenied && !ble.isConnected) {
+                deviceUi = deviceUi.copy(status = if (deviceLocalNotice == HomeDeviceDetail.RECONNECTING) {
+                    getString(R.string.device_reconnecting, reconnectAttempt)
+                } else getString(R.string.device_disconnected))
+            }
+        }
+        if (!ble.isConnected) {
+            deviceUi = deviceUi.copy(canConnectSaved = permitted && ble.savedAddress != null)
+        }
+    }
+
+    private fun currentRealStatus(): String = when {
+        ::ble.isInitialized && ble.isConnected -> getString(R.string.device_ready)
+        deviceLocalNotice == HomeDeviceDetail.RECONNECTING -> getString(R.string.device_reconnecting, reconnectAttempt)
+        else -> getString(R.string.device_disconnected)
+    }
+
+    private fun openDevicePanel() {
+        if (candidatePicker != null) return
+        panelInteractionId++
+        showDevice = true
+    }
+
+    private fun closeDevicePanel() {
+        invalidatePanelInteraction()
+        showDevice = false
+    }
+
+    private fun invalidatePanelInteraction() {
+        panelInteractionId++
+        scanPanelInteractionId = -1L
+    }
+
+    private fun detachCandidatePicker() {
+        val dialog = candidatePicker ?: return
+        candidatePicker = null
+        pickerScanId = null
+        pickerPanelInteractionId = -1L
+        dialog.setOnDismissListener(null)
+        try { if (dialog.isShowing) dialog.dismiss() } catch (_: Exception) { }
+    }
+
+    private fun beginScanRound(): Long {
+        val next = scanRound.operation + 1
+        scanRound = HomeScanRound().started(next)
+        return next
+    }
+
+    private fun endScanRound(clearCandidates: Boolean) {
+        if (scanRound.outcome != HomeScanOutcome.IDLE) scanRound = scanRound.cancelled()
+        if (clearCandidates) pendingCandidates = emptyList()
+    }
+
+    private fun onCandidatePickerSelected(scanId: Long, panelId: Long,
+        visible: List<BoschBleManager.ScanCandidate>, position: Int) {
+        if (pickerScanId != scanId || pickerPanelInteractionId != panelId) return
+        if (isFinishing || isDestroyed || !homeVisible || !homeFocused || panelInteractionId != panelId) return
+        candidatePicker = null
+        pickerScanId = null
+        pickerPanelInteractionId = -1L
+        val selected = visible.getOrNull(position) ?: return
+        connectCandidate(selected, restoreDevicePanel = true)
+    }
+
+    private fun onCandidatePickerDismissed(scanId: Long, panelId: Long) {
+        if (pickerScanId != scanId || pickerPanelInteractionId != panelId) return
+        if (isFinishing || isDestroyed || !homeVisible || !homeFocused || panelInteractionId != panelId) return
+        candidatePicker = null
+        pickerScanId = null
+        pickerPanelInteractionId = -1L
+        scanRound = scanRound.cancelled(scanId)
+        pendingCandidates = emptyList()
+        deviceLocalNotice = HomeDeviceDetail.NONE
+        deviceUi = deviceUi.copy(status = currentRealStatus())
+        showDevice = true
+    }
+
+    private fun connectCandidate(selected: BoschBleManager.ScanCandidate, restoreDevicePanel: Boolean) {
+        scanRound = scanRound.cancelled()
+        pendingCandidates = emptyList()
+        deviceLocalNotice = HomeDeviceDetail.CONNECTING
+        deviceUi = deviceUi.copy(device = getString(R.string.device_trying, selected.displayText),
+            status = getString(R.string.ble_connecting))
+        if (restoreDevicePanel && homeVisible && !isFinishing && !isDestroyed) showDevice = true
+        ble.connectAddress(selected.address)
+    }
+
+    private fun selectPendingCandidate(position: Int) {
+        if (scanRound.outcome != HomeScanOutcome.AWAITING_CHOICE) return
+        val selected = pendingCandidates.getOrNull(position) ?: return
+        connectCandidate(selected, restoreDevicePanel = showDevice)
+    }
+
     private fun ensurePermissions() {
-        if (!hasPermissions()) permissionLauncher.launch(requiredPermissions)
-        else startAutoReconnect()
+        if (!hasPermissions()) {
+            permissionRequestInFlight = true
+            permissionLauncher.launch(requiredPermissions)
+        } else startAutoReconnect()
     }
 
     private fun startAutoReconnect() {
+        endScanRound(clearCandidates = true)
         if (ble.savedAddress == null) {
             deviceLocalNotice = HomeDeviceDetail.NO_SAVED_DEVICE
             deviceUi = deviceUi.copy(status = getString(R.string.device_no_saved_hint))
@@ -577,26 +774,33 @@ class MainActivity : AppCompatActivity(), BoschBleManager.Listener {
         when (action) {
             PermissionAction.SCAN -> {
                 permissionDenied = false
-                deviceLocalNotice = HomeDeviceDetail.SCANNING
                 autoReconnectEnabled = false
                 cancelAutoReconnect()
-                ble.scanAndConnect()
+                val scanId = beginScanRound()
+                scanPanelInteractionId = if (showDevice && homeVisible && homeFocused) panelInteractionId else -1L
+                pendingCandidates = emptyList()
+                deviceLocalNotice = HomeDeviceDetail.NONE
+                deviceUi = deviceUi.copy(status = getString(R.string.ble_scanning))
+                ble.scanAndConnect(scanId)
             }
             PermissionAction.CONNECT_SAVED -> {
                 permissionDenied = false
+                endScanRound(clearCandidates = true)
                 startAutoReconnect()
             }
         }
     }
 
     private fun requirePermissionThen(action: PermissionAction) {
+        syncBluetoothPermissionState()
         if (hasPermissions()) performPermissionAction(action) else {
             pendingPermissionAction = action
+            permissionRequestInFlight = true
             permissionLauncher.launch(requiredPermissions)
         }
     }
 
-    private fun hasPermissions(): Boolean = requiredPermissions.all {
+    private fun hasPermissions(): Boolean = permissionStateOverride ?: requiredPermissions.all {
         ContextCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED
     }
 
@@ -609,6 +813,10 @@ class MainActivity : AppCompatActivity(), BoschBleManager.Listener {
     private fun dateForFile(): String = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
 
     override fun onDestroy() {
+        homeVisible = false
+        homeFocused = false
+        invalidatePanelInteraction()
+        detachCandidatePicker()
         handler.removeCallbacksAndMessages(null)
         if (::ble.isInitialized) ble.close()
         measurementServices.acquisition.onDisconnected()

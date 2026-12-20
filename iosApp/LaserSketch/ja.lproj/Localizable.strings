@@ -209,6 +209,8 @@
 "home_device_permission" = "権限が必要";
 "home_device_bluetooth_off" = "Bluetoothオフ";
 "home_device_error" = "接続エラー";
+"home_device_scan_empty" = "デバイスが見つかりません";
+"home_device_awaiting_choice" = "デバイスを選択";
 "projects" = "プロジェクト";
 "language_system" = "システムに従う";
 "language_zh_hans" = "简体中文";

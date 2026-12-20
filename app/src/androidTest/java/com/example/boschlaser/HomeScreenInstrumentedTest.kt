@@ -27,7 +27,8 @@ class HomeScreenInstrumentedTest {
         deviceScanning = "Scanning fixture", deviceConnecting = "Connecting fixture",
         deviceReconnecting = "Reconnecting fixture", deviceReady = "Ready fixture",
         devicePermission = "Permission fixture", deviceBluetoothOff = "Bluetooth off fixture",
-        deviceError = "Connection error fixture", latestMeasurement = "Latest fixture",
+        deviceError = "Connection error fixture", deviceScanEmpty = "No devices found fixture",
+        deviceAwaitingChoice = "Select device fixture", latestMeasurement = "Latest fixture",
         lastMeasurement = "Last fixture", measure = "Measure fixture", history = "History fixture",
         projects = "Projects fixture", filterAll = "All fixture", filterSketch = "Sketch filter fixture",
         filterPhoto = "Photo filter fixture")
@@ -120,8 +121,18 @@ class HomeScreenInstrumentedTest {
         }
         compose.onNodeWithText(labels.deviceBluetoothOff).assertIsDisplayed()
         compose.runOnIdle {
-            presentation.value = HomeDevicePresentation(HomeDevicePhase.ERROR,
+            presentation.value = HomeDevicePresentation(HomeDevicePhase.SCAN_EMPTY,
                 detailStatus = HomeDeviceDetail.SCAN_EMPTY)
+        }
+        compose.onNodeWithText(labels.deviceScanEmpty).assertIsDisplayed()
+        compose.runOnIdle {
+            presentation.value = HomeDevicePresentation(HomeDevicePhase.AWAITING_CHOICE,
+                detailStatus = HomeDeviceDetail.CHOOSING_DEVICE)
+        }
+        compose.onNodeWithText(labels.deviceAwaitingChoice).assertIsDisplayed()
+        compose.runOnIdle {
+            presentation.value = HomeDevicePresentation(HomeDevicePhase.ERROR,
+                detailStatus = HomeDeviceDetail.SCAN_FAILED)
         }
         compose.onNodeWithText(labels.deviceError).assertIsDisplayed()
         compose.runOnIdle {

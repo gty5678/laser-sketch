@@ -20,8 +20,22 @@ data class BleManagerState(
     val deviceFailure: BleFailure? = null,
 )
 
+/** Host-facing BLE controller used by MainActivity; injected in Activity integration tests. */
+interface BoschBleController {
+    val connectionState: kotlinx.coroutines.flow.StateFlow<BleManagerState>
+    val savedAddress: String?
+    val savedName: String?
+    val isConnected: Boolean
+    fun scanAndConnect(scanId: Long)
+    fun connectSaved(): Boolean
+    fun connectAddress(address: String)
+    fun disconnect()
+    fun send(payload: ByteArray): Boolean
+    fun close()
+}
+
 /** Android host compatibility controller; protocol and GATT live below this boundary. */
-class BoschBleManager(context: Context, private val listener: Listener) {
+class BoschBleManager(context: Context, private val listener: Listener) : BoschBleController {
     data class ScanCandidate(val name: String, val address: String, val rssi: Int, val advertisedServices: List<String>) {
         val displayText: String get() = "$name  ·  $address  ·  ${rssi} dBm"
     }
@@ -30,10 +44,11 @@ class BoschBleManager(context: Context, private val listener: Listener) {
         fun onConnected(name: String, address: String)
         fun onDisconnected()
         fun onMeasurement(measurement: MeasurementRecord)
-        fun onScanCandidates(devices: List<ScanCandidate>)
+        fun onScanCandidates(devices: List<ScanCandidate>, scanId: Long)
         fun onError(message: String)
-        fun onScanEmpty() {}
-        fun onBleFailure(reason: BleFailure) {}
+        fun onScanEmpty(scanId: Long) {}
+        fun onScanMatched(scanId: Long) {}
+        fun onBleFailure(reason: BleFailure, scanId: Long = 0L) {}
     }
     private val appContext = context.applicationContext
     private val preferences = appContext.getSharedPreferences("bosch_glm", Context.MODE_PRIVATE)
@@ -42,13 +57,13 @@ class BoschBleManager(context: Context, private val listener: Listener) {
     private val device = BoschLaserDevice(transport, scope, System::currentTimeMillis, SystemClock::elapsedRealtime)
     private var operation: Job? = null
     private var closed = false
-    val savedAddress: String? get() = preferences.getString("address", null)
-    val savedName: String? get() = preferences.getString("name", null)
-    val isConnected: Boolean get() = device.state.value.phase == LaserDevicePhase.READY
+    override val savedAddress: String? get() = preferences.getString("address", null)
+    override val savedName: String? get() = preferences.getString("name", null)
+    override val isConnected: Boolean get() = device.state.value.phase == LaserDevicePhase.READY
     private val mutableConnectionState = MutableStateFlow(BleManagerState(
         transport.state.value.phase, transport.state.value.failure,
         device.state.value.phase, device.state.value.failure))
-    val connectionState = mutableConnectionState.asStateFlow()
+    override val connectionState = mutableConnectionState.asStateFlow()
     init {
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             transport.state.collect { state ->
@@ -92,57 +107,57 @@ class BoschBleManager(context: Context, private val listener: Listener) {
             }
         }
     }
-    fun scanAndConnect() = startOperation {
+    override fun scanAndConnect(scanId: Long) = startOperation(scanId) {
         val devices = transport.scan { BoschLaserDevice.matches(it, savedAddress) }
         val matched = devices.firstOrNull { BoschLaserDevice.matches(it, savedAddress) }
-        if (matched != null) device.connect(matched)
-        else if (devices.isEmpty()) { status(R.string.ble_scan_empty); listener.onScanEmpty() }
+        if (matched != null) { listener.onScanMatched(scanId); device.connect(matched) }
+        else if (devices.isEmpty()) { status(R.string.ble_scan_empty); listener.onScanEmpty(scanId) }
         else {
             status(R.string.ble_choose_device)
             listener.onScanCandidates(devices.map { ScanCandidate(it.name ?: appContext.getString(R.string.ble_unnamed),
-                it.id, it.rssi ?: 0, it.advertisedServices) })
+                it.id, it.rssi ?: 0, it.advertisedServices) }, scanId)
         }
     }
-    fun connectSaved(): Boolean {
+    override fun connectSaved(): Boolean {
         val address = savedAddress ?: return false
         connectAddress(address, savedName)
         return true
     }
-    fun connectAddress(address: String) = connectAddress(address, null)
+    override fun connectAddress(address: String) = connectAddress(address, null)
     private fun connectAddress(address: String, name: String?) = startOperation { device.connect(BleDevice(address, name)) }
-    fun disconnect() {
+    override fun disconnect() {
         operation?.cancel()
         transport.close()
     }
-    fun send(payload: ByteArray): Boolean {
+    override fun send(payload: ByteArray): Boolean {
         if (!isConnected || closed) { report(BleException(BleFailure.NOT_CONNECTED)); return false }
         scope.launch { perform { device.send(payload.copyOf()) } }
         return true
     }
-    fun close() {
+    override fun close() {
         closed = true
         disconnect()
         device.close()
         scope.cancel()
     }
-    private fun startOperation(action: suspend () -> Unit) {
+    private fun startOperation(scanId: Long? = null, action: suspend () -> Unit) {
         if (closed) return
         val previous = operation
         previous?.cancel()
         transport.close()
         operation = scope.launch {
             previous?.join()
-            perform(action)
+            perform(scanId, action)
         }
     }
-    private suspend fun perform(action: suspend () -> Unit) {
+    private suspend fun perform(scanId: Long? = null, action: suspend () -> Unit) {
         try { action() }
         catch (failure: CancellationException) { throw failure }
-        catch (failure: BleException) { report(failure) }
-        catch (failure: SecurityException) { report(BleException(BleFailure.PERMISSION)) }
+        catch (failure: BleException) { report(failure, scanId) }
+        catch (failure: SecurityException) { report(BleException(BleFailure.PERMISSION), scanId) }
     }
     private fun status(resource: Int) { listener.onConnectionStatus(appContext.getString(resource)) }
-    private fun report(failure: BleException) {
+    private fun report(failure: BleException, scanId: Long? = null) {
         val resource = when (failure.reason) {
             BleFailure.PERMISSION -> R.string.ble_permission_required
             BleFailure.DISABLED -> R.string.ble_disabled
@@ -156,7 +171,7 @@ class BoschBleManager(context: Context, private val listener: Listener) {
             BleFailure.OVERFLOW -> R.string.ble_notification_overflow
             BleFailure.DISCONNECTED, BleFailure.NOT_CONNECTED -> R.string.ble_not_connected
         }
-        listener.onBleFailure(failure.reason)
+        listener.onBleFailure(failure.reason, scanId ?: 0L)
         listener.onError(appContext.getString(resource))
     }
 }

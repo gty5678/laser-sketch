@@ -1,0 +1,259 @@
+package com.example.boschlaser
+
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.lifecycle.Lifecycle
+import androidx.test.espresso.Espresso.onView
+import androidx.test.espresso.NoMatchingRootException
+import androidx.test.espresso.action.ViewActions.click
+import androidx.test.espresso.assertion.ViewAssertions.doesNotExist
+import androidx.test.espresso.assertion.ViewAssertions.matches
+import androidx.test.espresso.matcher.RootMatchers.isDialog
+import androidx.test.espresso.matcher.ViewMatchers.isDisplayed
+import androidx.test.espresso.matcher.ViewMatchers.withText
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.example.boschlaser.shared.ble.BleFailure
+import com.example.boschlaser.ui.HomeScanOutcome
+import kotlinx.coroutines.flow.MutableStateFlow
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.ExternalResource
+import org.junit.rules.RuleChain
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class MainActivityDeviceFlowInstrumentedTest {
+    private class FakeBle(private val listener: BoschBleManager.Listener) : BoschBleController {
+        val state = MutableStateFlow(BleManagerState())
+        override val connectionState = state
+        override var savedAddress: String? = null
+        override var savedName: String? = null
+        override var isConnected: Boolean = false
+        val scanIds = mutableListOf<Long>()
+        val connectedAddresses = mutableListOf<String>()
+        var connectSavedCalls = 0
+        var disconnectCalls = 0
+        var closeCalls = 0
+        override fun scanAndConnect(scanId: Long) { scanIds += scanId }
+        override fun connectSaved(): Boolean { connectSavedCalls++; return false }
+        override fun connectAddress(address: String) { connectedAddresses += address }
+        override fun disconnect() { disconnectCalls++ }
+        override fun send(payload: ByteArray): Boolean = false
+        override fun close() { closeCalls++ }
+        fun deliver(scanId: Long, names: List<String> = listOf("Candidate fixture A", "Candidate fixture B")) {
+            val list = names.mapIndexed { index, name ->
+                BoschBleManager.ScanCandidate(name, "fixture-address-$index", -50 - index, emptyList())
+            }
+            listener.onScanCandidates(list, scanId)
+        }
+        fun empty(scanId: Long) = listener.onScanEmpty(scanId)
+        fun matched(scanId: Long) = listener.onScanMatched(scanId)
+        fun fail(reason: BleFailure, scanId: Long = 0L) = listener.onBleFailure(reason, scanId)
+    }
+
+    private lateinit var fake: FakeBle
+    private val setup = object : ExternalResource() {
+        override fun before() {
+            MainActivity.permissionStateOverride = true
+            MainActivity.bleControllerFactory = { _, listener ->
+                FakeBle(listener).also { fake = it }
+            }
+        }
+        override fun after() {
+            MainActivity.bleControllerFactory = null
+            MainActivity.permissionStateOverride = null
+        }
+    }
+    private val compose = createAndroidComposeRule<MainActivity>()
+    @get:Rule val rules: RuleChain = RuleChain.outerRule(setup).around(compose)
+    @After fun finishScreen() { finishAndCloseScenario(compose.activityRule.scenario) }
+
+    private fun deliverOnMain(block: () -> Unit) {
+        InstrumentationRegistry.getInstrumentation().runOnMainSync(block)
+        compose.waitForIdle()
+    }
+
+    private fun waitForTag(tag: String, expected: Boolean = true) {
+        compose.waitUntil(timeoutMillis = 5_000) {
+            compose.onAllNodes(androidx.compose.ui.test.hasTestTag(tag)).fetchSemanticsNodes().isNotEmpty() == expected
+        }
+    }
+
+    private fun assertNoDialogText(text: String) {
+        try {
+            onView(withText(text)).inRoot(isDialog()).check(doesNotExist())
+        } catch (_: NoMatchingRootException) {
+            // No native dialog root at all.
+        }
+    }
+
+    private fun candidateLabel(name: String, index: Int) = "$name  ·  fixture-address-$index  ·  ${-50 - index} dBm"
+
+    private fun openPanelAndScan(): Long {
+        compose.onNodeWithTag("home-device-status").performClick()
+        waitForTag("home-device-sheet")
+        compose.waitForIdle()
+        compose.onNodeWithTag("device-scan").performClick()
+        compose.waitForIdle()
+        return fake.scanIds.last()
+    }
+
+    @Test fun cancellingNativePickerRestoresOneSheetAndClearsChoosePrompt() {
+        val scanId = openPanelAndScan()
+        assertEquals(listOf(scanId), fake.scanIds)
+        deliverOnMain { fake.deliver(scanId) }
+        onView(withText(candidateLabel("Candidate fixture A", 0))).inRoot(isDialog()).check(matches(isDisplayed()))
+        compose.onNodeWithTag("home-device-sheet").assertDoesNotExist()
+
+        onView(withText(compose.activity.getString(R.string.action_cancel))).inRoot(isDialog()).perform(click())
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+        compose.waitForIdle()
+        waitForTag("home-device-sheet")
+        compose.waitForIdle()
+        assertNoDialogText(candidateLabel("Candidate fixture A", 0))
+        compose.onNodeWithTag("device-status").assertTextEquals(compose.activity.getString(R.string.device_disconnected))
+        compose.onNodeWithTag("device-candidate-0").assertDoesNotExist()
+        assertEquals(1, fake.scanIds.size)
+        assertTrue(fake.connectedAddresses.isEmpty())
+        assertEquals(0, fake.disconnectCalls)
+        assertEquals(0, fake.connectSavedCalls)
+    }
+
+    @Test fun selectingCandidateRestoresSheetOnceAndConnectsExactlyOnce() {
+        val scanId = openPanelAndScan()
+        deliverOnMain { fake.deliver(scanId) }
+        onView(withText(candidateLabel("Candidate fixture B", 1))).inRoot(isDialog()).check(matches(isDisplayed()))
+        onView(withText(candidateLabel("Candidate fixture B", 1))).inRoot(isDialog()).perform(click())
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+        compose.waitForIdle()
+        waitForTag("home-device-sheet")
+        compose.waitForIdle()
+        assertNoDialogText(candidateLabel("Candidate fixture B", 1))
+        compose.onNodeWithText(compose.activity.getString(R.string.ble_connecting)).assertIsDisplayed()
+        assertEquals(listOf("fixture-address-1"), fake.connectedAddresses)
+        assertEquals(1, fake.scanIds.size)
+        assertEquals(0, fake.disconnectCalls)
+        assertEquals(0, fake.connectSavedCalls)
+    }
+
+    @Test fun closedSheetThenHistoryStoresCandidatesWithoutPickerAndRestoresThemOnDemand() {
+        val scanId = openPanelAndScan()
+        compose.onNodeWithTag("home-device-sheet-close").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("home-device-sheet").assertDoesNotExist()
+
+        compose.onNodeWithContentDescription(compose.activity.getString(R.string.home_measurement_history)).performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText(compose.activity.getString(R.string.home_measurement_history)).assertIsDisplayed()
+
+        deliverOnMain { fake.deliver(scanId) }
+        assertNoDialogText("Candidate fixture A")
+        compose.onNodeWithTag("home-device-sheet").assertDoesNotExist()
+
+        compose.onNodeWithText(compose.activity.getString(R.string.annotation_back)).performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("home-device-sheet").assertDoesNotExist()
+        compose.onNodeWithText(compose.activity.getString(R.string.home_device_awaiting_choice)).assertIsDisplayed()
+
+        compose.onNodeWithTag("home-device-status").performClick()
+        waitForTag("home-device-sheet")
+        compose.waitForIdle()
+        waitForTag("device-candidate-0")
+        waitForTag("device-candidate-1")
+        compose.onNodeWithText(candidateLabel("Candidate fixture A", 0)).assertIsDisplayed()
+        compose.onNodeWithTag("device-candidate-1").performClick()
+        compose.waitForIdle()
+        assertEquals(listOf("fixture-address-1"), fake.connectedAddresses)
+        assertEquals(1, fake.scanIds.size)
+        assertEquals(0, fake.disconnectCalls)
+        assertEquals(0, fake.connectSavedCalls)
+    }
+
+    @Test fun backgroundAndDestroyDoNotPresentLateCandidates() {
+        val scanId = openPanelAndScan()
+        withPausedActivity(compose.activityRule.scenario) {
+            InstrumentationRegistry.getInstrumentation().runOnMainSync { fake.deliver(scanId) }
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+        }
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+        compose.waitForIdle()
+        compose.waitUntil(timeoutMillis = 5_000) {
+            compose.activityRule.scenario.state == Lifecycle.State.RESUMED
+        }
+        assertNoDialogText(candidateLabel("Candidate fixture A", 0))
+        compose.onNodeWithTag("home-device-sheet").assertDoesNotExist()
+        compose.onNodeWithText(compose.activity.getString(R.string.home_device_awaiting_choice)).assertIsDisplayed()
+        compose.onNodeWithTag("home-device-status").performClick()
+        waitForTag("home-device-sheet")
+        compose.waitForIdle()
+        compose.onNodeWithTag("device-candidate-0").assertExists()
+        compose.onNodeWithTag("home-device-sheet-close").performClick()
+        compose.waitForIdle()
+
+        val secondScan = openPanelAndScan()
+        compose.activityRule.scenario.onActivity { it.finish() }
+        val deadline = android.os.SystemClock.uptimeMillis() + 5000
+        while (compose.activityRule.scenario.state != Lifecycle.State.DESTROYED &&
+            android.os.SystemClock.uptimeMillis() < deadline) {
+            android.os.SystemClock.sleep(20)
+        }
+        assertEquals(Lifecycle.State.DESTROYED, compose.activityRule.scenario.state)
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { fake.deliver(secondScan) }
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+        assertEquals(0, fake.connectedAddresses.size)
+        assertEquals(2, fake.scanIds.size)
+        assertEquals(0, fake.disconnectCalls)
+    }
+
+    @Test fun staleCandidateCallbackCannotOverwriteNewScanAndSelection() {
+        val first = openPanelAndScan()
+        compose.onNodeWithTag("device-scan").performClick()
+        compose.waitForIdle()
+        val second = fake.scanIds.last()
+        assertTrue(second != first)
+        assertEquals(2, fake.scanIds.size)
+        deliverOnMain { fake.deliver(first, listOf("Old candidate fixture")) }
+        assertNoDialogText(candidateLabel("Old candidate fixture", 0))
+        waitForTag("home-device-sheet")
+        compose.onNodeWithTag("device-candidate-0").assertDoesNotExist()
+        compose.onNodeWithText(compose.activity.getString(R.string.home_device_scanning)).assertIsDisplayed()
+
+        deliverOnMain { fake.deliver(second, listOf("New candidate fixture")) }
+        onView(withText(candidateLabel("New candidate fixture", 0))).inRoot(isDialog()).check(matches(isDisplayed()))
+        onView(withText(candidateLabel("New candidate fixture", 0))).inRoot(isDialog()).perform(click())
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+        compose.waitForIdle()
+        waitForTag("home-device-sheet")
+        compose.waitForIdle()
+        assertEquals(listOf("fixture-address-0"), fake.connectedAddresses)
+        assertEquals(2, fake.scanIds.size)
+        assertEquals(0, fake.disconnectCalls)
+    }
+
+    @Test fun matchedSavedDeviceEndsScanRoundAndShowsConnectingWithoutPicker() {
+        val scanId = openPanelAndScan()
+        deliverOnMain {
+            fake.state.value = BleManagerState(
+                transportPhase = com.example.boschlaser.shared.ble.BlePhase.CONNECTING,
+                devicePhase = com.example.boschlaser.shared.measurement.LaserDevicePhase.CONNECTING)
+            fake.matched(scanId)
+        }
+        compose.waitForIdle()
+        assertNoDialogText(candidateLabel("Candidate fixture A", 0))
+        compose.onNodeWithTag("home-device-sheet").assertExists()
+        compose.onNodeWithText(compose.activity.getString(R.string.home_device_connecting)).assertIsDisplayed()
+        assertTrue(fake.connectedAddresses.isEmpty())
+        assertEquals(1, fake.scanIds.size)
+        assertEquals(0, fake.disconnectCalls)
+    }
+}
