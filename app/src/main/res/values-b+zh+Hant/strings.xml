@@ -71,6 +71,9 @@
     <string name="project_filter_show_all">顯示全部專案</string>
     <string name="project_import_action">匯入專案</string>
     <string name="project_loading">正在載入專案…</string>
+    <string name="project_load_failed_title">無法載入專案</string>
+    <string name="project_load_failed">請檢查儲存空間後重試，現有專案不會遺失。</string>
+    <string name="project_retry">重試</string>
     <string name="project_preview">專案預覽</string>
     <string name="project_actions">更多操作</string>
     <string name="project_actions_for">「%1$s」的更多操作</string>

@@ -463,6 +463,9 @@
 "filter_show_all" = "Show all projects";
 "import_action" = "Import project";
 "loading_projects" = "Loading projects…";
+"project_load_failed_title" = "Could not load projects";
+"project_load_failed" = "Check storage and try again. Existing projects are not lost.";
+"project_retry" = "Try again";
 "project_preview" = "Project preview";
 "measurement_distance_empty" = "— mm";
 "settings_group_drawing" = "Drawing";

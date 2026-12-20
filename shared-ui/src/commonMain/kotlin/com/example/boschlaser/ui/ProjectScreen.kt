@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridScope
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -29,6 +30,8 @@ import androidx.compose.ui.unit.sp
 import kotlin.math.floor
 import kotlin.math.max
 
+enum class ProjectLoadState { LOADING, LOADED, FAILED }
+
 data class ProjectCardState(
     val id: String,
     val name: String,
@@ -47,6 +50,9 @@ data class ProjectLabels(
     val showAll: String,
     val importAction: String,
     val loading: String,
+    val loadFailedTitle: String,
+    val loadFailed: String,
+    val retry: String,
     val preview: String,
     val rename: String,
     val delete: String,
@@ -89,16 +95,37 @@ object ProjectGridPolicy {
         if (!value.isFinite() || value <= 0f) 0f else max(0f, value)
 }
 
+data class ThumbnailCrop(val left: Float, val top: Float, val width: Float, val height: Float)
+
+/** Aspect-fill center crop in source pixels; equal scale on both axes keeps circles round. */
+fun thumbnailCoverCrop(imageWidth: Float, imageHeight: Float, viewWidth: Float, viewHeight: Float): ThumbnailCrop? {
+    if (!imageWidth.isFinite() || !imageHeight.isFinite() || !viewWidth.isFinite() || !viewHeight.isFinite()) return null
+    if (imageWidth < 1f || imageHeight < 1f || viewWidth <= 0f || viewHeight <= 0f) return null
+    val imageRatio = imageWidth / imageHeight
+    val viewRatio = viewWidth / viewHeight
+    val cropWidth: Float
+    val cropHeight: Float
+    if (imageRatio > viewRatio) {
+        cropHeight = imageHeight
+        cropWidth = (imageHeight * viewRatio).coerceIn(1f, imageWidth)
+    } else {
+        cropWidth = imageWidth
+        cropHeight = (imageWidth / viewRatio).coerceIn(1f, imageHeight)
+    }
+    return ThumbnailCrop((imageWidth - cropWidth) / 2f, (imageHeight - cropHeight) / 2f, cropWidth, cropHeight)
+}
+
 /** Project summary handed to HomeScreen so the lazy grid owns the only vertical scroll surface. */
 data class HomeProjects(
     val cards: List<ProjectCardState>,
     val labels: ProjectLabels,
-    val loading: Boolean = false,
+    val loadState: ProjectLoadState = ProjectLoadState.LOADED,
     val hasAnyProjects: Boolean = cards.isNotEmpty(),
     val onOpen: (String) -> Unit = {},
     val onRename: (String) -> Unit = {},
     val onDelete: (String) -> Unit = {},
     val onExport: (String) -> Unit = {},
+    val onRetry: (() -> Unit)? = null,
     val thumbnail: @Composable (ProjectCardState) -> Unit = {},
 )
 
@@ -114,16 +141,18 @@ fun ProjectScreen(
     thumbnail: @Composable (ProjectCardState) -> Unit,
     modifier: Modifier = Modifier.fillMaxSize(),
     filter: ProjectFilter = ProjectFilter.ALL,
-    loading: Boolean = false,
+    loadState: ProjectLoadState = ProjectLoadState.LOADED,
     hasAnyProjects: Boolean = projects.isNotEmpty(),
     onFilterChange: ((ProjectFilter) -> Unit)? = null,
     onImport: (() -> Unit)? = null,
+    onRetry: (() -> Unit)? = null,
+    gridState: LazyGridState = rememberLazyGridState(),
 ) {
-    ProjectGrid(modifier, filter) {
+    ProjectGrid(modifier, filter, gridState) {
         projectGridItems(
             projects = projects,
             labels = labels,
-            loading = loading,
+            loadState = loadState,
             hasAnyProjects = hasAnyProjects,
             filter = filter,
             onOpen = onOpen,
@@ -133,6 +162,7 @@ fun ProjectScreen(
             thumbnail = thumbnail,
             onFilterChange = onFilterChange,
             onImport = onImport,
+            onRetry = onRetry,
         )
     }
 }
@@ -142,12 +172,12 @@ fun ProjectScreen(
 internal fun ProjectGrid(
     modifier: Modifier,
     filter: ProjectFilter,
+    gridState: LazyGridState = rememberLazyGridState(),
     gridContent: LazyGridScope.() -> Unit,
 ) {
     val density = LocalDensity.current
     BoxWithConstraints(modifier) {
         val columns = ProjectGridPolicy.columns(maxWidth.value, density.fontScale)
-        val gridState = rememberLazyGridState()
         var scrollFilter by rememberSaveable { mutableStateOf(filter.name) }
         LaunchedEffect(filter) {
             if (scrollFilter != filter.name) {
@@ -180,7 +210,7 @@ internal fun LazyGridScope.fullSpanItem(key: Any, content: @Composable () -> Uni
 internal fun LazyGridScope.projectGridItems(
     projects: List<ProjectCardState>,
     labels: ProjectLabels,
-    loading: Boolean,
+    loadState: ProjectLoadState,
     hasAnyProjects: Boolean,
     filter: ProjectFilter,
     onOpen: (String) -> Unit,
@@ -190,9 +220,20 @@ internal fun LazyGridScope.projectGridItems(
     thumbnail: @Composable (ProjectCardState) -> Unit,
     onFilterChange: ((ProjectFilter) -> Unit)?,
     onImport: (() -> Unit)?,
+    onRetry: (() -> Unit)? = null,
 ) {
     when {
-        loading -> fullSpanItem("projects-loading") { ProjectLoadingState(labels.loading) }
+        loadState == ProjectLoadState.LOADING -> fullSpanItem("projects-loading") { ProjectLoadingState(labels.loading) }
+        projects.isEmpty() && loadState == ProjectLoadState.FAILED -> fullSpanItem("projects-failed") {
+            val retry = labels.retry.takeIf { onRetry != null && it.isNotBlank() }
+            ProjectEmptyState(
+                icon = "placeholder",
+                title = labels.loadFailedTitle,
+                message = labels.loadFailed,
+                actionLabel = retry,
+                onAction = retry?.let { onRetry },
+            )
+        }
         projects.isEmpty() -> fullSpanItem("projects-empty") {
             val allEmpty = !hasAnyProjects || filter == ProjectFilter.ALL
             val icon = when {
@@ -240,24 +281,23 @@ private fun ProjectCard(
         border = BorderStroke(1.dp, UiTokens.CardBorder),
         shadowElevation = 0.dp,
     ) {
-        Column(Modifier.fillMaxWidth()) {
-            Box(
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val thumbnailHeight = maxWidth * 3f / 4f
+            // The whole card body is one accessible open action; the image is decorative (no duplicate name reading).
+            Column(
                 Modifier.fillMaxWidth()
-                    .aspectRatio(4f / 3f)
-                    .background(UiTokens.CardPlaceholder)
                     .clickable { onOpen(project.id) }
-                    .testTag("project-thumbnail-${project.id}")
-                    .semantics { contentDescription = labels.preview },
-            ) { thumbnail(project) }
-            Row(
-                Modifier.fillMaxWidth().padding(start = UiTokens.Spacing.medium, end = 0.dp, top = 4.dp),
-                verticalAlignment = Alignment.Top,
+                    .semantics(mergeDescendants = true) { }
+                    .testTag("project-card-open-${project.id}"),
             ) {
+                Box(
+                    Modifier.fillMaxWidth()
+                        .aspectRatio(4f / 3f)
+                        .background(UiTokens.CardPlaceholder)
+                        .testTag("project-thumbnail-${project.id}"),
+                ) { thumbnail(project) }
                 Column(
-                    Modifier.weight(1f)
-                        .clickable { onOpen(project.id) }
-                        .testTag("project-card-open-${project.id}")
-                        .padding(top = 6.dp, bottom = 4.dp, end = 4.dp),
+                    Modifier.fillMaxWidth().padding(start = UiTokens.Spacing.medium, end = 48.dp, top = 10.dp),
                 ) {
                     Text(
                         project.name,
@@ -279,47 +319,49 @@ private fun ProjectCard(
                         color = UiTokens.SecondaryText,
                     )
                 }
-                Box {
-                    IconButton(
-                        onClick = { menuOpen = true },
-                        modifier = Modifier.size(UiTokens.Sizes.touchTarget)
-                            .testTag("project-menu-${project.id}")
-                            .semantics { contentDescription = labels.moreDescription(project.name) },
-                    ) {
-                        DrawingIcon("more_vert", Modifier.size(UiTokens.Sizes.iconMedium), tint = UiTokens.SecondaryText)
-                    }
-                    DropdownMenu(menuOpen, onDismissRequest = { menuOpen = false }) {
-                        DropdownMenuItem(text = { Text(labels.rename) }, onClick = {
-                            menuOpen = false
-                            onRename(project.id)
-                        })
-                        DropdownMenuItem(text = { Text(labels.delete) }, onClick = {
-                            menuOpen = false
-                            onDelete(project.id)
-                        })
-                        DropdownMenuItem(text = { Text(labels.export) }, onClick = {
-                            menuOpen = false
-                            onExport(project.id)
-                        })
-                    }
-                }
-            }
-            val hasSketch = project.hasSketch
-            val hasPhoto = project.photoAssetIds.isNotEmpty()
-            if (hasSketch || hasPhoto) {
-                FlowRow(
-                    Modifier.fillMaxWidth()
-                        .clickable { onOpen(project.id) }
-                        .padding(
+                val hasSketch = project.hasSketch
+                val hasPhoto = project.photoAssetIds.isNotEmpty()
+                if (hasSketch || hasPhoto) {
+                    FlowRow(
+                        Modifier.fillMaxWidth().padding(
                             start = UiTokens.Spacing.medium,
                             end = UiTokens.Spacing.medium,
+                            top = 6.dp,
                             bottom = 10.dp,
                         ),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        if (hasSketch) ProjectTypeBadge("room", labels.sketchBadge)
+                        if (hasPhoto) ProjectTypeBadge("photo", labels.photoBadge)
+                    }
+                } else {
+                    Spacer(Modifier.height(10.dp))
+                }
+            }
+            // The menu is a separate per-project control and never triggers open.
+            Box(Modifier.align(Alignment.TopEnd).padding(top = thumbnailHeight)) {
+                IconButton(
+                    onClick = { menuOpen = true },
+                    modifier = Modifier.size(UiTokens.Sizes.touchTarget)
+                        .testTag("project-menu-${project.id}")
+                        .semantics { contentDescription = labels.moreDescription(project.name) },
                 ) {
-                    if (hasSketch) ProjectTypeBadge("room", labels.sketchBadge)
-                    if (hasPhoto) ProjectTypeBadge("photo", labels.photoBadge)
+                    DrawingIcon("more_vert", Modifier.size(UiTokens.Sizes.iconMedium), tint = UiTokens.SecondaryText)
+                }
+                DropdownMenu(menuOpen, onDismissRequest = { menuOpen = false }) {
+                    DropdownMenuItem(text = { Text(labels.rename) }, onClick = {
+                        menuOpen = false
+                        onRename(project.id)
+                    })
+                    DropdownMenuItem(text = { Text(labels.delete) }, onClick = {
+                        menuOpen = false
+                        onDelete(project.id)
+                    })
+                    DropdownMenuItem(text = { Text(labels.export) }, onClick = {
+                        menuOpen = false
+                        onExport(project.id)
+                    })
                 }
             }
         }

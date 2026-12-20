@@ -3,6 +3,7 @@
 package com.example.boschlaser.ui
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -36,8 +37,10 @@ fun MainViewController(): UIViewController {
 private fun IosApplication(platform: IosPlatform, services: IosAppServices) {
     val store = services.store
     val scope = rememberCoroutineScope()
+    // Kept above route switches so returning from a project or the history page keeps the grid position.
+    val homeGridState = rememberLazyGridState()
     var projects by remember { mutableStateOf<List<Project>>(emptyList()) }
-    var projectsLoaded by remember { mutableStateOf(false) }
+    var loadState by remember { mutableStateOf(ProjectLoadState.LOADING) }
     var current by remember { mutableStateOf<Project?>(null) }
     var route by remember { mutableStateOf("home") }
     var photo by remember { mutableStateOf<String?>(null) }
@@ -54,7 +57,17 @@ private fun IosApplication(platform: IosPlatform, services: IosAppServices) {
     var appSettings by remember { mutableStateOf(false) }
     var languageChooser by remember { mutableStateOf(false) }
     var working by remember { mutableStateOf(false) }
-    suspend fun reload() { projects = withContext(Dispatchers.Default) { store.list() } }
+    suspend fun reload() {
+        try {
+            projects = withContext(Dispatchers.Default) { store.list() }
+            loadState = ProjectLoadState.LOADED
+        } catch (cancelled: CancellationException) { throw cancelled }
+        catch (failure: Exception) {
+            // Existing data stays visible on a later refresh failure; only the initial read becomes a failure state.
+            if (loadState != ProjectLoadState.LOADED) loadState = ProjectLoadState.FAILED
+            throw failure
+        }
+    }
     fun work(action: suspend () -> Unit) { scope.launch {
         working = true
         try { action() } catch (cancelled: CancellationException) { throw cancelled }
@@ -66,7 +79,7 @@ private fun IosApplication(platform: IosPlatform, services: IosAppServices) {
         try { reload() }
         catch (cancelled: CancellationException) { throw cancelled }
         catch (_: Exception) { error = label("operation_failed") }
-        finally { projectsLoaded = true; working = false }
+        finally { working = false }
     }
     fun save(close: Boolean, action: suspend () -> Project) {
         services.persist(action) { updated ->
@@ -176,7 +189,10 @@ private fun IosApplication(platform: IosPlatform, services: IosAppServices) {
                         emptyPhotoTitle = label("empty_projects_photo_title"),
                         emptyPhoto = label("empty_projects_photo"),
                         showAll = label("filter_show_all"), importAction = label("import_action"),
-                        loading = label("loading_projects"), preview = label("project_preview"),
+                        loading = label("loading_projects"),
+                        loadFailedTitle = label("project_load_failed_title"),
+                        loadFailed = label("project_load_failed"), retry = label("project_retry"),
+                        preview = label("project_preview"),
                         rename = label("rename"), delete = label("delete"),
                         export = label("export_project"), more = label("actions"),
                         moreFor = label("project_more_for"), sketchBadge = label("badge_sketch"),
@@ -221,7 +237,7 @@ private fun IosApplication(platform: IosPlatform, services: IosAppServices) {
                         projects = HomeProjects(
                             cards = cards,
                             labels = projectLabels,
-                            loading = !projectsLoaded,
+                            loadState = loadState,
                             hasAnyProjects = projects.isNotEmpty(),
                             onOpen = { id ->
                                 deviceExpanded = false
@@ -240,10 +256,12 @@ private fun IosApplication(platform: IosPlatform, services: IosAppServices) {
                             onRename = { id -> deviceExpanded = false; name = projects.first { it.manifest.projectId == id }.manifest.name; naming = id },
                             onDelete = { deviceExpanded = false; deleting = it },
                             onExport = { id -> work { platform.share(withContext(Dispatchers.Default) { store.export(store.load(id)) }, "lsk") } },
+                            onRetry = { loadState = ProjectLoadState.LOADING; work { reload() } },
                             thumbnail = { card -> projects.firstOrNull { it.manifest.projectId == card.id }?.let { IosProjectThumbnail(it, store) } },
                         ),
                         device = { IosDevicePanel(services, presentation) },
                         deviceIcon = { DrawingIcon("device") },
+                        gridState = homeGridState,
                     )
                 }
             }

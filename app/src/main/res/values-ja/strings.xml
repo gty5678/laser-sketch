@@ -71,6 +71,9 @@
     <string name="project_filter_show_all">すべてのプロジェクトを表示</string>
     <string name="project_import_action">プロジェクトをインポート</string>
     <string name="project_loading">プロジェクトを読み込み中…</string>
+    <string name="project_load_failed_title">プロジェクトを読み込めませんでした</string>
+    <string name="project_load_failed">ストレージを確認して再試行してください。既存のプロジェクトは失われません。</string>
+    <string name="project_retry">再試行</string>
     <string name="project_preview">プロジェクトのプレビュー</string>
     <string name="project_actions">その他の操作</string>
     <string name="project_actions_for">「%1$s」のその他の操作</string>

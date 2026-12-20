@@ -463,6 +463,9 @@
 "filter_show_all" = "すべてのプロジェクトを表示";
 "import_action" = "プロジェクトをインポート";
 "loading_projects" = "プロジェクトを読み込み中…";
+"project_load_failed_title" = "プロジェクトを読み込めませんでした";
+"project_load_failed" = "ストレージを確認して再試行してください。既存のプロジェクトは失われません。";
+"project_retry" = "再試行";
 "project_preview" = "プロジェクトのプレビュー";
 "measurement_distance_empty" = "— mm";
 "settings_group_drawing" = "作図";

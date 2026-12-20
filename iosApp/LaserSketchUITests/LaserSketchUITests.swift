@@ -66,6 +66,15 @@ final class LaserSketchUITests: XCTestCase {
         let keyboardIntroduction = app.buttons["Continue"]
         if keyboardIntroduction.waitForExistence(timeout: 2) { keyboardIntroduction.tap() }
         field.typeText(name)
+        for _ in 0..<15 where field.label != name { Thread.sleep(forTimeInterval: 0.2) }
+        if field.label != name && !button("Apply").isEnabled {
+            // A fresh simulator can drop the first keystrokes while its keyboard takes focus; retry only when empty.
+            let introduction = app.buttons["Continue"]
+            if introduction.waitForExistence(timeout: 1) { introduction.tap() }
+            field.tap()
+            field.typeText(name)
+            for _ in 0..<15 where field.label != name { Thread.sleep(forTimeInterval: 0.2) }
+        }
         XCTAssertEqual(field.label, name)
         button("Apply").tap()
         XCTAssertTrue(button("More actions").waitForExistence(timeout: 10))
@@ -261,6 +270,14 @@ final class LaserSketchUITests: XCTestCase {
         XCTAssertFalse(button("Decoration").exists)
     }
 
+    private func projectCard(named name: String) -> XCUIElement {
+        // The whole card is one accessible open action; its label starts with the localized project name.
+        app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label == %@ OR label BEGINSWITH %@ OR label BEGINSWITH %@ OR label BEGINSWITH %@",
+                                  name, name + ",", name + "\n", name + " "))
+            .firstMatch
+    }
+
     func testMultipleProjectsScrollVerticallyAndMenuTargetsStableProject() throws {
         for index in 1...6 {
             let name = "Grid project \(index)"
@@ -268,11 +285,17 @@ final class LaserSketchUITests: XCTestCase {
             button("Save and close").tap()
             XCTAssertTrue(button("Back").waitForExistence(timeout: 10))
             button("Back").tap()
-            XCTAssertTrue(app.staticTexts[name].waitForExistence(timeout: 10))
+            XCTAssertTrue(projectCard(named: name).waitForExistence(timeout: 10))
         }
         // Newest projects sort first; the lazy grid only composes cards near the viewport.
-        let oldest = app.staticTexts["Grid project 1"]
+        let oldest = projectCard(named: "Grid project 1")
         for _ in 0..<6 where !oldest.exists { app.swipeUp() }
+        XCTAssertTrue(oldest.waitForExistence(timeout: 5))
+        XCTAssertTrue(oldest.isHittable)
+        // Leaving for a project and returning restores the scrolled grid without jumping to the top.
+        oldest.tap()
+        XCTAssertTrue(button("Back").waitForExistence(timeout: 10))
+        button("Back").tap()
         XCTAssertTrue(oldest.waitForExistence(timeout: 5))
         XCTAssertTrue(oldest.isHittable)
 
@@ -280,17 +303,50 @@ final class LaserSketchUITests: XCTestCase {
         XCTAssertTrue(menu.waitForExistence(timeout: 5))
         menu.tap()
         XCTAssertTrue(button("Delete").waitForExistence(timeout: 5))
+        // Opening the menu and cancelling must not open the card or delete anything.
         button("Delete").tap()
         XCTAssertTrue(app.staticTexts["Delete this project and its photos? This cannot be undone."].waitForExistence(timeout: 5))
+        button("Cancel").tap()
+        XCTAssertTrue(oldest.waitForExistence(timeout: 5))
+        XCTAssertTrue(menu.waitForExistence(timeout: 5))
         let deleteButtons = app.buttons.matching(NSPredicate(format: "label == 'Delete'"))
+        menu.tap()
+        XCTAssertTrue(button("Delete").waitForExistence(timeout: 5))
+        button("Delete").tap()
+        XCTAssertTrue(app.staticTexts["Delete this project and its photos? This cannot be undone."].waitForExistence(timeout: 5))
         XCTAssertGreaterThanOrEqual(deleteButtons.count, 1)
         deleteButtons.element(boundBy: deleteButtons.count - 1).tap()
         XCTAssertTrue(oldest.waitForNonExistence(timeout: 10))
 
-        let newest = app.staticTexts["Grid project 6"]
+        let newest = projectCard(named: "Grid project 6")
         for _ in 0..<6 where !newest.exists { app.swipeDown() }
         XCTAssertTrue(newest.waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["Grid project 2"].exists || app.staticTexts["Grid project 5"].exists)
+        XCTAssertTrue(projectCard(named: "Grid project 2").exists || projectCard(named: "Grid project 5").exists)
+    }
+
+    func testEmptyLibraryAndFilteredEmptyStateUseControlNames() throws {
+        // A fresh library shows the real empty state, not a fake card or a loading label.
+        XCTAssertTrue(app.staticTexts["No projects yet"].waitForExistence(timeout: 15))
+        XCTAssertFalse(app.staticTexts["Loading projects…"].exists)
+        XCTAssertTrue(button("Import project").waitForExistence(timeout: 5))
+        XCTAssertTrue(button("New sketch").exists)
+        XCTAssertTrue(button("Add photo").exists)
+
+        let longName = "Long project name 0123456789 0123456789"
+        createSketch(named: longName)
+        button("Save and close").tap()
+        XCTAssertTrue(button("Back").waitForExistence(timeout: 10))
+        button("Back").tap()
+        XCTAssertTrue(projectCard(named: longName).waitForExistence(timeout: 10))
+
+        // A sketch-only library filtered by Photos explains what is missing and offers one-tap Show all.
+        button("Photos").tap()
+        XCTAssertTrue(app.staticTexts["No photo annotations"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["No projects yet"].exists)
+        let showAll = button("Show all projects")
+        XCTAssertTrue(showAll.waitForExistence(timeout: 5))
+        showAll.tap()
+        XCTAssertTrue(projectCard(named: longName).waitForExistence(timeout: 5))
     }
 
     func testHomeLanguageSwitchAndPersistence() throws {
@@ -315,7 +371,7 @@ final class LaserSketchUITests: XCTestCase {
             app.terminate()
             app.launch()
             XCTAssertTrue(button(newSketch).waitForExistence(timeout: 10))
-            XCTAssertTrue(app.staticTexts["iOS regression"].exists)
+            XCTAssertTrue(projectCard(named: "iOS regression").exists)
             language = newLanguage
             settings = newSettings
         }
@@ -412,10 +468,10 @@ final class LaserSketchUITests: XCTestCase {
         button("Save and close").tap()
         XCTAssertTrue(button("Floor sketch").waitForExistence(timeout: 10))
         button("Back").tap()
-        XCTAssertTrue(app.staticTexts["iOS regression"].waitForExistence(timeout: 10))
+        XCTAssertTrue(projectCard(named: "iOS regression").waitForExistence(timeout: 10))
         app.terminate()
         app.launch()
-        let project = app.staticTexts["iOS regression"]
+        let project = projectCard(named: "iOS regression")
         XCTAssertTrue(project.waitForExistence(timeout: 10))
         project.tap()
         button("Floor sketch").tap()
@@ -617,7 +673,7 @@ final class LaserSketchUITests: XCTestCase {
         XCTAssertTrue(button("Photo 1").waitForExistence(timeout: 5))
         app.terminate()
         app.launch()
-        let project = app.staticTexts["Photo annotations"]
+        let project = projectCard(named: "Photo annotations")
         XCTAssertTrue(project.waitForExistence(timeout: 10))
         project.tap()
         button("Photo 1").tap()
@@ -655,7 +711,7 @@ final class LaserSketchUITests: XCTestCase {
         button("Back").tap()
         app.terminate()
         app.launch()
-        XCTAssertTrue(app.staticTexts["跨平台样本"].firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(projectCard(named: "跨平台样本").waitForExistence(timeout: 10))
         let attachment = XCTAttachment(screenshot: app.screenshot())
         attachment.name = "Imported Android project survives restart"
         attachment.lifetime = .keepAlways

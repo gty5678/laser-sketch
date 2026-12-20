@@ -33,7 +33,7 @@
 "photo_project" = "照片標註";
 "photo_number" = "照片 %s";
 "export_project" = "匯出工程";
-"import_project" = "匯入工程";
+"import_project" = "匯入專案";
 "import_error" = "無法匯入工程，請檢查檔案格式或大小。";
 "operation_failed" = "操作未完成，請檢查檔案或裝置後重試。";
 "photo_error" = "無法處理圖片或儲存相簿，請檢查照片格式或相簿許可權。";
@@ -463,6 +463,9 @@
 "filter_show_all" = "顯示全部專案";
 "import_action" = "匯入專案";
 "loading_projects" = "正在載入專案…";
+"project_load_failed_title" = "無法載入專案";
+"project_load_failed" = "請檢查儲存空間後重試，現有專案不會遺失。";
+"project_retry" = "重試";
 "project_preview" = "專案預覽";
 "measurement_distance_empty" = "— mm";
 "settings_group_drawing" = "繪圖";

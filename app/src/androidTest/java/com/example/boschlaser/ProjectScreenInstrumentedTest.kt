@@ -4,9 +4,14 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
@@ -14,10 +19,13 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.example.boschlaser.ui.ProjectCardState
 import com.example.boschlaser.ui.ProjectFilter
 import com.example.boschlaser.ui.ProjectLabels
+import com.example.boschlaser.ui.ProjectLoadState
 import com.example.boschlaser.ui.ProjectScreen
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -38,6 +46,9 @@ class ProjectScreenInstrumentedTest {
         showAll = "Show all fixture",
         importAction = "Import fixture",
         loading = "Loading fixture",
+        loadFailedTitle = "Load failed fixture",
+        loadFailed = "Load failed message fixture",
+        retry = "Retry fixture",
         preview = "Preview fixture",
         rename = "Rename",
         delete = "Delete",
@@ -246,11 +257,254 @@ class ProjectScreenInstrumentedTest {
 
     @Test fun loadingStateDoesNotPretendTheLibraryIsEmpty() {
         compose.setContent {
-            MaterialTheme { ProjectScreen(emptyList(), labels, {}, {}, {}, {}, {}, loading = true) }
+            MaterialTheme { ProjectScreen(emptyList(), labels, {}, {}, {}, {}, {}, loadState = ProjectLoadState.LOADING) }
         }
         compose.onNodeWithTag("projects-loading").assertIsDisplayed()
         compose.onNodeWithText(labels.loading).assertIsDisplayed()
         compose.onNodeWithText(labels.emptyTitle).assertDoesNotExist()
+    }
+
+    @Test fun realVerticalSwipeReachesFourteenthProjectAndGridOnlyScrollsVertically() {
+        val composed = mutableSetOf<String>()
+        var opened: String? = null
+        compose.setContent {
+            MaterialTheme {
+                ProjectScreen(
+                    (1..14).map { ProjectCardState("$it", "Project $it", "Time", hasSketch = true) },
+                    labels, { opened = it }, {}, {}, {}, { composed += it.id },
+                    modifier = Modifier.requiredSize(360.dp, 420.dp),
+                )
+            }
+        }
+        val grid = compose.onNodeWithTag("project-grid")
+        val semantics = grid.fetchSemanticsNode().config
+        assertNotNull("Main region must expose vertical scrolling",
+            semantics.getOrNull(SemanticsProperties.VerticalScrollAxisRange))
+        assertFalse("Main region must not expose a second horizontal scroll axis",
+            semantics.contains(SemanticsProperties.HorizontalScrollAxisRange))
+        compose.onNodeWithText("Project 1").assertIsDisplayed()
+        compose.waitForIdle()
+        compose.runOnIdle { assertFalse("14" in composed) }
+        // Drive the real vertical gesture instead of performScrollToIndex.
+        repeat(30) {
+            if (compose.onAllNodesWithText("Project 14").fetchSemanticsNodes().isNotEmpty()) return@repeat
+            grid.performTouchInput { swipeUp() }
+            compose.waitForIdle()
+        }
+        compose.onNodeWithText("Project 14").assertIsDisplayed().performClick()
+        compose.runOnIdle { assertEquals("14", opened) }
+        // Returning to the first project also works with the real downward gesture.
+        repeat(30) {
+            if (compose.onAllNodesWithText("Project 1").fetchSemanticsNodes().isNotEmpty()) return@repeat
+            grid.performTouchInput { swipeDown() }
+            compose.waitForIdle()
+        }
+        compose.onNodeWithText("Project 1").assertIsDisplayed()
+    }
+
+    @Test fun thousandItemCatalogStaysLazyAndRequestsOnlyVisibleThumbnails() {
+        val composed = mutableSetOf<String>()
+        var opened: String? = null
+        compose.setContent {
+            MaterialTheme {
+                ProjectScreen(
+                    (1..1000).map { ProjectCardState("id-$it", "Project $it", "Time", hasSketch = it % 2 == 0) },
+                    labels, { opened = it }, {}, {}, {}, { composed += it.id },
+                    modifier = Modifier.requiredSize(390.dp, 600.dp),
+                )
+            }
+        }
+        val grid = compose.onNodeWithTag("project-grid")
+        compose.onNodeWithText("Project 1").assertIsDisplayed()
+        compose.waitForIdle()
+        compose.runOnIdle {
+            assertTrue("Only visible cards compose, got ${composed.size}", composed.size < 60)
+            assertFalse("id-1000" in composed)
+        }
+        repeat(3) {
+            grid.performTouchInput { swipeUp() }
+            compose.waitForIdle()
+        }
+        compose.runOnIdle {
+            assertTrue("Thumbnail requests stay bounded, got ${composed.size}", composed.size < 120)
+            assertFalse("Composition is not a full catalog scan", composed.size >= 1000)
+            assertFalse("id-1000" in composed)
+        }
+        grid.performScrollToIndex(999)
+        compose.onNodeWithText("Project 1000").assertIsDisplayed().performClick()
+        compose.runOnIdle {
+            assertEquals("id-1000", opened)
+            assertTrue("Even after jumping, not every project composes/requests a thumbnail", composed.size < 1000)
+        }
+    }
+
+    @Test fun failedInitialLoadOffersRetryWithoutPretendingTheLibraryIsEmpty() {
+        var retries = 0
+        compose.setContent {
+            MaterialTheme {
+                ProjectScreen(
+                    emptyList(), labels, {}, {}, {}, {}, {},
+                    loadState = ProjectLoadState.FAILED,
+                    onRetry = { retries++ },
+                    onImport = {},
+                )
+            }
+        }
+        compose.onNodeWithText(labels.loadFailedTitle).assertIsDisplayed()
+        compose.onNodeWithText(labels.loadFailed).assertIsDisplayed()
+        compose.onNodeWithText(labels.emptyTitle).assertDoesNotExist()
+        compose.onNodeWithTag("projects-loading").assertDoesNotExist()
+        compose.onNodeWithText(labels.retry).assertIsDisplayed().performClick()
+        compose.runOnIdle { assertEquals(1, retries) }
+    }
+
+    @Test fun filterSwitchReturnsToTopWhileSameFilterRecompositionKeepsPosition() {
+        val filter = mutableStateOf(ProjectFilter.ALL)
+        val page = mutableStateOf(1)
+        val all = (1..14).map { ProjectCardState("$it", "Project $it", "Time", hasSketch = true) }
+        lateinit var gridState: LazyGridState
+        compose.setContent {
+            MaterialTheme {
+                gridState = rememberLazyGridState()
+                val cards = remember(filter.value, page.value) {
+                    when (filter.value) {
+                        ProjectFilter.ALL -> all
+                        ProjectFilter.SKETCH -> all.filter { card -> (card.id.toIntOrNull() ?: 0) <= 9 }
+                        ProjectFilter.PHOTO -> emptyList()
+                    }
+                }
+                ProjectScreen(
+                    cards, labels, {}, {}, {}, {}, {},
+                    modifier = Modifier.requiredSize(360.dp, 420.dp),
+                    filter = filter.value,
+                    hasAnyProjects = true,
+                    onFilterChange = { filter.value = it },
+                    gridState = gridState,
+                )
+            }
+        }
+        compose.onNodeWithTag("project-grid").performScrollToIndex(10)
+        compose.waitForIdle()
+        compose.runOnIdle { assertTrue(gridState.firstVisibleItemIndex > 0) }
+        val indexBefore = gridState.firstVisibleItemIndex
+        // Same-filter data refresh (for example a reading arrival) must not jump to the top.
+        compose.runOnIdle { page.value = 2 }
+        compose.waitForIdle()
+        compose.runOnIdle { assertEquals(indexBefore, gridState.firstVisibleItemIndex) }
+
+        // Changing the filter resets the grid to its first row.
+        compose.runOnIdle { filter.value = ProjectFilter.SKETCH }
+        compose.waitForIdle()
+        compose.runOnIdle { assertEquals(0, gridState.firstVisibleItemIndex) }
+
+        // Returning to ALL also starts at the top even though the grid state was scrolled earlier.
+        compose.onNodeWithTag("project-grid").performScrollToIndex(5)
+        compose.waitForIdle()
+        compose.runOnIdle { filter.value = ProjectFilter.ALL }
+        compose.waitForIdle()
+        compose.runOnIdle { assertEquals(0, gridState.firstVisibleItemIndex) }
+    }
+
+    @Test fun hoistedGridStateRestoresAfterHostScreenReturns() {
+        val showGrid = mutableStateOf(true)
+        lateinit var gridState: LazyGridState
+        compose.setContent {
+            MaterialTheme {
+                gridState = rememberLazyGridState()
+                if (showGrid.value) {
+                    ProjectScreen(
+                        (1..14).map { ProjectCardState("$it", "Project $it", "Time", hasSketch = true) },
+                        labels, {}, {}, {}, {}, {},
+                        modifier = Modifier.requiredSize(360.dp, 420.dp),
+                        gridState = gridState,
+                    )
+                } else {
+                    Box(Modifier.requiredSize(360.dp, 420.dp))
+                }
+            }
+        }
+        compose.onNodeWithTag("project-grid").performScrollToIndex(8)
+        compose.waitForIdle()
+        val indexBefore = gridState.firstVisibleItemIndex
+        assertTrue(indexBefore > 0)
+        compose.runOnIdle { showGrid.value = false }
+        compose.waitForIdle()
+        compose.onNodeWithTag("project-grid").assertDoesNotExist()
+        compose.runOnIdle { showGrid.value = true }
+        compose.waitForIdle()
+        compose.runOnIdle {
+            assertEquals(indexBefore, gridState.firstVisibleItemIndex)
+            assertTrue("Project 9/10 row should still be near the viewport", "9" in gridState.layoutInfo.visibleItemsInfo.map { it.key })
+        }
+    }
+
+    @Test fun cardUsesSingleOpenTargetWithDecorativeThumbnailAndNonInteractiveBadges() {
+        val actions = mutableListOf<String>()
+        compose.setContent {
+            MaterialTheme {
+                ProjectScreen(
+                    listOf(ProjectCardState("same", "Named fixture", "10:00", hasSketch = true,
+                        photoAssetIds = listOf("photo-a"))),
+                    labels, { actions += "open:$it" }, { actions += "rename:$it" }, { actions += "delete:$it" },
+                    { actions += "export:$it" }, {},
+                )
+            }
+        }
+        val card = compose.onNodeWithTag("project-card-open-same").fetchSemanticsNode()
+        val cardTexts = card.config[SemanticsProperties.Text].map { it.text }
+        assertEquals(1, cardTexts.count { it == "Named fixture" })
+        assertTrue("Sketch badge lives on the card node", labels.sketchBadge in cardTexts)
+        assertTrue("Photo badge lives on the card node", labels.photoBadge in cardTexts)
+        val thumbnail = compose.onNodeWithTag("project-thumbnail-same", useUnmergedTree = true).fetchSemanticsNode()
+        assertTrue("Decorative thumbnail must not repeat an accessible name",
+            thumbnail.config.getOrNull(SemanticsProperties.ContentDescription).isNullOrEmpty())
+        // Badges are not clickable controls: the only clickable nodes are the card and its menu.
+        val clickable = compose.onAllNodes(hasClickAction()).fetchSemanticsNodes()
+        assertEquals(2, clickable.size)
+        val menu = compose.onNodeWithTag("project-menu-same").fetchSemanticsNode()
+        assertEquals(listOf("More actions for Named fixture"),
+            menu.config[SemanticsProperties.ContentDescription])
+        assertTrue("Menu touch target must be at least 48dp", menu.size.height >= 47f && menu.size.width >= 47f)
+        compose.onNodeWithTag("project-menu-same").performClick()
+        compose.runOnIdle { assertTrue("Opening the menu must not open the card", actions.isEmpty()) }
+        compose.onNodeWithText("Delete").performClick()
+        compose.runOnIdle { assertEquals(listOf("delete:same"), actions) }
+    }
+
+    @Test fun sameNameSecondProjectDeleteAndCancelStayBoundToItsId() {
+        val cards = mutableStateOf(listOf(
+            ProjectCardState("same-a", "Same fixture", "10:00", hasSketch = true),
+            ProjectCardState("same-b", "Same fixture", "11:00", hasSketch = true),
+        ))
+        var opened: String? = null
+        var pendingDelete: String? = null
+        compose.setContent {
+            MaterialTheme {
+                ProjectScreen(
+                    cards.value, labels, { opened = it }, {}, { pendingDelete = it }, {}, {},
+                )
+            }
+        }
+        compose.onNodeWithTag("project-menu-same-b").performClick()
+        compose.onNodeWithText("Delete").performClick()
+        compose.runOnIdle {
+            assertEquals("same-b", pendingDelete)
+            assertNull("Choosing Delete must not open the project", opened)
+            assertEquals(2, cards.value.size)
+        }
+        // Cancel keeps both same-name projects untouched.
+        compose.runOnIdle { pendingDelete = null }
+        compose.waitForIdle()
+        compose.runOnIdle {
+            assertEquals(listOf("same-a", "same-b"), cards.value.map { it.id })
+            // Confirming removes only the second project; the remaining first still opens by ID.
+            cards.value = cards.value.filter { it.id != "same-b" }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithTag("project-menu-same-a").assertExists()
+        compose.onNodeWithTag("project-menu-same-b").assertDoesNotExist()
+        compose.onNodeWithTag("project-card-open-same-a").performClick()
+        compose.runOnIdle { assertEquals("same-a", opened) }
     }
 
     @Test fun androidHostObservesRenameAndDeletionFromApplicationCatalog() {

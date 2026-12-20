@@ -140,22 +140,26 @@ internal fun IosProjectThumbnail(project: Project, store: IosProjectStore) {
     val contentSketch = sketch.hasGeometry
     val assetId = if (contentSketch) null else project.annotations.keys.firstOrNull()
     if (assetId != null) {
-        val photo = key(project.manifest.projectId, project.manifest.updatedAt, "photo", assetId) {
-            produceState<ImageBitmap?>(null) {
-                value = withContext(Dispatchers.Default) {
+        // Identity key resets decoded state on content change; a layout change alone never re-decodes.
+        key(project.manifest.projectId, project.manifest.updatedAt, "photo", assetId) {
+            val slot = remember { ThumbnailSlot<ImageBitmap>() }
+            val photo by produceState<ImageBitmap?>(null) {
+                val token = slot.start()
+                val loaded = withContext(Dispatchers.Default) {
                     try { decodePhoto(store.asset(project, assetId), 512) }
                     catch (cancelled: CancellationException) { throw cancelled }
                     catch (_: Exception) { null }
                 }
-            }.value
-        }
-        val image = photo
-        if (image == null) {
-            ProjectThumbnailPlaceholder(Modifier.fillMaxSize())
-        } else {
-            Canvas(Modifier.fillMaxSize()) {
-                drawRect(Color.White)
-                drawCroppedPhoto(image)
+                if (slot.complete(token, loaded)) value = loaded
+            }
+            val image = photo
+            if (image == null) {
+                ProjectThumbnailPlaceholder(Modifier.fillMaxSize())
+            } else {
+                Canvas(Modifier.fillMaxSize()) {
+                    drawRect(Color.White)
+                    drawCroppedPhoto(image)
+                }
             }
         }
         return
@@ -175,22 +179,11 @@ internal fun IosProjectThumbnail(project: Project, store: IosProjectStore) {
 /** Aspect-fill center crop keeps project photos proportional inside every card size. */
 private fun DrawScope.drawCroppedPhoto(image: ImageBitmap) {
     if (image.width <= 0 || image.height <= 0 || size.width <= 0f || size.height <= 0f) return
-    val imageRatio = image.width.toFloat() / image.height.toFloat()
-    val viewRatio = size.width / size.height
-    val srcWidth: Int
-    val srcHeight: Int
-    if (imageRatio > viewRatio) {
-        srcHeight = image.height
-        srcWidth = (image.height * viewRatio).roundToInt().coerceIn(1, image.width)
-    } else {
-        srcWidth = image.width
-        srcHeight = (image.width / viewRatio).roundToInt().coerceIn(1, image.height)
-    }
-    val srcOffset = IntOffset((image.width - srcWidth) / 2, (image.height - srcHeight) / 2)
+    val crop = thumbnailCoverCrop(image.width.toFloat(), image.height.toFloat(), size.width, size.height) ?: return
     drawImage(
         image,
-        srcOffset = srcOffset,
-        srcSize = IntSize(srcWidth, srcHeight),
+        srcOffset = IntOffset(crop.left.roundToInt(), crop.top.roundToInt()),
+        srcSize = IntSize(crop.width.roundToInt().coerceAtLeast(1), crop.height.roundToInt().coerceAtLeast(1)),
         dstOffset = IntOffset.Zero,
         dstSize = IntSize(size.width.roundToInt().coerceAtLeast(1), size.height.roundToInt().coerceAtLeast(1)),
         filterQuality = FilterQuality.Medium,

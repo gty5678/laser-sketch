@@ -33,7 +33,7 @@
 "photo_project" = "照片标注";
 "photo_number" = "照片 %s";
 "export_project" = "导出工程";
-"import_project" = "导入工程";
+"import_project" = "导入项目";
 "import_error" = "无法导入工程，请检查文件格式或大小。";
 "operation_failed" = "操作未完成，请检查文件或设备后重试。";
 "photo_error" = "无法处理图片或保存相册，请检查照片格式或相册权限。";
@@ -463,6 +463,9 @@
 "filter_show_all" = "查看全部项目";
 "import_action" = "导入项目";
 "loading_projects" = "正在加载项目…";
+"project_load_failed_title" = "无法加载项目";
+"project_load_failed" = "请检查存储空间后重试，已有项目不会丢失。";
+"project_retry" = "重试";
 "project_preview" = "项目预览";
 "measurement_distance_empty" = "— mm";
 "settings_group_drawing" = "绘图";

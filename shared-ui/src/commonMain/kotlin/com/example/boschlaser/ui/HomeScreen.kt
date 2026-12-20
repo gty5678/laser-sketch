@@ -4,6 +4,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -94,6 +96,7 @@ fun HomeScreen(
     device: @Composable () -> Unit,
     deviceIcon: @Composable () -> Unit,
     modifier: Modifier = Modifier,
+    gridState: LazyGridState = rememberLazyGridState(),
 ) {
     Box(modifier.fillMaxSize().background(style.pageBackground)) {
         Column(Modifier.fillMaxSize().systemBarsPadding()) {
@@ -103,6 +106,7 @@ fun HomeScreen(
             ProjectGrid(
                 modifier = Modifier.fillMaxWidth().weight(1f).testTag("home-project-grid"),
                 filter = filter,
+                gridState = gridState,
             ) {
                 fullSpanItem("home-measurement") {
                     MeasurementCard(
@@ -114,13 +118,13 @@ fun HomeScreen(
                 fullSpanItem("home-projects-header") {
                     ProjectsHeader(
                         labels, style, filter, onFilterChange, onImport,
-                        showImport = projects.hasAnyProjects,
+                        showImport = projects.hasAnyProjects || projects.loadState == ProjectLoadState.FAILED,
                     )
                 }
                 projectGridItems(
                     projects = projects.cards,
                     labels = projects.labels,
-                    loading = projects.loading,
+                    loadState = projects.loadState,
                     hasAnyProjects = projects.hasAnyProjects,
                     filter = filter,
                     onOpen = projects.onOpen,
@@ -130,6 +134,7 @@ fun HomeScreen(
                     thumbnail = projects.thumbnail,
                     onFilterChange = onFilterChange,
                     onImport = onImport,
+                    onRetry = projects.onRetry,
                 )
             }
             HorizontalDivider(color = style.border)

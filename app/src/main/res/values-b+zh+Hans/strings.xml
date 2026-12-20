@@ -71,6 +71,9 @@
     <string name="project_filter_show_all">查看全部项目</string>
     <string name="project_import_action">导入项目</string>
     <string name="project_loading">正在加载项目…</string>
+    <string name="project_load_failed_title">无法加载项目</string>
+    <string name="project_load_failed">请检查存储空间后重试，已有项目不会丢失。</string>
+    <string name="project_retry">重试</string>
     <string name="project_preview">项目预览</string>
     <string name="project_actions">更多操作</string>
     <string name="project_actions_for">“%1$s”的更多操作</string>

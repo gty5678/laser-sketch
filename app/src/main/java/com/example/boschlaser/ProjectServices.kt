@@ -23,9 +23,9 @@ class ProjectServices private constructor(context: Context) {
     private val migration = AndroidLegacyProjectMigration(files, repository)
     private val service = ProjectService(repository, System::currentTimeMillis) { UUID.randomUUID().toString() }
     val projects = service.projects
-    private val loaded = MutableStateFlow(false)
-    /** True after the first migration/refresh attempt finishes, successfully or not; UI-only state. */
-    val projectsLoaded = loaded.asStateFlow()
+    private val loadState = MutableStateFlow(com.example.boschlaser.ui.ProjectLoadState.LOADING)
+    /** First-round read state, separate from catalog data; an existing catalog never falls back to it. */
+    val projectsLoadState = loadState.asStateFlow()
     private val failures = MutableStateFlow(false)
     val errors = failures.asStateFlow()
     fun acknowledgeError() { failures.value = false }
@@ -48,12 +48,12 @@ class ProjectServices private constructor(context: Context) {
                 if (!initialized) {
                     initializing = true
                     migrateLegacyProjects(); service.refresh(); initialized = true
-                    loaded.value = true
+                    loadState.value = com.example.boschlaser.ui.ProjectLoadState.LOADED
                 }
                 result.complete(action())
             } catch (failure: CancellationException) { result.cancel(failure); throw failure }
             catch (failure: Exception) {
-                if (initializing) loaded.value = true
+                if (initializing && !initialized) loadState.value = com.example.boschlaser.ui.ProjectLoadState.FAILED
                 result.completeExceptionally(failure); failures.value = true
             }
         }.isSuccess)

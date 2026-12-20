@@ -31,7 +31,7 @@ import kotlinx.coroutines.withContext
 internal data class AndroidProjectListState(
     val cards: List<ProjectCardState>,
     val entries: Map<String, ProjectCatalogEntry>,
-    val loading: Boolean,
+    val loadState: ProjectLoadState,
     val hasAnyProjects: Boolean,
 )
 
@@ -43,7 +43,7 @@ internal fun rememberAndroidProjectListState(
     updatedLabel: (Long) -> String,
 ): AndroidProjectListState {
     val catalog by services.projects.collectAsStateWithLifecycle()
-    val loaded by services.projectsLoaded.collectAsStateWithLifecycle()
+    val loadState by services.projectsLoadState.collectAsStateWithLifecycle()
     val projects = remember(catalog, filter) { projectCatalogProjection(catalog, filter) }
     val cards = projects.map { entry ->
         ProjectCardState(entry.info.id, entry.info.name, updatedLabel(entry.info.updatedAt),
@@ -52,7 +52,7 @@ internal fun rememberAndroidProjectListState(
     return AndroidProjectListState(
         cards = cards,
         entries = projects.associateBy { it.info.id },
-        loading = !loaded,
+        loadState = loadState,
         hasAnyProjects = catalog.isNotEmpty(),
     )
 }
@@ -96,7 +96,7 @@ internal fun AndroidProjectList(
         },
         modifier = modifier,
         filter = filter,
-        loading = state.loading,
+        loadState = state.loadState,
         hasAnyProjects = state.hasAnyProjects,
     )
 }
@@ -106,8 +106,10 @@ private fun PhotoProjectThumbnail(services: ProjectServices, id: String, updated
     contentKey: String) {
     val context = LocalContext.current
     val targetSize = with(LocalDensity.current) { 180.dp.roundToPx() }
+    val slot = remember(context, id, updatedAt, assetId, targetSize, contentKey) { ThumbnailSlot<Bitmap>() }
     var bitmap by remember(context, id, updatedAt, assetId, targetSize, contentKey) { mutableStateOf<Bitmap?>(null) }
     LaunchedEffect(context, id, updatedAt, assetId, targetSize, contentKey) {
+        val token = slot.start()
         var rendered: Bitmap? = null
         try {
             val (document, bytes) = services.loadPhotoPreview(id, assetId) ?: return@LaunchedEffect
@@ -116,15 +118,21 @@ private fun PhotoProjectThumbnail(services: ProjectServices, id: String, updated
                 try { rendered = renderAnnotationPreview(context, source, document, targetSize) }
                 finally { source.recycle() }
             }
-            bitmap = rendered
-            rendered = null
+            // A slow request that finishes after a newer one must not replace the newer preview.
+            if (slot.complete(token, rendered)) {
+                bitmap = rendered
+                rendered = null
+            }
         }
         catch (failure: CancellationException) { throw failure }
         catch (_: Exception) { /* A preview can be unavailable while the project remains listed. */ }
         finally { rendered?.recycle() }
     }
     DisposableEffect(context, id, updatedAt, assetId, targetSize, contentKey) {
-        onDispose { bitmap?.recycle() }
+        onDispose {
+            slot.clear()
+            bitmap?.recycle()
+        }
     }
     val current = bitmap
     if (current != null) {

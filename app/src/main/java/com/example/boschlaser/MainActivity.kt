@@ -16,6 +16,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.res.painterResource
@@ -178,6 +179,7 @@ class MainActivity : AppCompatActivity(), BoschBleManager.Listener {
     override fun onSaveInstanceState(outState: Bundle) {
         pendingExportProjectId?.let { outState.putString("exportProjectId", it) }
         pendingPermissionAction?.let { outState.putString("permissionAction", it.name) }
+        outState.putString("projectFilter", projectFilter.name)
         super.onSaveInstanceState(outState)
     }
 
@@ -185,6 +187,7 @@ class MainActivity : AppCompatActivity(), BoschBleManager.Listener {
         super.onCreate(savedInstanceState)
         pendingExportProjectId = savedInstanceState?.getString("exportProjectId")
         pendingPermissionAction = PermissionAction.entries.firstOrNull { it.name == savedInstanceState?.getString("permissionAction") }
+        projectFilter = ProjectFilter.entries.firstOrNull { it.name == savedInstanceState?.getString("projectFilter") } ?: ProjectFilter.ALL
         supportActionBar?.hide()
         WindowCompat.getInsetsController(window, window.decorView).apply {
             isAppearanceLightStatusBars = true
@@ -254,6 +257,9 @@ class MainActivity : AppCompatActivity(), BoschBleManager.Listener {
             setContent {
                 MaterialTheme(colorScheme = appLightColorScheme()) {
                     val records by measurementServices.service.records.collectAsStateWithLifecycle()
+                    // Hoisted above the history branch so returning home, rotation and measurement updates
+                    // keep the user's scroll position; items are keyed by stable project ID.
+                    val homeGridState = rememberLazyGridState()
                     if (showMeasurements) {
                         Column(Modifier.fillMaxSize().systemBarsPadding()) {
                             Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp),
@@ -308,6 +314,9 @@ class MainActivity : AppCompatActivity(), BoschBleManager.Listener {
                             showAll = getString(R.string.project_filter_show_all),
                             importAction = getString(R.string.project_import_action),
                             loading = getString(R.string.project_loading),
+                            loadFailedTitle = getString(R.string.project_load_failed_title),
+                            loadFailed = getString(R.string.project_load_failed),
+                            retry = getString(R.string.project_retry),
                             preview = getString(R.string.project_preview),
                             rename = getString(R.string.project_rename),
                             delete = getString(R.string.project_delete),
@@ -355,7 +364,7 @@ class MainActivity : AppCompatActivity(), BoschBleManager.Listener {
                             projects = HomeProjects(
                                 cards = projectList.cards,
                                 labels = projectLabels,
-                                loading = projectList.loading,
+                                loadState = projectList.loadState,
                                 hasAnyProjects = projectList.hasAnyProjects,
                                 onOpen = ::openProjectFromHome,
                                 onRename = { id ->
@@ -368,11 +377,13 @@ class MainActivity : AppCompatActivity(), BoschBleManager.Listener {
                                         confirmDeleteSketch(SketchProjectSummary(it.id, it.name, it.updatedAt))
                                     }
                                 },
-                                onExport = ::exportProject,
-                                thumbnail = { card ->
-                                    projectList.entries[card.id]?.let { AndroidProjectThumbnail(projectServices, it) }
-                                },
-                            ),
+                            onExport = ::exportProject,
+                            onRetry = { projectServices.refresh() },
+                            thumbnail = { card ->
+                                projectList.entries[card.id]?.let { AndroidProjectThumbnail(projectServices, it) }
+                            },
+                        ),
+                        gridState = homeGridState,
                             device = {
                                 DeviceScreen(deviceUi, DeviceLabels(getString(R.string.device_title), getString(R.string.device_scan),
                                     getString(R.string.device_connect_saved), getString(R.string.device_disconnect)),

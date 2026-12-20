@@ -71,6 +71,9 @@
     <string name="project_filter_show_all">Show all projects</string>
     <string name="project_import_action">Import project</string>
     <string name="project_loading">Loading projects…</string>
+    <string name="project_load_failed_title">Could not load projects</string>
+    <string name="project_load_failed">Check storage and try again. Existing projects are not lost.</string>
+    <string name="project_retry">Try again</string>
     <string name="project_preview">Project preview</string>
     <string name="project_actions">More actions</string>
     <string name="project_actions_for">More actions for %1$s</string>
