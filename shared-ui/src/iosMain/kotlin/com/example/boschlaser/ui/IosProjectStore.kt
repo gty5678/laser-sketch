@@ -12,6 +12,8 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import platform.Foundation.*
 
+internal data class IosProjectScan(val projects: List<Project>, val failedCount: Int)
+
 /** Private iOS storage. Semantic entries use the shared codec; this is not an exported .lsk archive. */
 internal class IosProjectStore(private val rootOverride: String? = null) {
     private val directory: String
@@ -36,10 +38,24 @@ internal class IosProjectStore(private val rootOverride: String? = null) {
             .also { require(it.manifest.projectId == id) }
     }
 
-    fun list(): List<Project> = (NSFileManager.defaultManager.contentsOfDirectoryAtPath(directory, null)
-        ?: error("Project directory read failed"))
-        .filterIsInstance<String>().filter { it.endsWith(".json") }
-        .map { load(it.removeSuffix(".json")) }.sortedByDescending { it.manifest.updatedAt }
+    /** One unreadable project file is counted and kept untouched; directory failures still throw. */
+    fun scan(): IosProjectScan {
+        val names = (NSFileManager.defaultManager.contentsOfDirectoryAtPath(directory, null)
+            ?: error("Project directory read failed"))
+        var failed = 0
+        val projects = names.filterIsInstance<String>().filter { it.endsWith(".json") }
+            .mapNotNull { file ->
+                try {
+                    load(file.removeSuffix(".json"))
+                } catch (_: Exception) {
+                    failed++
+                    null
+                }
+            }.sortedByDescending { it.manifest.updatedAt }
+        return IosProjectScan(projects, failed)
+    }
+
+    fun list(): List<Project> = scan().projects
 
     fun asset(project: Project, id: String): ByteArray {
         val asset = project.assets.getValue(id)

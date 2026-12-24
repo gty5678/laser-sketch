@@ -48,6 +48,7 @@
     <string name="project_open_failed">プロジェクトを開けません。再試行してください</string>
     <string name="project_storage_failed">プロジェクトの読み書きに失敗しました。再試行してください</string>
     <string name="project_migration_notice">一部の旧プロジェクトを完全に移行できませんでした。元のファイルは保持されています</string>
+    <string name="project_corrupted_notice">一部のプロジェクトを読み込めませんでした。元のファイルは保持されています（%1$d 件）。</string>
     <string name="project_sketch_default_name">平面スケッチ %1$s</string>
     <string name="project_photo_loading">画像を読み込み中…</string>
     <string name="project_photo_opening">写真プロジェクトを開いています…</string>

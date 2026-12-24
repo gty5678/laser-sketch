@@ -465,6 +465,7 @@
 "loading_projects" = "프로젝트 불러오는 중…";
 "project_load_failed_title" = "프로젝트를 불러올 수 없습니다";
 "project_load_failed" = "저장 공간을 확인한 후 다시 시도하세요. 기존 프로젝트는 손실되지 않습니다.";
+"project_corrupted_notice" = "일부 프로젝트를 읽을 수 없습니다. 원본 파일은 그대로 유지되었습니다(%1$d개).";
 "project_retry" = "다시 시도";
 "project_preview" = "프로젝트 미리 보기";
 "measurement_distance_empty" = "— mm";

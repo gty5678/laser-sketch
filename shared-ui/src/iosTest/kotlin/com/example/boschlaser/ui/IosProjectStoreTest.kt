@@ -63,10 +63,36 @@ class IosProjectStoreTest {
     }
 
     @Test
-    fun rejectsPathsOutsideProjectDirectoryAndReportsCorruptFiles() {
+    fun rejectsPathsOutsideProjectDirectoryAndIsolatesCorruptFiles() {
         assertFailsWith<IllegalArgumentException> { store.load("../outside") }
-        store.save(Project(ProjectManifest("first", "Original", 1)))
-        ("invalid" as NSString).writeToFile("$directory/first.json", true, NSUTF8StringEncoding, null)
-        assertFails { store.list() }
+        val valid = Project(ProjectManifest("valid", "Original", 1))
+        store.save(valid)
+        val corruptPath = "$directory/first.json"
+        ("invalid" as NSString).writeToFile(corruptPath, true, NSUTF8StringEncoding, null)
+        val scan = store.scan()
+        assertEquals(listOf(valid), scan.projects)
+        assertEquals(1, scan.failedCount)
+        assertEquals("invalid", NSString.stringWithContentsOfFile(corruptPath, NSUTF8StringEncoding, null))
+        assertEquals(1, IosProjectStore(directory).scan().failedCount)
+        store.save(valid.copy(manifest = valid.manifest.copy(name = "Renamed", updatedAt = 2)))
+        assertEquals("Renamed", store.load("valid").manifest.name)
+        store.save(Project(ProjectManifest("new", "New", 3)))
+        assertEquals(setOf("valid", "new"), store.scan().projects.map { it.manifest.projectId }.toSet())
+        assertTrue(NSFileManager.defaultManager.removeItemAtPath(corruptPath, null))
+        val recovered = store.scan()
+        assertEquals(0, recovered.failedCount)
+        assertEquals(setOf("valid", "new"), recovered.projects.map { it.manifest.projectId }.toSet())
+    }
+
+    @Test
+    fun unreadableProjectDirectoryFailsInsteadOfReturningAnEmptyList() {
+        val blocked = NSTemporaryDirectory() + NSUUID().UUIDString
+        check(("not a directory" as NSString).writeToFile(blocked, true, NSUTF8StringEncoding, null))
+        try {
+            val broken = IosProjectStore(blocked)
+            assertFails { broken.scan() }
+        } finally {
+            NSFileManager.defaultManager.removeItemAtPath(blocked, null)
+        }
     }
 }

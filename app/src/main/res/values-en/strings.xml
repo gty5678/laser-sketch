@@ -48,6 +48,7 @@
     <string name="project_open_failed">Unable to open project. Retry.</string>
     <string name="project_storage_failed">Unable to read or save projects. Retry.</string>
     <string name="project_migration_notice">Some older projects could not be fully migrated. Original files were kept.</string>
+    <string name="project_corrupted_notice">Some projects could not be read. Original files were kept (%1$d).</string>
     <string name="project_sketch_default_name">Floor sketch %1$s</string>
     <string name="project_photo_loading">Loading image…</string>
     <string name="project_photo_opening">Opening photo project…</string>

@@ -465,6 +465,7 @@
 "loading_projects" = "正在加载项目…";
 "project_load_failed_title" = "无法加载项目";
 "project_load_failed" = "请检查存储空间后重试，已有项目不会丢失。";
+"project_corrupted_notice" = "部分工程无法读取，已保留原文件（%1$d 个）。";
 "project_retry" = "重试";
 "project_preview" = "项目预览";
 "measurement_distance_empty" = "— mm";

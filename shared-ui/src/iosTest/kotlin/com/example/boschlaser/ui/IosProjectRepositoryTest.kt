@@ -37,4 +37,16 @@ class IosProjectRepositoryTest {
         assertEquals(listOf(measurement), saved.measurements)
         assertEquals(saved, store.load("project"))
     }
+
+    @Test fun corruptProjectFileIsIsolatedThroughSharedCatalogScan() = runBlocking {
+        val store = IosProjectStore(root)
+        val valid = Project(ProjectManifest("valid", "Valid", 1))
+        store.save(valid)
+        ("broken" as NSString).writeToFile("$root/broken.json", true, NSUTF8StringEncoding, null)
+        val service = ProjectService(IosProjectRepository(store), { 2L }, { "new" })
+        service.refresh()
+        assertEquals(listOf("valid"), service.projects.value.map { it.info.id })
+        assertEquals(1, service.unreadableProjects.value)
+        assertEquals(valid, store.load("valid"))
+    }
 }

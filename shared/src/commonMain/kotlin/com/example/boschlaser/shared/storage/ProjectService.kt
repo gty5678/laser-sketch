@@ -24,9 +24,14 @@ class ProjectService(private val repository: ProjectRepository, private val epoc
     private val mutex = Mutex()
     private val catalog = MutableStateFlow<List<ProjectCatalogEntry>>(emptyList())
     val projects: StateFlow<List<ProjectCatalogEntry>> = catalog.asStateFlow()
+    private val unreadable = MutableStateFlow(0)
+    /** Number of files skipped by the latest catalog scan; originals remain on disk. */
+    val unreadableProjects: StateFlow<Int> = unreadable.asStateFlow()
 
     suspend fun refresh() = mutex.withLock {
-        catalog.value = repository.listCatalog().sortedWith(order)
+        val scan = repository.scanCatalog()
+        catalog.value = scan.entries.sortedWith(order)
+        unreadable.value = scan.failedCount
     }
     suspend fun load(id: String): Project? = mutex.withLock { repository.load(id) }
     suspend fun createSketch(name: String): Project = mutex.withLock {

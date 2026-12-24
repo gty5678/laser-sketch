@@ -32,6 +32,10 @@ class ProjectServices private constructor(context: Context) {
     private val notices = MutableStateFlow(false)
     val migrationNotices = notices.asStateFlow()
     fun acknowledgeMigrationNotice() { notices.value = false }
+    private val corrupted = MutableStateFlow(0)
+    /** Latest catalog scan's unreadable-file count; cleared only after the host reports it. */
+    val corruptedProjects = corrupted.asStateFlow()
+    fun acknowledgeCorruptedProjects() { corrupted.value = 0 }
     private val reported = mutableSetOf<LegacyMigrationItem>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val requests = Channel<suspend () -> Unit>(Channel.UNLIMITED)
@@ -47,7 +51,7 @@ class ProjectServices private constructor(context: Context) {
             try {
                 if (!initialized) {
                     initializing = true
-                    migrateLegacyProjects(); service.refresh(); initialized = true
+                    migrateLegacyProjects(); refreshService(); initialized = true
                     loadState.value = com.example.boschlaser.ui.ProjectLoadState.LOADED
                 }
                 result.complete(action())
@@ -64,7 +68,11 @@ class ProjectServices private constructor(context: Context) {
             if ((item.status == LegacyMigrationStatus.FAILED || item.notices.isNotEmpty()) && reported.add(item)) notices.value = true
         }
     }
-    fun refresh() = submit { migrateLegacyProjects(); service.refresh() }
+    private suspend fun refreshService() {
+        service.refresh()
+        corrupted.value = service.unreadableProjects.value
+    }
+    fun refresh() = submit { migrateLegacyProjects(); refreshService() }
     /** Test-only gate to hold the serial save queue; production never sets it. */
     @Volatile internal var createSketchGate: CompletableDeferred<Unit>? = null
     fun createSketch(name: String) = submit {
@@ -74,7 +82,7 @@ class ProjectServices private constructor(context: Context) {
     fun loadSketch(id: String): Deferred<Project?> = submit {
         service.load(id) ?: if (runCatching { UUID.fromString(id) }.isSuccess) {
             migrateLegacyProjects()
-            service.refresh()
+            refreshService()
             service.load(LegacyProjectKind.SKETCH.prefix + id)
         } else null
     }
@@ -86,14 +94,14 @@ class ProjectServices private constructor(context: Context) {
             val project = Project(ProjectManifest(id, name.trim(), System.currentTimeMillis()),
                 annotations = mapOf(asset.id to AnnotationDocument(photoAssetId = asset.id)), assets = mapOf(asset.id to asset))
             repository.save(project, mapOf(asset.id to bytes))
-            service.refresh()
+            refreshService()
             project
         }
     }
     fun loadAnnotation(id: String, assetId: String? = null): Deferred<PhotoProject?> = submit {
         val project = service.load(id) ?: if (runCatching { UUID.fromString(id) }.isSuccess) {
             migrateLegacyProjects()
-            service.refresh()
+            refreshService()
             service.load(LegacyProjectKind.ANNOTATION.prefix + id)
         } else null
         if (project == null) return@submit null
@@ -112,7 +120,7 @@ class ProjectServices private constructor(context: Context) {
         val imported = resolver.openInputStream(uri).use { input ->
             repository.import(requireNotNull(input), UUID.randomUUID().toString(), System.currentTimeMillis())
         }
-        service.refresh()
+        refreshService()
         imported
     }
     fun exportProject(id: String, uri: Uri): Deferred<Unit> = submit {

@@ -48,6 +48,7 @@
     <string name="project_open_failed">無法開啟工程，請重試</string>
     <string name="project_storage_failed">工程讀寫失敗，請重試</string>
     <string name="project_migration_notice">部分舊工程無法完整遷移，原檔案已保留</string>
+    <string name="project_corrupted_notice">部分工程無法讀取，已保留原檔案（%1$d 個）。</string>
     <string name="project_sketch_default_name">平面草稿 %1$s</string>
     <string name="project_photo_loading">正在讀取圖片…</string>
     <string name="project_photo_opening">正在開啟照片工程…</string>

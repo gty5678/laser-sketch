@@ -465,6 +465,7 @@
 "loading_projects" = "プロジェクトを読み込み中…";
 "project_load_failed_title" = "プロジェクトを読み込めませんでした";
 "project_load_failed" = "ストレージを確認して再試行してください。既存のプロジェクトは失われません。";
+"project_corrupted_notice" = "一部のプロジェクトを読み込めませんでした。元のファイルは保持されています（%1$d 件）。";
 "project_retry" = "再試行";
 "project_preview" = "プロジェクトのプレビュー";
 "measurement_distance_empty" = "— mm";

@@ -251,6 +251,9 @@ class MainActivity : AppCompatActivity(), BoschBleManager.Listener {
             launch { projectServices.migrationNotices.collect { pending ->
                 if (pending) { toast(getString(R.string.project_migration_notice)); projectServices.acknowledgeMigrationNotice() }
             } }
+            launch { projectServices.corruptedProjects.collect { count ->
+                if (count > 0) { toast(getString(R.string.project_corrupted_notice, count)); projectServices.acknowledgeCorruptedProjects() }
+            } }
         }
     }
 

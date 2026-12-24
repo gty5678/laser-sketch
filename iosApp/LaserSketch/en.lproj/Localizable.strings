@@ -465,6 +465,7 @@
 "loading_projects" = "Loading projects…";
 "project_load_failed_title" = "Could not load projects";
 "project_load_failed" = "Check storage and try again. Existing projects are not lost.";
+"project_corrupted_notice" = "Some projects could not be read. Original files were kept (%1$d).";
 "project_retry" = "Try again";
 "project_preview" = "Project preview";
 "measurement_distance_empty" = "— mm";

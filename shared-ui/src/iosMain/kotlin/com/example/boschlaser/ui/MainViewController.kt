@@ -50,6 +50,7 @@ private fun IosApplication(platform: IosPlatform, services: IosAppServices) {
     var projectFilter by remember { mutableStateOf(ProjectFilter.ALL) }
     var photoChooser by remember { mutableStateOf<Pair<String, List<String>>?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
+    var corruptedCount by remember { mutableStateOf(0) }
     val serviceError by services.failure.collectAsState()
     var naming by remember { mutableStateOf<String?>(null) }
     var name by remember { mutableStateOf("") }
@@ -59,7 +60,9 @@ private fun IosApplication(platform: IosPlatform, services: IosAppServices) {
     var working by remember { mutableStateOf(false) }
     suspend fun reload() {
         try {
-            projects = withContext(Dispatchers.Default) { store.list() }
+            val scan = withContext(Dispatchers.Default) { store.scan() }
+            projects = scan.projects
+            corruptedCount = scan.failedCount
             loadState = ProjectLoadState.LOADED
         } catch (cancelled: CancellationException) { throw cancelled }
         catch (failure: Exception) {
@@ -316,6 +319,9 @@ private fun IosApplication(platform: IosPlatform, services: IosAppServices) {
         if (deleting != null) AlertDialog(onDismissRequest = { deleting = null }, text = { Text(label("delete_project_confirm")) },
             confirmButton = { TextButton(onClick = { work { services.projects.delete(checkNotNull(deleting)); deleting = null; reload() } }) { Text(label("delete")) } },
             dismissButton = { TextButton(onClick = { deleting = null }) { Text(label("cancel")) } })
+        if (corruptedCount > 0) AlertDialog(onDismissRequest = { corruptedCount = 0 },
+            text = { Text(label("project_corrupted_notice").replace("%1\$d", corruptedCount.toString())) },
+            confirmButton = { TextButton(onClick = { corruptedCount = 0 }) { Text(label("ok")) } })
         (error ?: serviceError)?.let { message -> AlertDialog(onDismissRequest = { error = null; services.failure.value = null },
             text = { Text(message) }, confirmButton = { TextButton(onClick = { error = null; services.failure.value = null }) { Text(label("ok")) } }) }
     }

@@ -48,6 +48,7 @@
     <string name="project_open_failed">프로젝트를 열 수 없습니다. 다시 시도하세요</string>
     <string name="project_storage_failed">프로젝트를 읽거나 저장하지 못했습니다. 다시 시도하세요</string>
     <string name="project_migration_notice">일부 이전 프로젝트를 완전히 이전하지 못했습니다. 원본 파일은 보존되었습니다</string>
+    <string name="project_corrupted_notice">일부 프로젝트를 읽을 수 없습니다. 원본 파일은 그대로 유지되었습니다(%1$d개).</string>
     <string name="project_sketch_default_name">평면 스케치 %1$s</string>
     <string name="project_photo_loading">이미지 불러오는 중…</string>
     <string name="project_photo_opening">사진 프로젝트 여는 중…</string>

@@ -3,6 +3,7 @@ package com.example.boschlaser
 import com.example.boschlaser.platform.*
 import com.example.boschlaser.shared.annotation.AnnotationDocument
 import com.example.boschlaser.shared.model.*
+import com.example.boschlaser.shared.storage.ProjectCatalogScan
 import com.example.boschlaser.shared.storage.ProjectSerializer
 import com.example.boschlaser.shared.storage.ProjectService
 import com.example.boschlaser.shared.storage.toCatalogEntry
@@ -15,6 +16,8 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.IOException
 import java.util.zip.CRC32
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
@@ -150,4 +153,54 @@ class AndroidProjectRepositoryTest {
         assertEquals(2, repository.list().size)
     }
 
+
+    @Test fun unreadableArchiveIsCountedAndPreservedWhileValidProjectsRemainUsable() = runBlocking {
+        val root = temporary.newFolder()
+        val repository = AndroidProjectRepository(root)
+        val first = Project(ProjectManifest("a", "Alpha", 1))
+        val second = Project(ProjectManifest("b", "Beta", 2))
+        repository.save(first)
+        repository.save(second)
+        val corrupt = File(root, "corrupt.lsk").apply { writeBytes(byteArrayOf(1, 2, 3)) }
+        val scan = repository.scanCatalog()
+        assertEquals(setOf("a", "b"), scan.entries.map { it.info.id }.toSet())
+        assertEquals(1, scan.failedCount)
+        assertArrayEquals(byteArrayOf(1, 2, 3), corrupt.readBytes())
+
+        val service = ProjectService(repository, { 5L }, { "new-id" })
+        service.refresh()
+        assertEquals(setOf("a", "b"), service.projects.value.map { it.info.id }.toSet())
+        assertEquals(1, service.unreadableProjects.value)
+        assertEquals("Alpha", service.load("a")?.manifest?.name)
+        assertEquals("Renamed", service.rename("a", "Renamed").manifest.name)
+        val created = service.createSketch("Created")
+        assertEquals("Created", service.load(created.manifest.projectId)?.manifest?.name)
+        val saved = service.saveSketch("b", SketchDocument(walls = mapOf(
+            "wall" to Wall("wall", com.example.boschlaser.shared.geometry.Vec2(0.0, 0.0),
+                com.example.boschlaser.shared.geometry.Vec2(2000.0, 0.0)))))
+        assertEquals(1, saved.sketch.walls.size)
+        repeat(2) { service.refresh() }
+        assertEquals(1, service.unreadableProjects.value)
+        assertEquals(setOf("a", "b", "new-id"), service.projects.value.map { it.info.id }.toSet())
+        assertTrue(corrupt.delete())
+        service.refresh()
+        assertEquals(0, service.unreadableProjects.value)
+        assertEquals(3, service.projects.value.size)
+    }
+
+    @Test fun unreadableProjectDirectoryFailsInsteadOfReturningAnEmptyCatalog() = runBlocking {
+        val root = temporary.newFolder()
+        val blocked = File(root, "projects").apply { writeText("not a directory") }
+        val repository = AndroidProjectRepository(blocked)
+        try {
+            repository.scanCatalog()
+            fail("Directory failure must not become an empty catalog")
+        } catch (_: IOException) { }
+        val service = ProjectService(repository, { 1L }, { "new" })
+        try {
+            service.refresh()
+            fail("Directory failure must reach the caller")
+        } catch (_: IOException) { }
+        assertTrue(blocked.isFile)
+    }
 }

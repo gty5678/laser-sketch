@@ -3,14 +3,17 @@ package com.example.boschlaser.platform
 import com.example.boschlaser.shared.model.Project
 import com.example.boschlaser.shared.model.ProjectInfo
 import com.example.boschlaser.shared.storage.ProjectCatalogEntry
+import com.example.boschlaser.shared.storage.ProjectCatalogScan
 import com.example.boschlaser.shared.storage.ProjectRepository
 import com.example.boschlaser.shared.storage.toCatalogEntry
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.nio.file.Files
@@ -56,11 +59,27 @@ class AndroidProjectRepository(directory: File,
     override suspend fun list(): List<ProjectInfo> = listCatalog().map { it.info }
         .sortedWith(compareByDescending<ProjectInfo> { it.updatedAt }.thenBy { it.id })
 
-    override suspend fun listCatalog(): List<ProjectCatalogEntry> = mutex.withLock {
+    override suspend fun listCatalog(): List<ProjectCatalogEntry> = scanCatalog().entries
+
+    /** One corrupt archive never hides valid projects; directory-level IO failures still throw. */
+    override suspend fun scanCatalog(): ProjectCatalogScan = mutex.withLock {
         withContext(Dispatchers.IO) {
-            root.listFiles().orEmpty().filter { it.isFile && it.extension == "lsk" }.map { file ->
-                readLocalMetadata(file).toCatalogEntry()
-            }
+            if (!root.exists()) return@withContext ProjectCatalogScan(emptyList())
+            val files = root.listFiles() ?: throw IOException("Project directory is not readable: $root")
+            var failed = 0
+            val entries = files.asSequence()
+                .filter { it.isFile && it.extension == "lsk" }
+                .mapNotNull { file ->
+                    try {
+                        readLocalMetadata(file).toCatalogEntry()
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        failed++
+                        null
+                    }
+                }.toList()
+            ProjectCatalogScan(entries, failed)
         }
     }
 

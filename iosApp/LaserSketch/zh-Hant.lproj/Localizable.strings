@@ -465,6 +465,7 @@
 "loading_projects" = "正在載入專案…";
 "project_load_failed_title" = "無法載入專案";
 "project_load_failed" = "請檢查儲存空間後重試，現有專案不會遺失。";
+"project_corrupted_notice" = "部分工程無法讀取，已保留原檔案（%1$d 個）。";
 "project_retry" = "重試";
 "project_preview" = "專案預覽";
 "measurement_distance_empty" = "— mm";
