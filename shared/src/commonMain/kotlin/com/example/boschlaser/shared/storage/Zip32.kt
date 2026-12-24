@@ -10,8 +10,10 @@ data class Zip32Limits(
     val assetBytes: Long = ProjectArchiveDefaults.ASSET_BYTES,
     val totalBytes: Long = ProjectArchiveDefaults.TOTAL_BYTES,
     val entryCount: Int = ProjectArchiveDefaults.ENTRY_COUNT,
+    /** Optional in-memory working-set budget: container + one decompressed entry. */
+    val workingBytes: Long = Long.MAX_VALUE,
 ) {
-    init { require(metadataBytes > 0 && assetBytes > 0 && totalBytes > 0 && entryCount > 0) }
+    init { require(metadataBytes > 0 && assetBytes > 0 && totalBytes > 0 && entryCount > 0 && workingBytes > 0) }
 }
 
 /**
@@ -34,6 +36,39 @@ object Zip32Reader {
 
     fun read(data: ByteArray, limits: Zip32Limits = Zip32Limits(),
         inflate: (ByteArray, Int) -> ByteArray?): Map<String, ByteArray> {
+        val entries = linkedMapOf<String, ByteArray>()
+        inspect(data, limits, { payload, offset, length, expected ->
+            inflate(if (offset == 0 && length == payload.size) payload else payload.copyOfRange(offset, offset + length), expected)
+        }) { name, bytes -> entries[name] = bytes }
+        return entries
+    }
+
+    /**
+     * Validates the container and decompresses one entry at a time, passing each owned payload to
+     * [consume] without retaining all assets. [inflateRange] receives the compressed slice in place.
+     */
+    fun inspect(data: ByteArray, limits: Zip32Limits = Zip32Limits(),
+        inflateRange: (ByteArray, Int, Int, Int) -> ByteArray?,
+        consume: (String, ByteArray) -> Unit) {
+        val pending = parse(data, limits)
+        for (entry in pending) {
+            if (data.size.toLong() + entry.uncompressed > limits.workingBytes) fail(Zip32Failure.SIZE_LIMIT)
+            val bytes = when (entry.method) {
+                0 -> {
+                    if (entry.compressed != entry.uncompressed) fail(Zip32Failure.INVALID_ARCHIVE)
+                    data.copyOfRange(entry.dataStart, entry.dataStart + entry.compressed.toInt())
+                }
+                else -> {
+                    if (entry.uncompressed > Int.MAX_VALUE) fail(Zip32Failure.SIZE_LIMIT)
+                    inflateRange(data, entry.dataStart, entry.compressed.toInt(), entry.uncompressed.toInt())
+                        ?: fail(Zip32Failure.INVALID_ARCHIVE)
+                }
+            }
+            if (bytes.size.toLong() != entry.uncompressed || crc32(bytes) != entry.crc) fail(Zip32Failure.INVALID_ARCHIVE)
+            consume(entry.name, bytes)
+        }
+    }
+    private fun parse(data: ByteArray, limits: Zip32Limits): List<PendingEntry> {
         val size = data.size.toLong()
         if (size < 22L) fail(Zip32Failure.INVALID_ARCHIVE)
         if (size > limits.totalBytes) fail(Zip32Failure.SIZE_LIMIT)
@@ -133,20 +168,7 @@ object Zip32Reader {
         for (index in 1 until ordered.size) {
             if (ordered[index].localOffset < ordered[index - 1].occupiedEnd) fail(Zip32Failure.INVALID_ARCHIVE)
         }
-        val entries = linkedMapOf<String, ByteArray>()
-        for (entry in pending) {
-            val payload = data.copyOfRange(entry.dataStart, (entry.dataStart + entry.compressed).toInt())
-            val bytes = if (entry.method == 0) {
-                if (entry.compressed != entry.uncompressed) fail(Zip32Failure.INVALID_ARCHIVE)
-                payload
-            } else {
-                if (entry.uncompressed > Int.MAX_VALUE) fail(Zip32Failure.SIZE_LIMIT)
-                inflate(payload, entry.uncompressed.toInt()) ?: fail(Zip32Failure.INVALID_ARCHIVE)
-            }
-            if (bytes.size.toLong() != entry.uncompressed || crc32(bytes) != entry.crc) fail(Zip32Failure.INVALID_ARCHIVE)
-            entries[entry.name] = bytes
-        }
-        return entries
+        return pending
     }
 
     private fun findEndOfCentralDirectory(data: ByteArray): Int {

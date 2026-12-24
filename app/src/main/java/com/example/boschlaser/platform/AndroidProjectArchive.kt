@@ -9,16 +9,18 @@ import com.example.boschlaser.shared.storage.Zip32Failure
 import com.example.boschlaser.shared.storage.Zip32Limits
 import com.example.boschlaser.shared.storage.Zip32Reader
 import java.io.ByteArrayOutputStream
-import java.io.FilterOutputStream
 import java.io.File
+import java.io.FileInputStream
+import java.io.FilterOutputStream
+import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.nio.ByteBuffer
 import java.nio.charset.CodingErrorAction
-import java.util.zip.ZipEntry
 import java.util.zip.CRC32
 import java.util.zip.DataFormatException
 import java.util.zip.Inflater
+import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
 
@@ -34,36 +36,26 @@ data class ProjectArchiveLimits(
     init { require(metadataBytes > 0 && assetBytes > 0 && totalBytes > 0 && entryCount > 0) }
 }
 
-/** Photos are opaque bytes. No ZIP entry is ever extracted to a filesystem path. */
-class ProjectArchive(project: Project, assets: Map<String, ByteArray>) {
+/** Photos are opaque bytes. ZIP entries are never extracted to filesystem paths. */
+class ProjectArchive internal constructor(project: Project, assets: Map<String, ByteArray>, copyOnRead: Boolean) {
     val project = project
-    private val contents = assets.mapValues { it.value.copyOf() }
+    private val contents = if (copyOnRead) assets.mapValues { it.value.copyOf() } else assets.toMap()
+    /** Defensive copies for external callers; the repository uses [ownedAssets] inside its transaction. */
     val assets: Map<String, ByteArray> get() = contents.mapValues { it.value.copyOf() }
+    internal fun ownedAssets(): Map<String, ByteArray> = contents
     init { require(assets.keys == project.assets.keys) }
 }
 
 /** Caller owns its streams. Container and metadata failures carry no user content. */
 class AndroidProjectArchive(private val limits: ProjectArchiveLimits = ProjectArchiveLimits()) {
+    internal val containerLimit: Long get() = limits.totalBytes
     fun write(project: Project, assets: Map<String, ByteArray>, output: OutputStream) {
         validateAssets(project, assets.keys)
         val entries = linkedMapOf<String, ByteArray>()
         ProjectSerializer.encode(project).forEach { (path, text) -> entries[path] = text.toByteArray(Charsets.UTF_8) }
         project.assets.values.forEach { entries[it.path] = assets.getValue(it.id) }
         validateSizes(entries)
-        // The reader bounds both uncompressed content and actual container bytes. DEFLATE headers,
-        // descriptors and incompressible blocks can exceed the content sum, so count written bytes
-        // and fail before the caller can commit the stream as a complete archive.
-        val bounded = object : FilterOutputStream(output) {
-            private var written = 0L
-            private fun account(length: Int) {
-                if (length <= 0) return
-                if (written + length > limits.totalBytes) fail(ProjectArchiveFailure.SIZE_LIMIT)
-                written += length
-            }
-            override fun write(value: Int) { account(1); out.write(value) }
-            override fun write(bytes: ByteArray, offset: Int, length: Int) { account(length); out.write(bytes, offset, length) }
-            override fun close() { flush() }
-        }
+        val bounded = boundedOutput(output)
         ZipOutputStream(bounded).use { zip ->
             entries.forEach { (path, bytes) ->
                 zip.putNextEntry(ZipEntry(path).apply { time = 0 })
@@ -73,68 +65,89 @@ class AndroidProjectArchive(private val limits: ProjectArchiveLimits = ProjectAr
         }
     }
 
-    fun read(input: InputStream): ProjectArchive {
-        val entries = try {
-            Zip32Reader.read(readBounded(input, limits.totalBytes),
-                Zip32Limits(limits.metadataBytes, limits.assetBytes, limits.totalBytes, limits.entryCount),
-                ::inflateRaw)
-        } catch (failure: Zip32Exception) {
-            fail(when (failure.reason) {
-                Zip32Failure.INVALID_ARCHIVE -> ProjectArchiveFailure.INVALID_ARCHIVE
-                Zip32Failure.INVALID_PATH -> ProjectArchiveFailure.INVALID_PATH
-                Zip32Failure.DUPLICATE_ENTRY -> ProjectArchiveFailure.DUPLICATE_ENTRY
-                Zip32Failure.SIZE_LIMIT -> ProjectArchiveFailure.SIZE_LIMIT
-            })
+    /**
+     * Streams assets from [openAsset] so large imports/saves/exports keep one bounded copy or none.
+     * Content and container limits are enforced while writing; caller closes [output] and owns
+     * atomic commit/cleanup. Failed imports/saves must delete their temporary file.
+     */
+    internal fun writeStreaming(project: Project, output: OutputStream, openAsset: (ProjectAsset) -> InputStream) {
+        val metadata = linkedMapOf<String, ByteArray>()
+        ProjectSerializer.encode(project).forEach { (path, text) -> metadata[path] = text.toByteArray(Charsets.UTF_8) }
+        if (metadata.size + project.assets.size > limits.entryCount) fail(ProjectArchiveFailure.SIZE_LIMIT)
+        var total = 0L
+        for ((path, bytes) in metadata) {
+            if (bytes.size > limits.metadataBytes) fail(ProjectArchiveFailure.SIZE_LIMIT)
+            total += bytes.size
+            if (total > limits.totalBytes) fail(ProjectArchiveFailure.SIZE_LIMIT)
         }
+        val bounded = boundedOutput(output)
+        ZipOutputStream(bounded).use { zip ->
+            metadata.forEach { (path, bytes) ->
+                zip.putNextEntry(ZipEntry(path).apply { time = 0 })
+                zip.write(bytes)
+                zip.closeEntry()
+            }
+            val buffer = ByteArray(8192)
+            for (asset in project.assets.values) {
+                zip.putNextEntry(ZipEntry(asset.path).apply { time = 0 })
+                openAsset(asset).use { input ->
+                    var assetRead = 0L
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        assetRead += count
+                        total += count
+                        if (assetRead > limits.assetBytes || total > limits.totalBytes) fail(ProjectArchiveFailure.SIZE_LIMIT)
+                        zip.write(buffer, 0, count)
+                    }
+                }
+                zip.closeEntry()
+            }
+        }
+    }
+
+    fun read(input: InputStream): ProjectArchive {
+        val data = readBounded(input, limits.totalBytes)
+        val entries = linkedMapOf<String, ByteArray>()
+        zipCall { Zip32Reader.inspect(data, inspectLimits(), ::inflateRawSlice) { name, bytes -> entries[name] = bytes } }
         if (entries.isEmpty()) fail(ProjectArchiveFailure.INVALID_ARCHIVE)
         val metadata = entries.filterKeys { it in ProjectSerializer.entries }.mapValues { decodeText(it.value) }
         val project = ProjectSerializer.decode(metadata)
         val assetEntries = entries.filterKeys { it !in ProjectSerializer.entries }
         validateAssetPaths(project, assetEntries.keys)
-        return ProjectArchive(project, project.assets.mapValues { assetEntries.getValue(it.value.path) })
+        return ProjectArchive(project, project.assets.mapValues { assetEntries.getValue(it.value.path) }, false)
     }
 
-    private fun readBounded(input: InputStream, limit: Long): ByteArray {
-        val output = ByteArrayOutputStream()
-        val buffer = ByteArray(8192)
-        var total = 0L
-        while (true) {
-            val count = input.read(buffer)
-            if (count < 0) break
-            total += count
-            if (total > limit) fail(ProjectArchiveFailure.SIZE_LIMIT)
-            output.write(buffer, 0, count)
-        }
-        return output.toByteArray()
+    /**
+     * Validates every entry and CRC while retaining metadata only; assets are decompressed one at a
+     * time and discarded so opening/saving large projects does not retain all photo bytes.
+     */
+    internal fun readProject(file: File): Project = file.inputStream().use { readProject(it) }
+    internal fun readProject(input: InputStream): Project {
+        val data = readBounded(input, limits.totalBytes)
+        return decodeProject(data)
     }
-
-    private fun inflateRaw(payload: ByteArray, expected: Int): ByteArray? {
-        val inflater = Inflater(true)
-        try {
-            inflater.setInput(payload)
-            val output = ByteArray(expected)
-            var offset = 0
-            while (!inflater.finished()) {
-                val remaining = output.size - offset
-                if (remaining > 0) {
-                    val count = inflater.inflate(output, offset, remaining)
-                    if (count > 0) offset += count
-                    else if (!inflater.finished()) return null
-                } else {
-                    if (inflater.inflate(ByteArray(1)) > 0) return null
-                    if (!inflater.finished()) return null
-                }
+    private fun decodeProject(data: ByteArray): Project {
+        val metadata = mutableMapOf<String, String>()
+        val assetNames = mutableSetOf<String>()
+        zipCall {
+            Zip32Reader.inspect(data, inspectLimits(), ::inflateRawSlice) { name, bytes ->
+                if (name in ProjectSerializer.entries) metadata[name] = decodeText(bytes) else assetNames += name
             }
-            if (offset != expected || inflater.bytesRead != payload.size.toLong()) return null
-            return output
-        } catch (_: DataFormatException) {
-            return null
-        } finally {
-            inflater.end()
         }
+        val project = ProjectSerializer.decode(metadata)
+        validateAssetPaths(project, assetNames)
+        return project
     }
 
-    // Only used for local catalog/preview reads. Import and full project open verify every payload.
+    /** Reads and validates only one requested asset from an existing archive. */
+    internal fun readAsset(file: File, assetId: String): ByteArray? = ZipFile(file).use { zip ->
+        val project = readMetadata(zip)
+        if (assetId !in project.assets) return@use null
+        val entry = zip.getEntry(project.assets.getValue(assetId).path) ?: return@use null
+        readEntry(zip, entry)
+    }
+
     internal fun readMetadata(file: File): Project = ZipFile(file).use { readMetadata(it) }
 
     internal fun readPhotoPreview(file: File, id: String): Pair<Project, ByteArray>? = ZipFile(file).use { zip ->
@@ -179,6 +192,90 @@ class AndroidProjectArchive(private val limits: ProjectArchiveLimits = ProjectAr
         }
         if (output.size().toLong() != entry.size || crc.value != entry.crc) fail(ProjectArchiveFailure.INVALID_ARCHIVE)
         return output.toByteArray()
+    }
+
+    private fun boundedOutput(output: OutputStream): OutputStream = object : FilterOutputStream(output) {
+        private var written = 0L
+        private fun account(length: Int) {
+            if (length <= 0) return
+            if (written + length > limits.totalBytes) fail(ProjectArchiveFailure.SIZE_LIMIT)
+            written += length
+        }
+        override fun write(value: Int) { account(1); out.write(value) }
+        override fun write(bytes: ByteArray, offset: Int, length: Int) { account(length); out.write(bytes, offset, length) }
+        override fun close() { flush() }
+    }
+
+    private fun readBounded(input: InputStream, limit: Long): ByteArray {
+        val memoryBudget = workingBudget()
+        if (input is FileInputStream) {
+            val size = input.channel.size()
+            if (size > limit || size > Int.MAX_VALUE || size > memoryBudget) fail(ProjectArchiveFailure.SIZE_LIMIT)
+            val bytes = ByteArray(size.toInt())
+            var offset = 0
+            while (offset < bytes.size) {
+                val count = input.read(bytes, offset, bytes.size - offset)
+                if (count < 0) return bytes.copyOf(offset)
+                offset += count
+            }
+            if (input.read() != -1) fail(ProjectArchiveFailure.SIZE_LIMIT)
+            return bytes
+        }
+        val output = ByteArrayOutputStream()
+        val buffer = ByteArray(8192)
+        var total = 0L
+        while (true) {
+            val count = input.read(buffer)
+            if (count < 0) break
+            total += count
+            if (total > limit || total > memoryBudget) fail(ProjectArchiveFailure.SIZE_LIMIT)
+            output.write(buffer, 0, count)
+        }
+        return output.toByteArray()
+    }
+
+    private fun workingBudget(): Long {
+        val maxHeap = Runtime.getRuntime().maxMemory()
+        return if (maxHeap > 0) maxHeap / 10L * 9L else Long.MAX_VALUE
+    }
+    private fun inspectLimits(): Zip32Limits =
+        Zip32Limits(limits.metadataBytes, limits.assetBytes, limits.totalBytes, limits.entryCount, workingBudget())
+
+    private inline fun <T> zipCall(block: () -> T): T = try {
+        block()
+    } catch (failure: Zip32Exception) {
+        fail(when (failure.reason) {
+            Zip32Failure.INVALID_ARCHIVE -> ProjectArchiveFailure.INVALID_ARCHIVE
+            Zip32Failure.INVALID_PATH -> ProjectArchiveFailure.INVALID_PATH
+            Zip32Failure.DUPLICATE_ENTRY -> ProjectArchiveFailure.DUPLICATE_ENTRY
+            Zip32Failure.SIZE_LIMIT -> ProjectArchiveFailure.SIZE_LIMIT
+        })
+    }
+
+    private fun inflateRawSlice(payload: ByteArray, offset: Int, length: Int, expected: Int): ByteArray? {
+        val inflater = Inflater(true)
+        try {
+            inflater.setInput(payload, offset, length)
+            val output = ByteArray(expected)
+            var written = 0
+            while (!inflater.finished()) {
+                val remaining = output.size - written
+                if (remaining > 0) {
+                    val count = inflater.inflate(output, written, remaining)
+                    if (count > 0) written += count
+                    else if (!inflater.finished()) return null
+                } else {
+                    if (inflater.inflate(ByteArray(1)) > 0) return null
+                    if (!inflater.finished()) return null
+                }
+            }
+            if (written != expected || inflater.bytesRead != length.toLong()) return null
+            return output
+        } catch (_: DataFormatException) {
+            return null
+        } finally {
+            inflater.end()
+        }
     }
 
     private fun validateAssetPaths(project: Project, paths: Set<String>) {
