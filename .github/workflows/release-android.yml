@@ -22,6 +22,18 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      - name: Run required test gate
+        shell: bash
+        run: |
+          python3 scripts/check-localizations.py
+          if ! ./gradlew :shared:checkSharedBoundaries :shared:jvmTest \
+              :shared-ui:checkSharedUiBoundaries :shared-ui:jvmTest \
+              :app:testDebugUnitTest --console=plain 2>&1 | tee "$RUNNER_TEMP/test-gate.log"; then
+            grep -A12 -E 'What went wrong|^ERROR:|^e: |^Exception in thread|FAILED' "$RUNNER_TEMP/test-gate.log" | head -40 | while IFS= read -r line; do
+              echo "::error::${line//%/%25}"
+            done
+            exit 1
+          fi
       - name: Build release APK
         shell: bash
         run: |
