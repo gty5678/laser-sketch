@@ -652,13 +652,17 @@ final class LaserSketchUITests: XCTestCase {
         button("Use original").tap()
         XCTAssertTrue(button("More").waitForExistence(timeout: 15))
         XCTAssertTrue(button("Select").exists)
-        // A new photo starts in Select: a drag on blank space navigates and creates nothing.
-        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.36))
-        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.4))
-        start.press(forDuration: 0.1, thenDragTo: end)
+        // A new photo starts in Select: a blank-space drag pans the viewport and creates nothing.
+        // The photo is top-aligned, so y=0.62 lies on blank canvas below it on every iPhone size.
+        let blankStart = app.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.62))
+        let blankEnd = app.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.66))
+        blankStart.press(forDuration: 0.1, thenDragTo: blankEnd)
         XCTAssertFalse(app.descendants(matching: .any)["Annotations: 1"].exists)
         button("Dimension").tap()
-        start.press(forDuration: 0.1, thenDragTo: end)
+        // Create the bare dimension across the panned photo's visible area.
+        let dimensionStart = app.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.25))
+        let dimensionEnd = app.coordinate(withNormalizedOffset: CGVector(dx: 0.65, dy: 0.3))
+        dimensionStart.press(forDuration: 0.1, thenDragTo: dimensionEnd)
         XCTAssertTrue(app.descendants(matching: .any)["Annotations: 1"].waitForExistence(timeout: 5))
         button("Text").tap()
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.38)).tap()
