@@ -6,6 +6,10 @@ import com.example.boschlaser.shared.topology.EndpointMove
 import com.example.boschlaser.shared.topology.WallEditPlanner
 import kotlin.math.abs
 
+private val END_SIDES = setOf(WallFaceSide.START, WallFaceSide.END)
+private const val ENDPOINT_TOLERANCE = .01
+private const val COLLINEAR_TOLERANCE = 1e-6
+
 data class AddWallDimensionCommand(val dimension: WallDimension) : SketchCommand {
     override fun apply(document: SketchDocument): SketchDocument? {
         if (dimension.id in document.dimensions) return null
@@ -47,9 +51,11 @@ data class DriveWallDimensionCommand(val id: String, val valueMm: Double) : Sket
         else when (val reference = dimension.second) {
             is WallFaceReference -> {
                 val fixedFace = dimension.first as? WallFaceReference
-                val chained = fixedFace?.let { chainedLengthTarget(document, it, reference) }
-                if (chained != null) resizeWallTarget(document, chained.wallId, chained.anchor, valueMm - chained.fixedLength)
-                else moveWall(document, document.walls[reference.wallId] ?: return null, delta)
+                if (fixedFace != null && fixedFace.side in END_SIDES && reference.side in END_SIDES) {
+                    // End-to-end references across walls describe one collinear chain, never an isolated wall move.
+                    val chained = chainedLengthTarget(document, fixedFace, reference) ?: return null
+                    resizeWallTarget(document, chained.wallId, chained.anchor, valueMm - chained.fixedLength)
+                } else moveWall(document, document.walls[reference.wallId] ?: return null, delta)
             }
             is ColumnLineReference -> {
                 val column = document.columns[reference.columnId] ?: return null
@@ -94,29 +100,88 @@ data class DriveWallDimensionCommand(val id: String, val valueMm: Double) : Sket
     private data class ChainedLengthTarget(val wallId: String, val anchor: WallAnchor, val fixedLength: Double)
 
     /**
-     * A split length dimension spans two collinear, contiguous walls from outer end to outer end.
-     * Only that unambiguous chain can be driven by resizing the moving wall from the shared junction.
+     * A split length dimension spans one unambiguous, contiguous collinear chain of walls from the
+     * fixed outer end to the moving outer end. Intermediate segments stay fixed; only the moving
+     * outer wall changes length. Branching, gaps, loops, overlap and non-collinear paths reject.
      */
     private fun chainedLengthTarget(document: SketchDocument, first: WallFaceReference,
         second: WallFaceReference): ChainedLengthTarget? {
         if (first.wallId == second.wallId) return null
-        if (first.side !in listOf(WallFaceSide.START, WallFaceSide.END) ||
-            second.side !in listOf(WallFaceSide.START, WallFaceSide.END)) return null
+        if (first.side !in END_SIDES || second.side !in END_SIDES) return null
         val fixedWall = document.walls[first.wallId] ?: return null
         val movingWall = document.walls[second.wallId] ?: return null
-        val outerFirst = if (first.side == WallFaceSide.START) fixedWall.start else fixedWall.end
-        val junctionFirst = if (first.side == WallFaceSide.START) fixedWall.end else fixedWall.start
-        val outerSecond = if (second.side == WallFaceSide.END) movingWall.end else movingWall.start
-        val junctionSecond = if (second.side == WallFaceSide.END) movingWall.start else movingWall.end
-        if (Geometry.distance(junctionFirst, junctionSecond) > .01) return null
-        val fixedLength = Geometry.distance(outerFirst, junctionFirst)
-        val movingLength = Geometry.distance(outerSecond, junctionSecond)
-        if (fixedLength < 1.0 || movingLength < 1.0) return null
-        val fixedRay = Geometry.normalize(outerFirst - junctionFirst)
-        val movingRay = Geometry.normalize(outerSecond - junctionSecond)
-        if (abs(fixedRay.cross(movingRay)) > 1e-6 || fixedRay.dot(movingRay) >= 0.0) return null
-        return ChainedLengthTarget(movingWall.id,
-            if (second.side == WallFaceSide.END) WallAnchor.START else WallAnchor.END, fixedLength)
+        val fixedOuter = if (first.side == WallFaceSide.START) fixedWall.start else fixedWall.end
+        val fixedJunction = if (first.side == WallFaceSide.START) fixedWall.end else fixedWall.start
+        val movingOuter = if (second.side == WallFaceSide.END) movingWall.end else movingWall.start
+        val movingJunction = if (second.side == WallFaceSide.END) movingWall.start else movingWall.end
+        val span = movingOuter - fixedOuter
+        if (Geometry.distance(Vec2(0.0, 0.0), span) < 1.0) return null
+        val direction = Geometry.normalize(span)
+        val fixedVector = fixedJunction - fixedOuter
+        val movingVector = movingOuter - movingJunction
+        if (fixedVector.dot(direction) <= 0.0 || movingVector.dot(direction) <= 0.0) return null
+        if (abs(Geometry.normalize(fixedVector).cross(direction)) > COLLINEAR_TOLERANCE ||
+            abs(Geometry.normalize(movingVector).cross(direction)) > COLLINEAR_TOLERANCE) return null
+        // The referenced outer ends must truly be the ends of the chain.
+        if (hasCollinearNeighborAt(document, first.wallId, fixedOuter, direction)) return null
+        if (hasCollinearNeighborAt(document, second.wallId, movingOuter, direction)) return null
+        var fixedLength = Geometry.distance(fixedOuter, fixedJunction)
+        if (fixedLength < 1.0) return null
+        val visited = mutableSetOf(first.wallId)
+        var currentId = fixedWall.id
+        var junction = fixedJunction
+        repeat(document.walls.size) {
+            val forward = mutableListOf<Pair<Wall, Vec2>>()
+            var backwardOverlap = false
+            for (wall in document.walls.values) {
+                if (wall.id == currentId) continue
+                val pair = endpointPairAt(wall, junction) ?: continue
+                val vector = pair.second - junction
+                if (Geometry.distance(Vec2(0.0, 0.0), vector) < 1.0) return null
+                val unit = Geometry.normalize(vector)
+                if (abs(unit.cross(direction)) > COLLINEAR_TOLERANCE) continue
+                if (unit.dot(direction) > 0.0) forward += wall to pair.second else backwardOverlap = true
+            }
+            if (backwardOverlap || forward.size != 1) return null
+            val (next, farEnd) = forward.single()
+            if (!visited.add(next.id)) return null
+            if (next.id == movingWall.id) {
+                if (Geometry.distance(junction, movingJunction) > ENDPOINT_TOLERANCE) return null
+                if (Geometry.distance(farEnd, movingOuter) > ENDPOINT_TOLERANCE) return null
+                if (Geometry.distance(movingOuter, movingJunction) < 1.0) return null
+                return ChainedLengthTarget(movingWall.id,
+                    if (second.side == WallFaceSide.END) WallAnchor.START else WallAnchor.END, fixedLength)
+            }
+            val step = Geometry.distance(junction, farEnd)
+            if (step < 1.0) return null
+            fixedLength += step
+            junction = farEnd
+            currentId = next.id
+        }
+        return null
+    }
+
+    private fun hasCollinearNeighborAt(document: SketchDocument, excludedWallId: String, point: Vec2,
+        direction: Vec2): Boolean {
+        for (wall in document.walls.values) {
+            if (wall.id == excludedWallId) continue
+            val other = endpointPairAt(wall, point)?.second ?: continue
+            val vector = other - point
+            if (Geometry.distance(Vec2(0.0, 0.0), vector) < 1.0) continue
+            if (abs(Geometry.normalize(vector).cross(direction)) <= COLLINEAR_TOLERANCE) return true
+        }
+        return false
+    }
+
+    /** A wall endpoint at [point] paired with its opposite endpoint; walls touching both or zero length are invalid. */
+    private fun endpointPairAt(wall: Wall, point: Vec2): Pair<Vec2, Vec2>? {
+        val startAt = Geometry.distance(wall.start, point) <= ENDPOINT_TOLERANCE
+        val endAt = Geometry.distance(wall.end, point) <= ENDPOINT_TOLERANCE
+        return when {
+            startAt == endAt -> null
+            startAt -> wall.start to wall.end
+            else -> wall.end to wall.start
+        }
     }
 
     private fun resizeWall(document: SketchDocument, fixed: WallFaceReference, valueMm: Double): SketchDocument? =
