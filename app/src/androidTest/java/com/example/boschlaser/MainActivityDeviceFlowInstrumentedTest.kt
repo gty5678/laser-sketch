@@ -54,7 +54,11 @@ class MainActivityDeviceFlowInstrumentedTest {
         var connectSavedCalls = 0
         var disconnectCalls = 0
         var closeCalls = 0
-        override fun scanAndConnect(scanId: Long) { scanIds += scanId }
+        override fun scanAndConnect(scanId: Long) {
+            scanIds += scanId
+            // The real manager tears down an existing READY connection before scanning.
+            if (isConnected) { isConnected = false; state.value = BleManagerState() }
+        }
         override fun connectSaved(): Boolean { connectSavedCalls++; return false }
         override fun connectAddress(address: String) { connectedAddresses += address }
         override fun disconnect() {
@@ -64,14 +68,15 @@ class MainActivityDeviceFlowInstrumentedTest {
         }
         override fun send(payload: ByteArray): Boolean = false
         override fun close() { closeCalls++ }
-        fun ready(name: String = "GLM fixture", address: String = "AA:BB:CC:DD:EE:FF") {
+        fun ready(name: String = "GLM fixture", address: String = "AA:BB:CC:DD:EE:FF", sessionId: Long = 1L) {
             savedAddress = address
             savedName = name
             isConnected = true
             state.value = BleManagerState(BlePhase.READY, null, LaserDevicePhase.READY, null)
-            listener.onConnected(name, address)
+            listener.onConnected(name, address, sessionId)
         }
-        fun error(message: String) = listener.onError(message)
+        fun error(message: String, scanId: Long = 0L, sessionId: Long = 0L) = listener.onError(message, scanId, sessionId)
+        fun disconnectEvent(sessionId: Long = 1L) = listener.onDisconnected(sessionId)
         fun deliver(scanId: Long, names: List<String> = listOf("Candidate fixture A", "Candidate fixture B")) {
             val list = names.mapIndexed { index, name ->
                 BoschBleManager.ScanCandidate(name, "fixture-address-$index", -50 - index, emptyList())
@@ -80,7 +85,7 @@ class MainActivityDeviceFlowInstrumentedTest {
         }
         fun empty(scanId: Long) = listener.onScanEmpty(scanId)
         fun matched(scanId: Long) = listener.onScanMatched(scanId)
-        fun fail(reason: BleFailure, scanId: Long = 0L) = listener.onBleFailure(reason, scanId)
+        fun fail(reason: BleFailure, scanId: Long = 0L, sessionId: Long = 0L) = listener.onBleFailure(reason, scanId, sessionId)
     }
 
     private lateinit var fake: FakeBle
@@ -284,6 +289,37 @@ class MainActivityDeviceFlowInstrumentedTest {
         compose.onNodeWithTag("home-device-sheet").assertExists()
         compose.onNodeWithText(compose.activity.getString(R.string.home_device_connecting)).assertIsDisplayed()
         assertTrue(fake.connectedAddresses.isEmpty())
+        assertEquals(1, fake.scanIds.size)
+        assertEquals(0, fake.disconnectCalls)
+    }
+
+    @Test fun delayedDisconnectAndErrorsFromOldReadySessionDoNotCancelNewScan() {
+        deliverOnMain { fake.ready(sessionId = 1L) }
+        compose.waitForIdle()
+        val scanId = openPanelAndScan()
+        assertEquals(listOf(scanId), fake.scanIds)
+
+        // Old connection teardown and stale failures arrive after the new scan round has started.
+        deliverOnMain {
+            fake.disconnectEvent(1L)
+            fake.error("Old session failure", sessionId = 1L)
+            fake.error("Old unlabelled failure")
+            fake.fail(BleFailure.CONNECT, sessionId = 1L)
+            fake.fail(BleFailure.CONNECT)
+        }
+        compose.waitForIdle()
+        compose.onNodeWithText(compose.activity.getString(R.string.home_device_scanning)).assertIsDisplayed()
+        assertEquals(1, fake.scanIds.size)
+
+        // The new scan still accepts its own candidates and selection connects exactly once.
+        deliverOnMain { fake.deliver(scanId, listOf("New candidate fixture")) }
+        onView(withText(candidateLabel("New candidate fixture", 0))).inRoot(isDialog()).check(matches(isDisplayed()))
+        onView(withText(candidateLabel("New candidate fixture", 0))).inRoot(isDialog()).perform(click())
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+        compose.waitForIdle()
+        waitForTag("home-device-sheet")
+        compose.waitForIdle()
+        assertEquals(listOf("fixture-address-0"), fake.connectedAddresses)
         assertEquals(1, fake.scanIds.size)
         assertEquals(0, fake.disconnectCalls)
     }

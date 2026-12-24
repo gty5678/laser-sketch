@@ -90,6 +90,10 @@ class MainActivity : AppCompatActivity(), BoschBleManager.Listener {
     private var permissionRequestInFlight by mutableStateOf(false)
     private var manualDisconnectPaused = false
     private var connectRequestInFlight by mutableStateOf(false)
+    /** READY connection session currently owned by the host; stale callbacks from older sessions are ignored. */
+    private var connectionSessionId: Long = 0L
+    private var connectionActive = false
+    private var retiredConnectionSession: Long? = null
     private var createSketchInFlight by mutableStateOf(false)
 
     private val measurementScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -437,7 +441,7 @@ class MainActivity : AppCompatActivity(), BoschBleManager.Listener {
                                         cancelAutoReconnect()
                                         endScanRound(clearCandidates = true)
                                         ble.disconnect()
-                                        onDisconnected()
+                                        onDisconnected(connectionSessionId)
                                     },
                                     candidates = if (scanRound.outcome == HomeScanOutcome.AWAITING_CHOICE) {
                                         pendingCandidates.map { it.displayText }
@@ -590,7 +594,10 @@ class MainActivity : AppCompatActivity(), BoschBleManager.Listener {
         if (::ble.isInitialized && !ble.isConnected) measurementServices.acquisition.onConnecting()
     }
 
-    override fun onConnected(name: String, address: String) {
+    override fun onConnected(name: String, address: String, sessionId: Long) {
+        connectionSessionId = sessionId
+        connectionActive = true
+        retiredConnectionSession = null
         manualDisconnectPaused = false
         connectRequestInFlight = false
         autoReconnectEnabled = true
@@ -606,16 +613,27 @@ class MainActivity : AppCompatActivity(), BoschBleManager.Listener {
         measurementServices.acquisition.onReady()
     }
 
-    override fun onDisconnected() {
+    override fun onDisconnected(sessionId: Long) {
+        val retired = retiredConnectionSession
+        val replacingForScan = retired != null && retired == sessionId
+        if (!replacingForScan) {
+            // Callbacks from a superseded/nonexistent connection session must not touch the active scan.
+            if (!connectionActive) return
+            if (sessionId != connectionSessionId) return
+            connectionActive = false
+        } else {
+            retiredConnectionSession = null
+        }
         handler.removeCallbacksAndMessages(null)
         connectRequestInFlight = false
         measurementServices.acquisition.onDisconnected()
         connectedName = null
-        endScanRound(clearCandidates = true)
+        if (!replacingForScan) endScanRound(clearCandidates = true)
+        updateDisconnectedControls()
+        if (replacingForScan && scanRound.outcome != HomeScanOutcome.IDLE) return
         deviceLocalNotice = if (autoReconnectEnabled) HomeDeviceDetail.RECONNECTING
             else HomeDeviceDetail.CONNECTION_CLOSED
         deviceUi = deviceUi.copy(status = getString(R.string.device_connection_closed))
-        updateDisconnectedControls()
         if (autoReconnectEnabled) scheduleAutoReconnect(reconnectDelay())
     }
 
@@ -655,7 +673,7 @@ class MainActivity : AppCompatActivity(), BoschBleManager.Listener {
         deviceLocalNotice = HomeDeviceDetail.NONE
     }
 
-    override fun onBleFailure(reason: BleFailure, scanId: Long) {
+    override fun onBleFailure(reason: BleFailure, scanId: Long, sessionId: Long) {
         if (::ble.isInitialized && ble.isConnected &&
             (reason == BleFailure.WRITE || reason == BleFailure.NOT_CONNECTED)) return
         if (scanId != 0L) {
@@ -670,6 +688,13 @@ class MainActivity : AppCompatActivity(), BoschBleManager.Listener {
             }
             return
         }
+        if (sessionId != 0L) {
+            if (retiredConnectionSession == sessionId) return
+            if (!connectionActive || sessionId != connectionSessionId) return
+        } else if (scanRound.outcome != HomeScanOutcome.IDLE) {
+            // Unlabelled delayed failure from an earlier source must not replace an active scan outcome.
+            return
+        }
         connectRequestInFlight = false
         deviceLocalNotice = homeDeviceDetailForFailure(reason)
         if (reason == BleFailure.PERMISSION) {
@@ -679,7 +704,16 @@ class MainActivity : AppCompatActivity(), BoschBleManager.Listener {
         }
     }
 
-    override fun onError(message: String) {
+    override fun onError(message: String, scanId: Long, sessionId: Long) {
+        if (scanId != 0L) {
+            if (scanRound.operation != scanId || scanRound.outcome == HomeScanOutcome.IDLE) return
+        } else if (sessionId != 0L) {
+            if (retiredConnectionSession == sessionId) return
+            if (!connectionActive || sessionId != connectionSessionId) return
+        } else if (scanRound.outcome == HomeScanOutcome.SCANNING || scanRound.outcome == HomeScanOutcome.AWAITING_CHOICE) {
+            // Legacy/unlabelled errors arriving while a newer scan owns the UI are stale.
+            return
+        }
         connectRequestInFlight = false
         deviceUi = deviceUi.copy(status = message)
         if (!ble.isConnected) {
@@ -871,6 +905,10 @@ class MainActivity : AppCompatActivity(), BoschBleManager.Listener {
                 connectRequestInFlight = false
                 autoReconnectEnabled = false
                 cancelAutoReconnect()
+                if (connectionActive) {
+                    retiredConnectionSession = connectionSessionId
+                    connectionActive = false
+                }
                 val scanId = beginScanRound()
                 scanPanelInteractionId = if (showDevice && homeVisible && homeFocused) panelInteractionId else -1L
                 pendingCandidates = emptyList()
