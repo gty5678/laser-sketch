@@ -4,8 +4,11 @@ import com.example.boschlaser.shared.model.Project
 import com.example.boschlaser.shared.model.ProjectAsset
 import com.example.boschlaser.shared.storage.ProjectArchiveDefaults
 import com.example.boschlaser.shared.storage.ProjectSerializer
+import com.example.boschlaser.shared.storage.Zip32Exception
+import com.example.boschlaser.shared.storage.Zip32Failure
+import com.example.boschlaser.shared.storage.Zip32Limits
+import com.example.boschlaser.shared.storage.Zip32Reader
 import java.io.ByteArrayOutputStream
-import java.io.FilterInputStream
 import java.io.FilterOutputStream
 import java.io.File
 import java.io.InputStream
@@ -14,9 +17,9 @@ import java.nio.ByteBuffer
 import java.nio.charset.CodingErrorAction
 import java.util.zip.ZipEntry
 import java.util.zip.CRC32
-import java.util.zip.ZipException
+import java.util.zip.DataFormatException
+import java.util.zip.Inflater
 import java.util.zip.ZipFile
-import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
 enum class ProjectArchiveFailure { INVALID_ARCHIVE, INVALID_PATH, DUPLICATE_ENTRY, MISSING_ASSET, UNKNOWN_ASSET, SIZE_LIMIT, INVALID_TEXT }
@@ -60,40 +63,64 @@ class AndroidProjectArchive(private val limits: ProjectArchiveLimits = ProjectAr
     }
 
     fun read(input: InputStream): ProjectArchive {
-        val entries = linkedMapOf<String, ByteArray>()
-        var total = 0L
-        try {
-            ZipInputStream(object : FilterInputStream(input) {
-                override fun close() = Unit
-            }).use { zip ->
-                while (true) {
-                    val entry = zip.nextEntry ?: break
-                    validatePath(entry.name)
-                    if (entry.isDirectory) fail(ProjectArchiveFailure.INVALID_PATH)
-                    if (entry.name in entries) fail(ProjectArchiveFailure.DUPLICATE_ENTRY)
-                    if (entries.size >= limits.entryCount) fail(ProjectArchiveFailure.SIZE_LIMIT)
-                    val limit = if (entry.name in ProjectSerializer.entries) limits.metadataBytes else limits.assetBytes
-                    val bytes = ByteArrayOutputStream()
-                    val buffer = ByteArray(8192)
-                    while (true) {
-                        val count = zip.read(buffer)
-                        if (count < 0) break
-                        total += count
-                        if (bytes.size().toLong() + count > limit || total > limits.totalBytes) fail(ProjectArchiveFailure.SIZE_LIMIT)
-                        bytes.write(buffer, 0, count)
-                    }
-                    entries[entry.name] = bytes.toByteArray()
-                    zip.closeEntry()
-                }
-            }
-        } catch (_: ZipException) { fail(ProjectArchiveFailure.INVALID_ARCHIVE) }
-        catch (_: java.io.EOFException) { fail(ProjectArchiveFailure.INVALID_ARCHIVE) }
+        val entries = try {
+            Zip32Reader.read(readBounded(input, limits.totalBytes),
+                Zip32Limits(limits.metadataBytes, limits.assetBytes, limits.totalBytes, limits.entryCount),
+                ::inflateRaw)
+        } catch (failure: Zip32Exception) {
+            fail(when (failure.reason) {
+                Zip32Failure.INVALID_ARCHIVE -> ProjectArchiveFailure.INVALID_ARCHIVE
+                Zip32Failure.INVALID_PATH -> ProjectArchiveFailure.INVALID_PATH
+                Zip32Failure.DUPLICATE_ENTRY -> ProjectArchiveFailure.DUPLICATE_ENTRY
+                Zip32Failure.SIZE_LIMIT -> ProjectArchiveFailure.SIZE_LIMIT
+            })
+        }
         if (entries.isEmpty()) fail(ProjectArchiveFailure.INVALID_ARCHIVE)
         val metadata = entries.filterKeys { it in ProjectSerializer.entries }.mapValues { decodeText(it.value) }
         val project = ProjectSerializer.decode(metadata)
         val assetEntries = entries.filterKeys { it !in ProjectSerializer.entries }
         validateAssetPaths(project, assetEntries.keys)
         return ProjectArchive(project, project.assets.mapValues { assetEntries.getValue(it.value.path) })
+    }
+
+    private fun readBounded(input: InputStream, limit: Long): ByteArray {
+        val output = ByteArrayOutputStream()
+        val buffer = ByteArray(8192)
+        var total = 0L
+        while (true) {
+            val count = input.read(buffer)
+            if (count < 0) break
+            total += count
+            if (total > limit) fail(ProjectArchiveFailure.SIZE_LIMIT)
+            output.write(buffer, 0, count)
+        }
+        return output.toByteArray()
+    }
+
+    private fun inflateRaw(payload: ByteArray, expected: Int): ByteArray? {
+        val inflater = Inflater(true)
+        try {
+            inflater.setInput(payload)
+            val output = ByteArray(expected)
+            var offset = 0
+            while (!inflater.finished()) {
+                val remaining = output.size - offset
+                if (remaining > 0) {
+                    val count = inflater.inflate(output, offset, remaining)
+                    if (count > 0) offset += count
+                    else if (!inflater.finished()) return null
+                } else {
+                    if (inflater.inflate(ByteArray(1)) > 0) return null
+                    if (!inflater.finished()) return null
+                }
+            }
+            if (offset != expected || inflater.bytesRead != payload.size.toLong()) return null
+            return output
+        } catch (_: DataFormatException) {
+            return null
+        } finally {
+            inflater.end()
+        }
     }
 
     // Only used for local catalog/preview reads. Import and full project open verify every payload.
