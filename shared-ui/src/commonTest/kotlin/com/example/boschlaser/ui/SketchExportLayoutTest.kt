@@ -28,14 +28,18 @@ class SketchExportLayoutTest {
         assertEquals(SketchDocument(), sketchThumbnailDocument(document))
     }
 
-    @Test fun longWallFitsTheThumbnailWithoutChangingExportScaleLimits() {
+    @Test fun longWallFitsThumbnailAndExportCanvasWithoutFixedMinimumScale() {
         val wall = Wall("wall", Vec2(0.0, 0.0), Vec2(60000.0, 0.0))
         val document = SketchDocument(walls = mapOf(wall.id to wall))
         val size = Vec2(240.0, 240.0)
         val preview = sketchThumbnailViewport(document, size)
+        assertTrue(preview.scale > 0.0 && preview.scale.isFinite())
         assertTrue(preview.worldToScreen(wall.start).x > 0.0)
         assertTrue(preview.worldToScreen(wall.end).x < size.x)
-        assertEquals(.03, sketchExportViewport(document, size).scale, 1e-12)
+        val export = sketchExportViewport(document, Vec2(1600.0, 1200.0))
+        assertTrue(export.scale > 0.0 && export.scale.isFinite())
+        assertTrue(export.scale < .03)
+        for (corner in frameCorners(sketchContentBounds(document))) assertVisible(export.worldToScreen(corner), Vec2(1600.0, 1200.0))
     }
 
     @Test fun thumbnailHidesStairDirectionsRoomLabelsAndNotesWhileEditingKeepsThem() {
@@ -95,10 +99,7 @@ class SketchExportLayoutTest {
         assertEquals(points.maxOf { it.x } + 800.0, bounds.max.x, 1e-9)
         assertEquals(points.maxOf { it.y } + 800.0, bounds.max.y, 1e-9)
         val viewport = sketchExportViewport(document, Vec2(1600.0, 1200.0))
-        points.forEach { point ->
-            val screen = viewport.worldToScreen(point)
-            assertTrue(screen.x >= 0.0 && screen.x <= 1600.0 && screen.y >= 0.0 && screen.y <= 1200.0)
-        }
+        points.forEach { assertVisible(viewport.worldToScreen(it), Vec2(1600.0, 1200.0)) }
     }
 
     @Test fun largePreciseCoordinatesRemainCenteredWithoutFloatNarrowing() {
@@ -109,15 +110,53 @@ class SketchExportLayoutTest {
         val actual = viewport.worldToScreen(center)
         assertEquals(800.0, actual.x, 1e-7)
         assertEquals(600.0, actual.y, 1e-7)
-        assertEquals(.5, viewport.scale, 0.0)
+        assertEquals(1020.0 / 1700.0, viewport.scale, 1e-12)
         assertEquals(center, document.columns.getValue(column.id).center)
     }
 
-    @Test fun smallExportKeepsMinimumScaleAndRejectsNonPositiveSize() {
+    @Test fun smallExportKeepsPositiveFiniteScaleAndRejectsInvalidSizes() {
         val document = SketchDocument()
-        assertEquals(.03, sketchExportViewport(document, Vec2(100.0, 100.0)).scale, 0.0)
+        val viewport = sketchExportViewport(document, Vec2(100.0, 100.0))
+        assertEquals(80.0 / 5000.0, viewport.scale, 1e-12)
+        for (corner in frameCorners(sketchContentBounds(document))) assertVisible(viewport.worldToScreen(corner), Vec2(100.0, 100.0))
         assertFailsWith<IllegalArgumentException> { sketchExportViewport(document, Vec2(0.0, 100.0)) }
         assertFailsWith<IllegalArgumentException> { sketchExportViewport(document, Vec2(100.0, -1.0)) }
+        assertFailsWith<IllegalArgumentException> { sketchExportViewport(document, Vec2(Double.NaN, 100.0)) }
+        assertFailsWith<IllegalArgumentException> { sketchExportViewport(document, Vec2(100.0, Double.POSITIVE_INFINITY)) }
+    }
+
+    @Test fun exportFramingCoversLongSpansVerticalExtremesNegativeCoordinatesAndTinyCanvases() {
+        val documents = listOf(
+            SketchDocument(walls = mapOf("h80" to Wall("h80", Vec2(0.0, 0.0), Vec2(80000.0, 0.0)))),
+            SketchDocument(walls = mapOf("h100" to Wall("h100", Vec2(-50000.0, -20000.0), Vec2(50000.0, -20000.0)))),
+            SketchDocument(walls = mapOf("h150" to Wall("h150", Vec2(0.0, 0.0), Vec2(150000.0, 0.0)))),
+            SketchDocument(walls = mapOf("v150" to Wall("v150", Vec2(0.0, 0.0), Vec2(0.0, 150000.0)))),
+            SketchDocument(walls = mapOf("wide" to Wall("wide", Vec2(-100000.0, 0.0), Vec2(100000.0, 0.0), 1000.0))),
+            SketchDocument(
+                walls = mapOf("w" to Wall("w", Vec2(-3000.0, -2000.0), Vec2(5000.0, -2000.0), 600.0, WallAlignment.LEFT)),
+                columns = mapOf("c" to CircularColumn("c", Vec2(6000.0, 4000.0), 4000.0)),
+                notes = mapOf("n" to Note("n", "A long note that must stay visible", Vec2(-6000.0, 5000.0), Vec2(9000.0, 8000.0))),
+            ),
+        )
+        val sizes = listOf(Vec2(1600.0, 1200.0), Vec2(2000.0, 2000.0), Vec2(100.0, 100.0),
+            Vec2(1600.0, 60.0), Vec2(60.0, 1600.0), Vec2(32.0, 32.0))
+        for (document in documents) for (size in sizes) {
+            val viewport = sketchExportViewport(document, size)
+            assertTrue(viewport.scale.isFinite() && viewport.scale > 0.0, "scale=$viewport")
+            val bounds = sketchContentBounds(document)
+            for (corner in frameCorners(bounds)) assertVisible(viewport.worldToScreen(corner), size)
+            // Every actual content anchor/outline point is inside the framed bounds and therefore the canvas.
+            document.walls.values.forEach { wall -> assertVisible(viewport.worldToScreen(wall.start), size) }
+        }
+    }
+
+    private fun frameCorners(bounds: com.example.boschlaser.shared.geometry.Rect2) = listOf(
+        bounds.min, Vec2(bounds.max.x, bounds.min.y), bounds.max, Vec2(bounds.min.x, bounds.max.y))
+
+    private fun assertVisible(point: Vec2, size: Vec2) {
+        assertTrue(point.x.isFinite() && point.y.isFinite(), "Non-finite screen point $point")
+        assertTrue(point.x >= -1e-6 && point.x <= size.x + 1e-6 && point.y >= -1e-6 && point.y <= size.y + 1e-6,
+            "Point $point outside canvas $size")
     }
 
     @Test fun exportFramingIncludesCeilingContourShadowEvenWhenWallShadowIsOff() {
