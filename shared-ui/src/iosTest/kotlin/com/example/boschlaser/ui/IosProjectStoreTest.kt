@@ -2,11 +2,13 @@
 
 package com.example.boschlaser.ui
 
+import com.example.boschlaser.shared.annotation.AnnotationDocument
 import com.example.boschlaser.shared.editor.SketchEditor
 import com.example.boschlaser.shared.editor.ToolType
 import com.example.boschlaser.shared.tool.PointerContext
 import com.example.boschlaser.shared.geometry.Vec2
 import com.example.boschlaser.shared.model.*
+import com.example.boschlaser.shared.storage.toCatalogEntry
 import platform.Foundation.*
 import kotlin.test.*
 
@@ -94,5 +96,21 @@ class IosProjectStoreTest {
         } finally {
             NSFileManager.defaultManager.removeItemAtPath(blocked, null)
         }
+    }
+
+    @Test
+    fun mixedPhotoAndTextOnlySketchKeepsCatalogEntryThroughSaveReopenAndImport() {
+        val asset = ProjectAsset("photo", "assets/photo.jpg", "image/jpeg")
+        val note = Note("note", "Text only", Vec2(100.0, 200.0))
+        val mixed = Project(ProjectManifest("mixed-text", "Mixed text", 4),
+            sketch = SketchDocument(notes = mapOf(note.id to note)),
+            annotations = mapOf(asset.id to AnnotationDocument(photoAssetId = asset.id)),
+            assets = mapOf(asset.id to asset))
+        store.putAsset(mixed.manifest.projectId, asset.path, byteArrayOf(1, 2, 3))
+        store.save(mixed)
+        assertTrue(IosProjectStore(directory).scan().projects.single().toCatalogEntry().hasSketch)
+        val imported = IosProjectStore(directory).import(IosProjectArchive.write(mixed, mapOf(asset.id to byteArrayOf(1, 2, 3))))
+        assertTrue(IosProjectStore(directory).scan().projects.first { it.manifest.projectId == imported.manifest.projectId }.toCatalogEntry().hasSketch)
+        assertEquals(mixed.sketch, imported.sketch)
     }
 }

@@ -12,8 +12,12 @@ import kotlinx.coroutines.sync.withLock
 
 data class ProjectCatalogEntry(val info: ProjectInfo, val photoAssetIds: List<String>, val hasSketch: Boolean)
 
+/** Catalog/detail entry rule; geometry-only semantics of hasGeometry stay unchanged. */
+val SketchDocument.hasSketchContent: Boolean
+    get() = hasGeometry || rooms.isNotEmpty() || notes.isNotEmpty()
+
 fun Project.toCatalogEntry(): ProjectCatalogEntry {
-    val hasSketch = annotations.isEmpty() || sketch.hasGeometry || sketch.rooms.isNotEmpty()
+    val hasSketch = annotations.isEmpty() || sketch.hasSketchContent
     return ProjectCatalogEntry(ProjectInfo(manifest.projectId, manifest.name, manifest.updatedAt),
         annotations.keys.toList(), hasSketch)
 }

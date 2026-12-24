@@ -124,4 +124,27 @@ class ProjectServiceTest {
         assertEquals(project.measurements, saved.measurements)
         assertEquals(split, saved.sketch)
     }
+
+    @Test fun catalogEntryIncludesTextOnlySketchesAndSurvivesSerialization() = runTest {
+        val note = Note("note", "Check corner", Vec2(100.0, 200.0))
+        val asset = ProjectAsset("photo", "assets/photo.jpg", "image/jpeg")
+        val annotations = mapOf(asset.id to AnnotationDocument(photoAssetId = asset.id))
+        val assets = mapOf(asset.id to asset)
+        val cases = listOf(
+            Project(ProjectManifest("photo", "Photo", 1), annotations = annotations, assets = assets) to false,
+            Project(ProjectManifest("blank", "Blank", 2)) to true,
+            Project(ProjectManifest("text", "Text", 3), SketchDocument(notes = mapOf(note.id to note))) to true,
+            Project(ProjectManifest("mixed-text", "Mixed text", 4), SketchDocument(notes = mapOf(note.id to note)),
+                annotations = annotations, assets = assets) to true,
+            Project(ProjectManifest("mixed-geometry", "Mixed geometry", 5),
+                SketchDocument(walls = mapOf(wall.id to wall)), annotations = annotations, assets = assets) to true,
+        )
+        for ((project, expected) in cases) {
+            assertEquals(expected, project.toCatalogEntry().hasSketch, project.manifest.projectId)
+            assertFalse(project.sketch.hasGeometry && note.id in project.sketch.notes &&
+                project.manifest.projectId == "text")
+            val reopened = ProjectSerializer.decode(ProjectSerializer.encode(project))
+            assertEquals(project.toCatalogEntry(), reopened.toCatalogEntry())
+        }
+    }
 }

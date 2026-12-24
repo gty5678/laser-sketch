@@ -203,4 +203,21 @@ class AndroidProjectRepositoryTest {
         } catch (_: IOException) { }
         assertTrue(blocked.isFile)
     }
+
+    @Test fun mixedPhotoAndTextOnlySketchKeepsCatalogEntryThroughSaveReopenAndImport() = runBlocking {
+        val root = temporary.newFolder()
+        val repository = AndroidProjectRepository(root)
+        val note = Note("note", "Text only", com.example.boschlaser.shared.geometry.Vec2(100.0, 200.0))
+        val mixed = project.copy(sketch = SketchDocument(notes = mapOf(note.id to note)),
+            annotations = mapOf(asset.id to AnnotationDocument(photoAssetId = asset.id)))
+        repository.save(mixed, mapOf(asset.id to bytes))
+        val reopened = AndroidProjectRepository(root)
+        assertTrue(reopened.listCatalog().single().hasSketch)
+        val output = ByteArrayOutputStream()
+        reopened.export(mixed.manifest.projectId, output)
+        val copy = reopened.import(ByteArrayInputStream(output.toByteArray()), "imported")
+        assertTrue(reopened.listCatalog().first { it.info.id == copy.manifest.projectId }.hasSketch)
+        assertTrue(reopened.listCatalog().first { it.info.id == mixed.manifest.projectId }.hasSketch)
+        assertEquals(mixed.sketch, reopened.load(copy.manifest.projectId)?.sketch)
+    }
 }
