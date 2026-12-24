@@ -286,8 +286,8 @@ private fun IosSketchContent(project: Project, platform: IosPlatform, services: 
                 else -> Unit
             }
         },
-        onDelete = { delete() },
-        onDeleteVertex = {
+        onDeleteVertex = vertex@{ opened ->
+            if (editor.state.dragging || opened != sketchActionMenuIdentity(project.manifest.projectId, editor.state)) return@vertex
             notice = null
             val selection = editor.state.selection
             val changed = if (selection is Selection.Board) editor.deleteSelectedBoardVertex()
@@ -302,7 +302,7 @@ private fun IosSketchContent(project: Project, platform: IosPlatform, services: 
                 live.selectedBoardVertex, live.selectedLineVertex, live.boxSelection != null,
                 live.boxSelection?.selected?.size ?: 0, live.selectedRoomId, live.tool,
                 allowWholeDeleteWhilePlacing = true)
-            if (sketchMenuWholeDeleteAllowed(opened, liveIdentity, liveControls)) delete()
+            if (!live.dragging && sketchMenuWholeDeleteAllowed(opened, liveIdentity, liveControls)) delete()
         },
         onRoomNameChange = { name ->
             val target = editor.selectedRoom()
@@ -433,7 +433,7 @@ private fun IosSketchContent(project: Project, platform: IosPlatform, services: 
     )
     val showProperties = (properties || propertyPresent) && editor.state.tool == ToolType.SELECT &&
         (selectedRoom != null || (editor.state.selection != null && editor.state.selection !is Selection.Dimension))
-    val showContext = contextModel.visible && !showProperties
+    val showContext = contextModel.hasContextRow && !showProperties
     val editingDimension = dimension
     val editingSummary = editingDimension?.let { mark ->
         if (isDimensionEditTargetValid(editor.document, mark, editor.state.selection))
@@ -694,6 +694,7 @@ private fun IosSketchContent(project: Project, platform: IosPlatform, services: 
                     onSaveAlbum = { services.run { platform.savePhoto(sketchPng(editor.document, style, measurer, lighting, ceilingShadow)) { notice = label(if (it) "photo_saved" else "photo_error") } } },
                 )
             },
+            floatingDelete = contextState.floatingDelete(contextLabels, contextCallbacks),
             contextRow = if (showContext) { {
                 SketchContextControls(
                     state = contextState,
@@ -715,9 +716,9 @@ private fun IosSketchContent(project: Project, platform: IosPlatform, services: 
             onBottomEditorOutsidePointer = { dimension = null },
             properties = {
                 if (selectedRoom != null) {
-                    RoomPropertiesPanel(selectedRoom, roomLabels,
-                        { name, unit -> editor.saveRoom(selectedRoom, name, unit).also { if (it) update() } },
-                        onDelete = { selectedRoom.label?.let { l -> if (editor.deleteRoom(l.id)) update() } })
+                    RoomPropertiesPanel(selectedRoom, roomLabels) { name, unit ->
+                        editor.saveRoom(selectedRoom, name, unit).also { if (it) update() }
+                    }
                 } else SketchPropertySheet(properties, propertyResetKey, true, when (editor.state.selection) {
                         is Selection.Wall -> label("wall_properties")
                         is Selection.Line -> label("line_properties")

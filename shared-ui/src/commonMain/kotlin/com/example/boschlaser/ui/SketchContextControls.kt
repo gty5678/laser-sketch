@@ -145,8 +145,7 @@ class SketchContextCallbacks(
     val onWallControlLineChange: (WallAlignment) -> Unit = {},
     val onWallFillChange: (WallFill) -> Unit = {},
     val onStraighten: () -> Unit = {},
-    val onDelete: () -> Unit = {},
-    val onDeleteVertex: () -> Unit = {},
+    val onDeleteVertex: (String) -> Unit = {},
     val onProperties: () -> Unit = {},
     val onObjectMenuDelete: (String) -> Unit = {},
     val onRoomNameChange: (String) -> Boolean = { false },
@@ -195,7 +194,7 @@ fun SketchContextControls(
     modifier: Modifier = Modifier,
 ) {
     val model = state.model
-    if (!model.visible) return
+    if (!model.hasContextRow) return
 
     var edit by remember(state.contextKey) { mutableStateOf<SketchContextEdit?>(null) }
     var alignmentOpen by remember(state.contextKey) { mutableStateOf(false) }
@@ -279,16 +278,7 @@ fun SketchContextControls(
                         callbacks.onStraighten()
                     }
                 })
-                SketchContextActionId.DELETE -> add(SketchRowItem("delete") {
-                    QuickActionChip(id, labels.actionLabel(id), labels.actionDescription(id),
-                        enabled = action.enabled, destructive = true) { callbacks.onDelete() }
-                })
-                SketchContextActionId.DELETE_VERTEX -> add(SketchRowItem("delete-vertex") {
-                    val description = if (!action.enabled && state.deleteVertexReason.isNotBlank())
-                        "${labels.actionDescription(id)} ${state.deleteVertexReason}" else labels.actionDescription(id)
-                    QuickActionChip(id, labels.actionLabel(id), description,
-                        enabled = action.enabled, destructive = true) { callbacks.onDeleteVertex() }
-                })
+                SketchContextActionId.DELETE, SketchContextActionId.DELETE_VERTEX -> Unit
                 SketchContextActionId.PROPERTIES -> add(SketchRowItem("properties") {
                     QuickActionChip(id, labels.actionLabel(id), labels.actionDescription(id), enabled = action.enabled) {
                         callbacks.onProperties()

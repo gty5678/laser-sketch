@@ -187,7 +187,9 @@ class SketchToolMappingTest {
             selected = setOf(Selection.Wall("wall")),
             dependent = setOf(Selection.Opening("door")))),
             document)
-        assertTrue(resultBox.has(SketchContextActionId.DELETE))
+        assertEquals(SketchContextActionId.DELETE, resultBox.floatingDeleteId)
+        assertFalse(resultBox.has(SketchContextActionId.DELETE))
+        assertNull(emptyBox.floatingDeleteId)
         assertEquals(SketchGuidanceKind.BOX_DEPENDENT, sketchGuidance(boxState.copy(boxSelection = resultBox.let {
             BoxSelection(selected = setOf(Selection.Wall("wall")), dependent = setOf(Selection.Opening("door")))
         })).kind)
@@ -224,10 +226,10 @@ class SketchToolMappingTest {
         val wall = quick(Selection.Wall("wall"))
         assertEquals(SketchContextKind.QUICK_WALL, wall.kind)
         assertEquals(setOf(SketchContextActionId.WALL_THICKNESS, SketchContextActionId.WALL_CONTROL_LINE,
-            SketchContextActionId.STRAIGHTEN, SketchContextActionId.DELETE, SketchContextActionId.PROPERTIES),
+            SketchContextActionId.STRAIGHTEN, SketchContextActionId.PROPERTIES),
             wall.actions.map { it.id }.toSet())
         assertEquals(wall.actions.size, wall.actions.map { it.id }.toSet().size)
-        assertTrue(wall.actions.map { it.id }.contains(SketchContextActionId.DELETE))
+        assertEquals(SketchContextActionId.DELETE, wall.floatingDeleteId)
 
         val door = quick(Selection.Opening("door"))
         assertEquals(SketchContextKind.QUICK_DOOR, door.kind)
@@ -235,33 +237,32 @@ class SketchToolMappingTest {
         assertTrue(doorIds.containsAll(listOf(SketchContextActionId.WIDTH, SketchContextActionId.DOOR_STYLE,
             SketchContextActionId.FLIP_HINGE, SketchContextActionId.FLIP_SIDE, SketchContextActionId.PROPERTIES)))
         assertTrue(door.showProperties)
+        assertEquals(SketchContextActionId.DELETE, door.floatingDeleteId)
         assertFalse(doorIds.contains(SketchContextActionId.DELETE))
-        assertTrue(doorIds.contains(SketchContextActionId.OBJECT_MENU))
+        assertFalse(doorIds.contains(SketchContextActionId.OBJECT_MENU))
         assertEquals(doorIds.size, doorIds.toSet().size)
         assertEquals(DoorStyle.SINGLE, document.openings.getValue("door").doorStyle)
 
         val window = quick(Selection.Opening("window"))
         assertEquals(SketchContextKind.QUICK_WINDOW, window.kind)
-        assertEquals(setOf(SketchContextActionId.WIDTH, SketchContextActionId.PROPERTIES,
-            SketchContextActionId.OBJECT_MENU), window.actions.map { it.id }.toSet())
+        assertEquals(setOf(SketchContextActionId.WIDTH, SketchContextActionId.PROPERTIES), window.actions.map { it.id }.toSet())
+        assertEquals(SketchContextActionId.DELETE, window.floatingDeleteId)
         assertFalse(window.has(SketchContextActionId.DOOR_STYLE))
         assertFalse(window.has(SketchContextActionId.FLIP_HINGE))
         assertFalse(window.has(SketchContextActionId.FLIP_SIDE))
 
         val stair = quick(Selection.Stair("stair"))
-        assertEquals(setOf(SketchContextActionId.STRAIGHTEN, SketchContextActionId.DELETE,
-            SketchContextActionId.PROPERTIES), stair.actions.map { it.id }.toSet())
+        assertEquals(setOf(SketchContextActionId.STRAIGHTEN, SketchContextActionId.PROPERTIES), stair.actions.map { it.id }.toSet())
         val column = quick(Selection.Column("rect"))
         assertTrue(column.has(SketchContextActionId.COLUMN_ANGLE))
         assertEquals(setOf(SketchContextActionId.COLUMN_SIZE, SketchContextActionId.COLUMN_ANGLE,
-            SketchContextActionId.COLUMN_FILL, SketchContextActionId.DELETE,
-            SketchContextActionId.PROPERTIES), column.actions.map { it.id }.toSet())
+            SketchContextActionId.COLUMN_FILL, SketchContextActionId.PROPERTIES), column.actions.map { it.id }.toSet())
         val round = quick(Selection.Column("circle"))
         assertFalse(round.has(SketchContextActionId.COLUMN_ANGLE))
         val board = quick(Selection.Board("board"))
         assertTrue(board.actions.map { it.id }.containsAll(listOf(SketchContextActionId.BOARD_SHAPE_RECT,
             SketchContextActionId.BOARD_SHAPE_POLYGON, SketchContextActionId.BOARD_SHAPE_CIRCLE,
-            SketchContextActionId.BOARD_FILL, SketchContextActionId.DELETE, SketchContextActionId.PROPERTIES)))
+            SketchContextActionId.BOARD_FILL, SketchContextActionId.PROPERTIES)))
         assertEquals(SketchContextKind.QUICK_FLOOR, quick(Selection.Floor("floor")).kind)
         assertEquals(SketchContextKind.QUICK_LINE, quick(Selection.Line("ceiling")).kind)
         assertEquals(SketchContextKind.QUICK_NOTE, quick(Selection.Note("note")).kind)
@@ -270,15 +271,24 @@ class SketchToolMappingTest {
         assertEquals(SketchContextKind.QUICK_DIMENSION, dimension.kind)
         assertFalse(dimension.showProperties)
         assertTrue(dimension.quickRow)
+        assertFalse(dimension.hasContextRow)
+        for (model in listOf(wall, door, window, stair, column, round, board, dimension,
+            quick(Selection.Floor("floor")), quick(Selection.Line("ceiling")),
+            quick(Selection.Note("note")), quick(Selection.Decoration("decoration")))) {
+            assertEquals(SketchContextActionId.DELETE, model.floatingDeleteId, model.kind.name)
+            assertFalse(model.has(SketchContextActionId.DELETE))
+            assertFalse(model.has(SketchContextActionId.OBJECT_MENU))
+        }
 
         // Selected polygon vertex shows vertex deletion and moves whole deletion to the object menu.
         val vertex = quick(Selection.Board("board"), vertex = 1)
         assertEquals(SketchContextKind.QUICK_VERTEX, vertex.kind)
-        assertTrue(vertex.has(SketchContextActionId.DELETE_VERTEX))
+        assertEquals(SketchContextActionId.DELETE_VERTEX, vertex.floatingDeleteId)
+        assertFalse(vertex.has(SketchContextActionId.DELETE_VERTEX))
         assertTrue(vertex.has(SketchContextActionId.OBJECT_MENU))
         assertTrue(vertex.deleteInObjectMenu)
         assertFalse(vertex.actions.any { it.id == SketchContextActionId.DELETE })
-        assertTrue(vertex.action(SketchContextActionId.DELETE_VERTEX)!!.enabled)
+        assertTrue(vertex.deleteEnabled)
     }
 
     @Test fun parameterRowsUseTheDocumentedFirstLayerActionsAndExitSemantics() {
@@ -448,9 +458,10 @@ class SketchToolMappingTest {
         assertEquals(SketchContextKind.QUICK_ROOM, model.kind)
         assertTrue(model.visible && model.quickRow)
         assertEquals(listOf(SketchContextActionId.ROOM_NAME, SketchContextActionId.ROOM_UNIT,
-            SketchContextActionId.DELETE, SketchContextActionId.PROPERTIES), model.actions.map { it.id })
+            SketchContextActionId.PROPERTIES), model.actions.map { it.id })
         assertTrue(model.showProperties && model.has(SketchContextActionId.PROPERTIES))
         assertTrue(model.deleteVisible && !model.deleteInObjectMenu)
+        assertEquals(SketchContextActionId.DELETE, model.floatingDeleteId)
         // Room selection without the label is not a room quick row; leaving SELECT keeps the old behavior.
         assertFalse(sketchContextRowModel(EditorState(tool = ToolType.SELECT, selectedRoomId = "missing"), roomDocument).visible)
         assertEquals(SketchContextKind.PARAM_WALL, sketchContextRowModel(EditorState(tool = ToolType.WALL, selectedRoomId = room.id), roomDocument).kind)
@@ -509,7 +520,7 @@ class SketchToolMappingTest {
         // Selected existing stair (placing another) still exposes delete; placement settings never touch history.
         val selected = sketchContextRowModel(EditorState(tool = ToolType.STAIR, selection = Selection.Stair("stair")),
             document, stair = straight.let { Stair("placement") })
-        assertTrue(selected.has(SketchContextActionId.DELETE))
+        assertEquals(SketchContextActionId.DELETE, selected.floatingDeleteId)
         assertEquals(1, document.stairs.size)
     }
 

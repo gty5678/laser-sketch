@@ -2,17 +2,24 @@ package com.example.boschlaser.ui
 
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -29,6 +36,10 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
@@ -46,6 +57,22 @@ data class SketchScreenStyle(
     val contextRowHeight: Dp = 48.dp,
     val mainToolbarHeight: Dp = 56.dp,
 )
+
+class SketchFloatingDelete(
+    val identity: String,
+    val label: String,
+    val vertex: Boolean = false,
+    val enabled: Boolean = true,
+    val reason: String = "",
+    val onDelete: (String) -> Unit,
+)
+
+fun SketchContextState.floatingDelete(labels: SketchContextLabels, callbacks: SketchContextCallbacks): SketchFloatingDelete? {
+    val id = model.floatingDeleteId ?: return null
+    val vertex = id == SketchContextActionId.DELETE_VERTEX
+    return SketchFloatingDelete(objectMenuIdentity, labels.actionDescription(id), vertex, model.deleteEnabled,
+        deleteVertexReason, if (vertex) callbacks.onDeleteVertex else callbacks.onObjectMenuDelete)
+}
 
 class ScaleBarBounds {
     private val originX = mutableIntStateOf(0)
@@ -109,6 +136,7 @@ fun SketchScreen(
     mainToolbar: @Composable () -> Unit,
     bottomEditor: (@Composable () -> Unit)? = null,
     onBottomEditorOutsidePointer: (() -> Unit)? = null,
+    floatingDelete: SketchFloatingDelete? = null,
 ) {
     val bounds = remember { ScaleBarBounds() }
     val density = LocalDensity.current
@@ -154,6 +182,14 @@ fun SketchScreen(
                 }
             })
         }
+        if (floatingDelete != null && !showProperties && bottomEditor == null) {
+            val rowHeight = if (contextRow == null) 0.dp else style.contextRowHeight
+            key(floatingDelete.identity, floatingDelete.vertex) {
+                SketchDeleteButton(floatingDelete, Modifier.align(Alignment.BottomEnd)
+                    .padding(end = style.propertyHorizontalMargin,
+                        bottom = bottomInset + style.mainToolbarHeight + rowHeight + style.propertyGap))
+            }
+        }
         Surface(Modifier.align(Alignment.TopCenter).fillMaxWidth().testTag("sketch-top-overlay")
             .onGloballyPositioned { bounds.updateTopBottom(it.boundsInRoot().bottom.roundToInt()) }
             .consumeSketchOverlayPointer(),
@@ -194,5 +230,32 @@ fun SketchScreen(
             }
         }
         dialogs()
+    }
+}
+
+@Composable
+private fun SketchDeleteButton(action: SketchFloatingDelete, modifier: Modifier) {
+    val description = if (!action.enabled && action.reason.isNotBlank()) "${action.label} ${action.reason}" else action.label
+    Surface(
+        onClick = { action.onDelete(action.identity) },
+        enabled = action.enabled,
+        shape = CircleShape,
+        shadowElevation = 4.dp,
+        color = MaterialTheme.colorScheme.surface,
+        contentColor = if (action.enabled) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = modifier.testTag("sketch-floating-delete").semantics {
+            contentDescription = description
+            role = Role.Button
+        },
+    ) {
+        if (action.vertex) {
+            Row(Modifier.height(48.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                DrawingIcon("delete_point")
+                Text(action.label, style = MaterialTheme.typography.labelLarge)
+            }
+        } else {
+            Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { DrawingIcon("delete") }
+        }
     }
 }

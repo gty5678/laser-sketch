@@ -38,6 +38,33 @@ class SketchScreenInstrumentedTest {
     private fun bounds(tag: String) = compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
     private fun Rect.toComposeRect() = Rect(left, top, right, bottom)
 
+    @Test fun floatingDoorDeleteConsumesTapAndHidesDuringEditing() {
+        val properties = mutableStateOf(false)
+        val editing = mutableStateOf(false)
+        var taps = 0
+        var deleted = ""
+        compose.setContent {
+            SketchScreen(properties.value, 0.dp, 20.dp, style,
+                canvas = { Box(Modifier.fillMaxSize().clickable { taps++ }) },
+                commandBar = {}, mainToolbar = {}, properties = {}, dialogs = {},
+                contextRow = { Box(Modifier.fillMaxSize().testTag("quick")) },
+                bottomEditor = if (editing.value) { {} } else null,
+                floatingDelete = com.example.boschlaser.ui.SketchFloatingDelete("door1", "delete") { deleted = it })
+        }
+        val button = compose.onNodeWithContentDescription("delete")
+        button.assertIsDisplayed().assertWidthIsEqualTo(48.dp).assertHeightIsEqualTo(48.dp)
+        assertTrue(button.fetchSemanticsNode().boundsInRoot.bottom < bounds("quick").top)
+        button.performTouchInput { click() }
+        compose.runOnIdle {
+            assertEquals("door1", deleted)
+            assertEquals(0, taps)
+            properties.value = true
+        }
+        button.assertDoesNotExist()
+        compose.runOnIdle { properties.value = false; editing.value = true }
+        button.assertDoesNotExist()
+    }
+
     @Test fun insetsAndPropertyHeightPositionOverlaysWithoutChangingCanvas() {
         val showProperties = mutableStateOf(false)
         val propertyHeight = mutableStateOf(80.dp)

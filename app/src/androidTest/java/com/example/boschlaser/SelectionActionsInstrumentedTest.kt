@@ -45,6 +45,10 @@ class SelectionActionsInstrumentedTest {
             SketchContextActionId.PROPERTIES to "Properties fixture",
             SketchContextActionId.WIDTH to "Width fixture",
             SketchContextActionId.DOOR_STYLE to "Door style fixture",
+            SketchContextActionId.FLIP_HINGE to "H",
+            SketchContextActionId.FLIP_SIDE to "V",
+        ),
+        actionDescriptions = mapOf(
             SketchContextActionId.FLIP_HINGE to "Hinge fixture",
             SketchContextActionId.FLIP_SIDE to "Side fixture",
         ),
@@ -80,32 +84,31 @@ class SelectionActionsInstrumentedTest {
             displayLabels = mapOf(
                 SketchContextActionId.WALL_THICKNESS to "Thickness 240 mm",
                 SketchContextActionId.WALL_CONTROL_LINE to "Center",
-                SketchContextActionId.WIDTH to "Width 900 mm",
-                SketchContextActionId.DOOR_STYLE to "Single door",
+                SketchContextActionId.WIDTH to "900",
+                SketchContextActionId.DOOR_STYLE to "Single",
             ),
         )
         compose.setContent {
             MaterialTheme {
-                Box(Modifier.width(640.dp)) { Box(Modifier.fillMaxWidth()) {
-                    SketchContextControls(
-                        state = state(), labels = labels,
-                        callbacks = SketchContextCallbacks(
-                            onStraighten = { actions += "align" },
-                            onDelete = { actions += "delete" },
-                            onDeleteVertex = { actions += "delete-vertex" },
-                            onProperties = { actions += "properties" },
-                            onFlipHinge = { actions += "hinge" },
-                            onFlipSide = { actions += "side" },
-                            onObjectMenuDelete = { opened -> actions += "menu-delete:$opened" },
-                        ),
-                    )
-                } }
+                val current = state()
+                val callbacks = SketchContextCallbacks(
+                    onStraighten = { actions += "align" },
+                    onDeleteVertex = { actions += "delete-vertex" },
+                    onProperties = { actions += "properties" },
+                    onFlipHinge = { actions += "hinge" },
+                    onFlipSide = { actions += "side" },
+                    onObjectMenuDelete = { opened -> actions += "delete:$opened" },
+                )
+                SketchScreen(false, 0.dp, 0.dp, SketchScreenStyle(MaterialTheme.colorScheme.surface, 4.dp, 12.dp, 12.dp),
+                    canvas = {}, properties = {}, dialogs = {}, commandBar = {}, mainToolbar = {},
+                    contextRow = { SketchContextControls(state = current, labels = labels, callbacks = callbacks) },
+                    floatingDelete = current.floatingDelete(labels, callbacks))
             }
         }
         compose.onNodeWithContentDescription("Align fixture").performClick()
         compose.onNodeWithContentDescription("Delete fixture").performClick()
         compose.onNodeWithContentDescription("Properties fixture").performClick()
-        compose.runOnIdle { assertEquals(listOf("align", "delete", "properties"), actions) }
+        compose.runOnIdle { assertEquals(listOf("align", "delete:captured:Wall(id=wall):null", "properties"), actions) }
 
         compose.runOnIdle { selection.value = Selection.Stair("stair") }
         compose.waitForIdle()
@@ -114,8 +117,10 @@ class SelectionActionsInstrumentedTest {
 
         compose.runOnIdle { selection.value = Selection.Opening("door") }
         compose.waitForIdle()
-        compose.onNodeWithContentDescription("Hinge fixture").performClick()
-        compose.onNodeWithContentDescription("Side fixture").performClick()
+        compose.onNodeWithTag("sketch-floating-delete").assertIsDisplayed().performClick()
+        compose.runOnIdle { assertEquals("delete:captured:Opening(id=door):null", actions.last()) }
+        compose.onNodeWithContentDescription("Hinge fixture").assertIsDisplayed().performClick()
+        compose.onNodeWithContentDescription("Side fixture").assertIsDisplayed().performClick()
         compose.onNodeWithContentDescription("Align fixture").assertDoesNotExist()
         compose.runOnIdle { assertTrue(actions.containsAll(listOf("hinge", "side"))) }
 
@@ -130,26 +135,43 @@ class SelectionActionsInstrumentedTest {
         compose.onNodeWithContentDescription("Delete fixture").performClick()
         compose.runOnIdle {
             assertEquals("delete-vertex", actions[actions.size - 2])
-            assertEquals("menu-delete:captured:Board(id=board):1", actions.last())
+            assertEquals("delete:captured:Board(id=board):1", actions.last())
         }
         compose.onNodeWithContentDescription("Properties fixture").assertIsDisplayed()
     }
 
+    @Test fun blockedVertexCannotDeleteWholeBoard() {
+        val triangle = document.copy(boards = mapOf(board.id to board.copy(vertices = quad.take(3))))
+        val model = sketchContextRowModel(EditorState(ToolType.SELECT, selection = Selection.Board(board.id),
+            selectedBoardVertex = 1), triangle)
+        val state = SketchContextState(model, objectMenuIdentity = "triangle:1", deleteVertexReason = labels.deleteVertexMinimum)
+        var calls = 0
+        compose.setContent {
+            val callbacks = SketchContextCallbacks(onDeleteVertex = { calls++ }, onObjectMenuDelete = { calls++ })
+            SketchScreen(false, 0.dp, 0.dp, SketchScreenStyle(MaterialTheme.colorScheme.surface, 4.dp, 12.dp, 12.dp),
+                canvas = {}, properties = {}, dialogs = {}, commandBar = {}, mainToolbar = {},
+                floatingDelete = state.floatingDelete(labels, callbacks))
+        }
+        compose.onNodeWithContentDescription("Delete vertex fixture Keep three fixture")
+            .assertIsDisplayed().assertIsNotEnabled().performTouchInput { click() }
+        compose.runOnIdle { assertEquals(0, calls) }
+    }
+
     @Test fun objectMenuInsideRowOverflowStillLocksCapturedIdentity() {
         val actions = mutableListOf<String>()
-        val model = sketchContextRowModel(EditorState(ToolType.SELECT, selection = Selection.Opening("door")), document)
+        val model = sketchContextRowModel(EditorState(ToolType.SELECT, selection = Selection.Board("board"), selectedBoardVertex = 1), document)
         compose.setContent {
             MaterialTheme {
-                Box(Modifier.width(220.dp).fillMaxWidth()) {
+                Box(Modifier.width(90.dp).fillMaxWidth()) {
                     SketchContextControls(
                         state = SketchContextState(
                             model = model,
-                            contextKey = "door-overflow",
+                            contextKey = "vertex-overflow",
                             objectMenuDeleteLabel = "Delete fixture",
-                            objectMenuIdentity = "door-captured-identity",
+                            objectMenuIdentity = "vertex-captured-identity",
                             displayLabels = mapOf(
-                                SketchContextActionId.WIDTH to "Width 900 mm",
-                                SketchContextActionId.DOOR_STYLE to "Single door",
+                                SketchContextActionId.WIDTH to "900",
+                                SketchContextActionId.DOOR_STYLE to "Single",
                             ),
                         ),
                         labels = labels,
@@ -161,11 +183,10 @@ class SelectionActionsInstrumentedTest {
             }
         }
         compose.onNodeWithTag("sketch-context-row").assertExists()
-        if (compose.onAllNodesWithContentDescription("Object menu fixture").fetchSemanticsNodes().isEmpty()) {
-            compose.onNodeWithContentDescription("More fixture").performClick()
-        }
-        compose.onNodeWithContentDescription("Object menu fixture").performClick()
+        compose.onNodeWithContentDescription("More fixture").assertIsDisplayed().performClick()
+        compose.onNode(hasContentDescription("Object menu fixture") and hasAnyAncestor(isPopup()))
+            .assertIsDisplayed().performClick()
         compose.onNodeWithContentDescription("Delete fixture").performClick()
-        compose.runOnIdle { assertEquals(listOf("door-captured-identity"), actions) }
+        compose.runOnIdle { assertEquals(listOf("vertex-captured-identity"), actions) }
     }
 }

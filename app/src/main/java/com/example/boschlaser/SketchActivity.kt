@@ -87,6 +87,7 @@ import com.example.boschlaser.ui.sketchMainToolbarModel
 import com.example.boschlaser.ui.sketchToolsMenuModel
 import com.example.boschlaser.ui.sketchSnapModel
 import com.example.boschlaser.ui.sketchContextRowModel
+import com.example.boschlaser.ui.floatingDelete
 import com.example.boschlaser.ui.sketchActionMenuIdentity
 import com.example.boschlaser.ui.sketchDeleteControls
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -406,21 +407,6 @@ class SketchActivity : AppCompatActivity() {
             )
         }
 
-        @Composable fun ContextRow() {
-            val coreState = sketchView.editorState()
-            val model = sketchContextRowModel(coreState, sketchView.renderDocument(), sketchView.boardFloor,
-                boardShape = sketchView.boardShape, ceilingShape = sketchView.ceilingShape,
-                stair = sketchView.placementStair)
-            val state = sketchContextState(model)
-            val labels = sketchContextLabels(model)
-            val callbacks = sketchContextCallbacks(model, state)
-            SketchContextControls(
-                state = state,
-                labels = labels,
-                callbacks = callbacks,
-            )
-        }
-
         @Composable fun DimensionEditorPanel(
             dimension: com.example.boschlaser.shared.model.WallDimension,
             summary: com.example.boschlaser.ui.DimensionEditSummary,
@@ -582,7 +568,10 @@ class SketchActivity : AppCompatActivity() {
                         sketchView.boardFloor, boardShape = sketchView.boardShape, ceilingShape = sketchView.ceilingShape,
                         stair = sketchView.placementStair)
                     val showProperties = propertyPanelVisible || propertyPanelPresent
-                    val showContext = contextModel.visible && !showProperties
+                    val showContext = contextModel.hasContextRow && !showProperties
+                    val contextState = sketchContextState(contextModel)
+                    val contextLabels = sketchContextLabels(contextModel)
+                    val contextCallbacks = sketchContextCallbacks(contextModel, contextState)
                     val editingDimension = editingFaceDimension
                     val editingSummary = editingDimension?.let { dimension ->
                         val document = sketchView.snapshotDocument()
@@ -604,8 +593,11 @@ class SketchActivity : AppCompatActivity() {
                                 update = { it.scaleBarBounds = bounds })
                         },
                         commandBar = { CommandBar() },
-                        contextRow = if (showContext) { { ContextRow() } } else null,
+                        contextRow = if (showContext) { {
+                            SketchContextControls(state = contextState, labels = contextLabels, callbacks = contextCallbacks)
+                        } } else null,
                         mainToolbar = { MainToolbar() },
+                        floatingDelete = contextState.floatingDelete(contextLabels, contextCallbacks),
                         guidance = {
                             val guidanceText = guidanceNotice?.message ?: guidanceTextFor(
                                 com.example.boschlaser.ui.sketchGuidance(sketchView.editorState(), sketchView.boardFloor))
@@ -614,9 +606,9 @@ class SketchActivity : AppCompatActivity() {
                         properties = {
                             val room = selectedRoom
                             if (room == null) Properties() else {
-                                RoomPropertiesPanel(room, roomPropertyLabels(),
-                                    { name, unit -> sketchView.saveRoom(room, name, unit) },
-                                    onDelete = { room.label?.let { label -> sketchView.deleteRoom(label.id); uiRevision++ } })
+                                RoomPropertiesPanel(room, roomPropertyLabels()) { name, unit ->
+                                    sketchView.saveRoom(room, name, unit)
+                                }
                             }
                         },
                         dialogs = { Settings(); RoomDialogs(); NoteCreateDialog(); HelpDialog() },
@@ -767,7 +759,8 @@ class SketchActivity : AppCompatActivity() {
     private fun deleteWholeFromMenu(target: Any?) {
         val opened = target as? String ?: return
         val state = sketchView.editorState()
-        val currentIdentity = com.example.boschlaser.ui.sketchActionMenuIdentity(projectId, state)
+        if (state.dragging) return
+        val currentIdentity = sketchActionMenuIdentity(projectId, state)
         val liveControls = com.example.boschlaser.ui.sketchDeleteControls(sketchView.renderDocument(),
             state.selection, state.selectedBoardVertex, state.selectedLineVertex,
             state.boxSelection != null, state.boxSelection?.selected?.size ?: 0, state.selectedRoomId, state.tool,
@@ -1757,13 +1750,10 @@ class SketchActivity : AppCompatActivity() {
             else if (!sketchView.straightenSelectedWall()) toast(getString(R.string.sketch_wall_required))
             uiRevision++
         },
-        onDelete = {
-            guidanceNotice = null
-            if (!sketchView.deleteSelected()) toast(getString(R.string.sketch_selection_required))
-            uiRevision++
-        },
-        onDeleteVertex = {
-            val selection = sketchView.editorState().selection
+        onDeleteVertex = vertex@{ opened ->
+            val live = sketchView.editorState()
+            if (opened != sketchActionMenuIdentity(projectId, live) || live.dragging) return@vertex
+            val selection = live.selection
             guidanceNotice = null
             if (selection is com.example.boschlaser.shared.editor.Selection.Board) sketchView.deleteSelectedBoardVertex()
             else sketchView.deleteSelectedLineVertex()

@@ -82,7 +82,6 @@ class SketchEditToolsInstrumentedTest {
         )
         val callbacks = SketchContextCallbacks(
             onStraighten = { clicks += "align" },
-            onDelete = { clicks += "delete" },
             onProperties = { clicks += "properties" },
         )
         compose.setContent {

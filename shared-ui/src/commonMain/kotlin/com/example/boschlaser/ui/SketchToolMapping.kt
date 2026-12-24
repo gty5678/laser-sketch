@@ -116,6 +116,15 @@ data class SketchContextRowModel(
     val vertexDeleteBlock: VertexDeleteBlock = VertexDeleteBlock.NONE,
     val wholeDeleteKind: WholeDeleteKind = WholeDeleteKind.NONE,
 ) {
+    val floatingDeleteId: SketchContextActionId?
+        get() = when {
+            !visible || !deleteVisible -> null
+            kind == SketchContextKind.QUICK_VERTEX -> SketchContextActionId.DELETE_VERTEX
+            else -> SketchContextActionId.DELETE
+        }
+
+    val hasContextRow: Boolean get() = visible && actions.isNotEmpty()
+
     fun action(id: SketchContextActionId): SketchContextAction? = actions.firstOrNull { it.id == id }
     fun has(id: SketchContextActionId): Boolean = action(id)?.visible == true
     fun isSelected(id: SketchContextActionId): Boolean = action(id)?.selected == true
@@ -334,7 +343,6 @@ fun sketchContextRowModel(
             return model(
                 SketchContextKind.BOX_SELECT,
                 actions = listOf(
-                    SketchContextAction(SketchContextActionId.DELETE, visible = hasResult, enabled = hasResult),
                     SketchContextAction(SketchContextActionId.FINISH),
                 ),
                 finish = true, exitOnly = true,
@@ -348,7 +356,6 @@ fun sketchContextRowModel(
                 actions = listOf(
                     SketchContextAction(SketchContextActionId.ROOM_NAME),
                     SketchContextAction(SketchContextActionId.ROOM_UNIT),
-                    SketchContextAction(SketchContextActionId.DELETE),
                     SketchContextAction(SketchContextActionId.PROPERTIES),
                 ),
                 quick = true, properties = true, delete = true, objectMenu = false,
@@ -358,8 +365,6 @@ fun sketchContextRowModel(
             return model(
                 SketchContextKind.QUICK_VERTEX,
                 actions = listOf(
-                    SketchContextAction(SketchContextActionId.DELETE_VERTEX,
-                        enabled = deleteControls.vertexDeleteEnabled),
                     SketchContextAction(SketchContextActionId.OBJECT_MENU),
                     SketchContextAction(SketchContextActionId.PROPERTIES),
                 ),
@@ -376,7 +381,6 @@ fun sketchContextRowModel(
                     SketchContextAction(SketchContextActionId.WALL_THICKNESS),
                     SketchContextAction(SketchContextActionId.WALL_CONTROL_LINE),
                     SketchContextAction(SketchContextActionId.STRAIGHTEN),
-                    SketchContextAction(SketchContextActionId.DELETE),
                     SketchContextAction(SketchContextActionId.PROPERTIES),
                 ),
                 quick = true, properties = true,
@@ -390,25 +394,22 @@ fun sketchContextRowModel(
                     SketchContextAction(SketchContextActionId.FLIP_HINGE),
                     SketchContextAction(SketchContextActionId.FLIP_SIDE),
                     SketchContextAction(SketchContextActionId.PROPERTIES),
-                    SketchContextAction(SketchContextActionId.OBJECT_MENU),
                 ),
                 quick = true, properties = true,
-                delete = true, objectMenu = true,
+                delete = true, objectMenu = false,
             ) else model(
                 SketchContextKind.QUICK_WINDOW,
                 actions = listOf(
                     SketchContextAction(SketchContextActionId.WIDTH),
                     SketchContextAction(SketchContextActionId.PROPERTIES),
-                    SketchContextAction(SketchContextActionId.OBJECT_MENU),
                 ),
                 quick = true, properties = true,
-                delete = true, objectMenu = true,
+                delete = true, objectMenu = false,
             )
             is Selection.Stair -> model(
                 SketchContextKind.QUICK_STAIR,
                 actions = listOf(
                     SketchContextAction(SketchContextActionId.STRAIGHTEN),
-                    SketchContextAction(SketchContextActionId.DELETE),
                     SketchContextAction(SketchContextActionId.PROPERTIES),
                 ),
                 quick = true, properties = true, delete = true, objectMenu = false,
@@ -420,7 +421,6 @@ fun sketchContextRowModel(
                     SketchContextAction(SketchContextActionId.COLUMN_ANGLE,
                         visible = selectedColumn?.let { it !is com.example.boschlaser.shared.model.CircularColumn } != false),
                     SketchContextAction(SketchContextActionId.COLUMN_FILL),
-                    SketchContextAction(SketchContextActionId.DELETE),
                     SketchContextAction(SketchContextActionId.PROPERTIES),
                 ),
                 quick = true, properties = true, delete = true, objectMenu = false,
@@ -435,7 +435,6 @@ fun sketchContextRowModel(
                     SketchContextAction(SketchContextActionId.BOARD_SHAPE_CIRCLE,
                         selected = document?.boards?.get(selection.id)?.shape == com.example.boschlaser.shared.model.BoardShape.CIRCLE),
                     SketchContextAction(SketchContextActionId.BOARD_FILL),
-                    SketchContextAction(SketchContextActionId.DELETE),
                     SketchContextAction(SketchContextActionId.PROPERTIES),
                 ),
                 quick = true, properties = true, delete = true, objectMenu = false,
@@ -444,7 +443,6 @@ fun sketchContextRowModel(
                 SketchContextKind.QUICK_FLOOR,
                 actions = listOf(
                     SketchContextAction(SketchContextActionId.FLOOR_FILL),
-                    SketchContextAction(SketchContextActionId.DELETE),
                     SketchContextAction(SketchContextActionId.PROPERTIES),
                 ),
                 quick = true, properties = true, delete = true, objectMenu = false,
@@ -462,7 +460,6 @@ fun sketchContextRowModel(
                         add(SketchContextAction(SketchContextActionId.CEILING_SHAPE_CIRCLE,
                             selected = closed && shape == com.example.boschlaser.shared.model.LineShape.CIRCLE))
                     }
-                    add(SketchContextAction(SketchContextActionId.DELETE))
                     add(SketchContextAction(SketchContextActionId.PROPERTIES))
                 },
                 quick = true, properties = true, delete = true, objectMenu = false,
@@ -471,7 +468,6 @@ fun sketchContextRowModel(
                 SketchContextKind.QUICK_NOTE,
                 actions = listOf(
                     SketchContextAction(SketchContextActionId.PROPERTIES),
-                    SketchContextAction(SketchContextActionId.DELETE),
                 ),
                 quick = true, properties = true, delete = true, objectMenu = false,
             )
@@ -479,16 +475,12 @@ fun sketchContextRowModel(
                 SketchContextKind.QUICK_DECORATION,
                 actions = listOf(
                     SketchContextAction(SketchContextActionId.PROPERTIES),
-                    SketchContextAction(SketchContextActionId.DELETE),
                 ),
                 quick = true, properties = true, delete = true, objectMenu = false,
             )
             is Selection.Dimension -> model(
                 SketchContextKind.QUICK_DIMENSION,
-                actions = listOf(
-                    SketchContextAction(SketchContextActionId.DELETE),
-                    SketchContextAction(SketchContextActionId.OBJECT_MENU, visible = false),
-                ),
+                actions = emptyList(),
                 quick = true, properties = false, delete = true, objectMenu = false,
             )
             null -> model(SketchContextKind.NONE, delete = false, objectMenu = false)
@@ -575,7 +567,6 @@ fun sketchContextRowModel(
                     if (stair.shape == StairShape.RETURN) add(SketchContextAction(SketchContextActionId.STAIR_MIRROR,
                         selected = stair.mirrored))
                     add(SketchContextAction(SketchContextActionId.STAIR_DIMENSIONS))
-                    if (hasStair) add(SketchContextAction(SketchContextActionId.DELETE))
                     add(SketchContextAction(SketchContextActionId.FINISH))
                 },
                 finish = true, delete = hasStair, objectMenu = false,
