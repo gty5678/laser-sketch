@@ -167,8 +167,18 @@ fun sketchDxf(document: SketchDocument, cutHeight: Double = StairGeometry.CUT_HE
                     line(previous, next, "DIMENSIONS"); previous = next
                 }
             }
-            pair(0, "TEXT"); pair(8, "DIMENSIONS"); point(10, (layout.line.start + layout.line.end) * .5)
-            pair(40, dimensionHeight); pair(1, ((layout.valueMm * 10).roundToInt() / 10.0).toString())
+            val angular = layout.angleDegrees != null
+            val labelPoint = if (angular) {
+                val arcCenter = layout.arcCenter ?: (layout.line.start + layout.line.end) * .5
+                val radius = Geometry.distance(arcCenter, layout.line.start)
+                val startAngle = atan2(layout.line.start.y - arcCenter.y, layout.line.start.x - arcCenter.x)
+                val middleAngle = startAngle + layout.sweep / 2.0
+                arcCenter + Vec2(cos(middleAngle), sin(middleAngle)) * radius
+            } else (layout.line.start + layout.line.end) * .5
+            val valueText = if (angular) (round(layout.valueMm * 100.0) / 100.0).toString() + "°"
+            else ((layout.valueMm * 10).roundToInt() / 10.0).toString()
+            pair(0, "TEXT"); pair(8, "DIMENSIONS"); point(10, labelPoint)
+            pair(40, dimensionHeight); pair(1, dxfText(valueText))
         }
     }
     pair(0, "ENDSEC"); pair(0, "EOF")
