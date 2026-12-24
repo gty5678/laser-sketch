@@ -120,4 +120,35 @@ class AndroidProjectArchiveTest {
             assertEquals("跨平台样本", archive.project.manifest.name)
         }
     }
+
+    @Test fun containerByteLimitIsSymmetricForWritesAndReadsIncludingUncompressibleAssets() {
+        val payload = ByteArray(64 * 1024).also { java.util.Random(7).nextBytes(it) }
+        val large = Project(ProjectManifest("p", "Fixture", 1), assets = mapOf(asset.id to asset))
+        val content = ProjectSerializer.encode(large).values.sumOf { it.toByteArray(Charsets.UTF_8).size } + payload.size
+        // Content fits with margin, but ZIP headers and DEFLATE overhead push the container past the limit.
+        val strict = AndroidProjectArchive(ProjectArchiveLimits(totalBytes = content + 16L))
+        val output = ByteArrayOutputStream()
+        try { strict.write(large, mapOf(asset.id to payload), output); fail("Container overhead must be bounded") }
+        catch (failure: ProjectArchiveException) { assertEquals(ProjectArchiveFailure.SIZE_LIMIT, failure.reason) }
+        assertTrue(output.size().toLong() <= content + 16L)
+
+        // Exact container size accepted by both writer and reader; one byte less rejects.
+        val generousOutput = ByteArrayOutputStream()
+        AndroidProjectArchive().write(large, mapOf(asset.id to payload), generousOutput)
+        val archiveSize = generousOutput.size().toLong()
+        val exact = AndroidProjectArchive(ProjectArchiveLimits(totalBytes = archiveSize))
+        val exactOutput = ByteArrayOutputStream()
+        exact.write(large, mapOf(asset.id to payload), exactOutput)
+        assertEquals(archiveSize, exactOutput.size().toLong())
+        val restored = exact.read(ByteArrayInputStream(exactOutput.toByteArray()))
+        assertEquals(large, restored.project)
+        assertArrayEquals(payload, restored.assets.getValue(asset.id))
+        rejected(exactOutput.toByteArray(), ProjectArchiveFailure.SIZE_LIMIT,
+            AndroidProjectArchive(ProjectArchiveLimits(totalBytes = archiveSize - 1)))
+        // One below the exact accepted archive still fails during write.
+        val belowOutput = ByteArrayOutputStream()
+        try { AndroidProjectArchive(ProjectArchiveLimits(totalBytes = archiveSize - 1))
+            .write(large, mapOf(asset.id to payload), belowOutput); fail("Exact boundary must hold for write") }
+        catch (failure: ProjectArchiveException) { assertEquals(ProjectArchiveFailure.SIZE_LIMIT, failure.reason) }
+    }
 }

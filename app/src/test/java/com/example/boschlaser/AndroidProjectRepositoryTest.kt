@@ -220,4 +220,22 @@ class AndroidProjectRepositoryTest {
         assertTrue(reopened.listCatalog().first { it.info.id == mixed.manifest.projectId }.hasSketch)
         assertEquals(mixed.sketch, reopened.load(copy.manifest.projectId)?.sketch)
     }
+
+    @Test fun containerLimitFailureDuringReplacementKeepsPreviousProjectBytesAndRemovesTemporaryFile() = runBlocking {
+        val root = temporary.newFolder()
+        val assetProject = Project(ProjectManifest("p", "With photo", 2), assets = mapOf(asset.id to asset))
+        val payload = ByteArray(64 * 1024).also { java.util.Random(11).nextBytes(it) }
+        val content = ProjectSerializer.encode(assetProject).values.sumOf { it.toByteArray(Charsets.UTF_8).size } + payload.size
+        val limits = ProjectArchiveLimits(totalBytes = content + 16L)
+        val repository = AndroidProjectRepository(root, AndroidProjectArchive(limits))
+        val original = Project(ProjectManifest("p", "Original", 1))
+        repository.save(original)
+        val file = root.listFiles()!!.single()
+        val before = file.readBytes()
+        try { repository.save(assetProject, mapOf(asset.id to payload)); fail("Container limit must fail") }
+        catch (failure: ProjectArchiveException) { assertEquals(ProjectArchiveFailure.SIZE_LIMIT, failure.reason) }
+        assertArrayEquals(before, file.readBytes())
+        assertEquals(listOf(file.name), root.listFiles()!!.map { it.name })
+        assertEquals(original, repository.load("p"))
+    }
 }

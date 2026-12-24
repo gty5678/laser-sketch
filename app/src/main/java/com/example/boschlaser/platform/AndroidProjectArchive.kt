@@ -50,10 +50,21 @@ class AndroidProjectArchive(private val limits: ProjectArchiveLimits = ProjectAr
         ProjectSerializer.encode(project).forEach { (path, text) -> entries[path] = text.toByteArray(Charsets.UTF_8) }
         project.assets.values.forEach { entries[it.path] = assets.getValue(it.id) }
         validateSizes(entries)
-        ZipOutputStream(object : FilterOutputStream(output) {
-            override fun write(bytes: ByteArray, offset: Int, length: Int) { out.write(bytes, offset, length) }
+        // The reader bounds both uncompressed content and actual container bytes. DEFLATE headers,
+        // descriptors and incompressible blocks can exceed the content sum, so count written bytes
+        // and fail before the caller can commit the stream as a complete archive.
+        val bounded = object : FilterOutputStream(output) {
+            private var written = 0L
+            private fun account(length: Int) {
+                if (length <= 0) return
+                if (written + length > limits.totalBytes) fail(ProjectArchiveFailure.SIZE_LIMIT)
+                written += length
+            }
+            override fun write(value: Int) { account(1); out.write(value) }
+            override fun write(bytes: ByteArray, offset: Int, length: Int) { account(length); out.write(bytes, offset, length) }
             override fun close() { flush() }
-        }).use { zip ->
+        }
+        ZipOutputStream(bounded).use { zip ->
             entries.forEach { (path, bytes) ->
                 zip.putNextEntry(ZipEntry(path).apply { time = 0 })
                 zip.write(bytes)

@@ -40,7 +40,7 @@ internal fun now(): Long = (NSDate().timeIntervalSince1970 * 1000).toLong()
 internal fun uuid(): String = NSUUID().UUIDString
 internal fun ByteArray.nsData(): NSData = if (isEmpty()) NSData() else usePinned { NSData.create(bytes = it.addressOf(0), length = size.toULong()) }
 internal fun NSData.byteArray(): ByteArray {
-    require(length <= 256uL * 1024uL * 1024uL)
+    require(length <= com.example.boschlaser.shared.storage.ProjectArchiveDefaults.TOTAL_BYTES.toULong())
     return ByteArray(length.toInt()).also { out -> if (out.isNotEmpty()) out.usePinned { memcpy(it.addressOf(0), bytes, length) } }
 }
 internal fun normalizedPhoto(image: UIImage, maximumDimension: Double = 4096.0): ByteArray {
@@ -146,7 +146,7 @@ internal fun readProjectUrl(url: NSURL): ByteArray {
     val scoped = url.startAccessingSecurityScopedResource()
     try {
         val size = NSFileManager.defaultManager.attributesOfItemAtPath(checkNotNull(url.path), null)?.get(NSFileSize) as? NSNumber
-        require(size != null && size.longLongValue in 1..256L * 1024 * 1024)
+        require(size != null && size.longLongValue in 1..com.example.boschlaser.shared.storage.ProjectArchiveDefaults.TOTAL_BYTES)
         return checkNotNull(NSData.dataWithContentsOfURL(url)).byteArray()
     } finally { if (scoped) url.stopAccessingSecurityScopedResource() }
 }
