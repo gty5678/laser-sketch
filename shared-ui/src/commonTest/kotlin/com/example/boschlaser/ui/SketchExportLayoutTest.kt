@@ -81,15 +81,24 @@ class SketchExportLayoutTest {
         assertEquals(90.0, viewport.worldToScreen(bounds.min).y, 1e-9)
     }
 
-    @Test fun framingUsesWallCenterLineAndColumnCentersWithExistingPadding() {
+    @Test fun framingUsesActualWallBodiesAndColumnOutlinesWithExistingPadding() {
         val wall = Wall("wall", Vec2(0.0, 0.0), Vec2(2000.0, 0.0), 240.0, WallAlignment.LEFT)
         val column = RectColumn("column", Vec2(3000.0, 500.0), 200.0, 300.0)
         val document = SketchDocument(walls = mapOf(wall.id to wall), columns = mapOf(column.id to column))
+        val body = com.example.boschlaser.shared.geometry.WallNetworkGeometry.bodyPolygon(wall, listOf(wall))
+        val joints = com.example.boschlaser.shared.geometry.WallNetworkGeometry.jointPolygons(listOf(wall)).flatten()
+        val corners = com.example.boschlaser.shared.geometry.ColumnGeometry.corners(column)
+        val points = body + joints + corners
         val bounds = sketchContentBounds(document)
-        assertEquals(Vec2(-800.0, -680.0), bounds.min)
-        assertEquals(Vec2(3800.0, 1300.0), bounds.max)
+        assertEquals(points.minOf { it.x } - 800.0, bounds.min.x, 1e-9)
+        assertEquals(points.minOf { it.y } - 800.0, bounds.min.y, 1e-9)
+        assertEquals(points.maxOf { it.x } + 800.0, bounds.max.x, 1e-9)
+        assertEquals(points.maxOf { it.y } + 800.0, bounds.max.y, 1e-9)
         val viewport = sketchExportViewport(document, Vec2(1600.0, 1200.0))
-        assertEquals(Vec2(800.0, 600.0), viewport.worldToScreen(Vec2(1500.0, 310.0)))
+        points.forEach { point ->
+            val screen = viewport.worldToScreen(point)
+            assertTrue(screen.x >= 0.0 && screen.x <= 1600.0 && screen.y >= 0.0 && screen.y <= 1200.0)
+        }
     }
 
     @Test fun largePreciseCoordinatesRemainCenteredWithoutFloatNarrowing() {

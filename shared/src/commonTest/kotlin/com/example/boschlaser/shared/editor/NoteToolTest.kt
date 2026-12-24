@@ -232,8 +232,9 @@ class NoteToolTest {
         val note = Note("note", "承重墙", Vec2(10000.0, 20000.0), Vec2(12000.0, 18000.0))
         val document = SketchDocument(notes = mapOf(note.id to note))
         val bounds = sketchContentBounds(document)
-        assertEquals(Vec2(9200.0, 17200.0), bounds.min)
-        assertEquals(Vec2(12800.0, 20800.0), bounds.max)
+        // Bounds include the visible note text box and leader arrow, not only the anchor points.
+        assertEquals(Vec2(8913.75, 17100.0), bounds.min)
+        assertEquals(Vec2(12900.0, 20947.5), bounds.max)
         val dxf = sketchDxf(document)
         assertTrue(dxf.contains("NOTES"))
         assertTrue(dxf.contains("\\U+627F\\U+91CD\\U+5899"))

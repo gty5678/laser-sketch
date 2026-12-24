@@ -190,7 +190,8 @@ class WallDimensionTest {
         val source = room()
         val dimension = source.dimensions.getValue("dim").copy(position = Vec2(2000.0, -5000.0))
         val document = source.copy(dimensions = mapOf(dimension.id to dimension))
-        assertEquals(-5800.0, sketchContentBounds(document).min.y, 1e-8)
+        // The visible dimension label above the line extends beyond the legacy 800 mm margin.
+        assertEquals(-6224.825052499378, sketchContentBounds(document).min.y, 1e-6)
         val wall = document.walls.getValue("right").copy(end = Vec2(4500.0, 3000.0))
         val invalid = document.copy(walls = document.walls + (wall.id to wall))
         assertNull(WallDimensionGeometry.layout(invalid, dimension))
