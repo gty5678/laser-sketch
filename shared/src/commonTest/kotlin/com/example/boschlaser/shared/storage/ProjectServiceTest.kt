@@ -110,4 +110,18 @@ class ProjectServiceTest {
         assertEquals(fixture(), service.load("p"))
         assertEquals(0, repository.writes)
     }
+
+    @Test fun splittingBoundWallInvalidatesOnlyItsLengthBindingAndKeepsMeasurements() = runTest {
+        val original = fixture()
+        val thickness = MeasurementBinding("record", wall.id, MeasurementProperty.WALL_THICKNESS)
+        val project = original.copy(bindings = original.bindings + thickness)
+        val repository = Repository().apply { contents["p"] = project }
+        val service = ProjectService(repository, { 2 }, { "new" })
+        val split = assertNotNull(com.example.boschlaser.shared.command.SplitWallCommand(
+            wall.id, Vec2(1000.0, 0.0), "second").apply(project.sketch))
+        val saved = service.saveSketch("p", split)
+        assertEquals(listOf(thickness), saved.bindings)
+        assertEquals(project.measurements, saved.measurements)
+        assertEquals(split, saved.sketch)
+    }
 }

@@ -45,7 +45,12 @@ data class DriveWallDimensionCommand(val id: String, val valueMm: Double) : Sket
         val lengthDimension = dimension.first.sameEntity(dimension.second)
         val result = (if (lengthDimension) resizeWall(document, dimension.first as WallFaceReference, valueMm)
         else when (val reference = dimension.second) {
-            is WallFaceReference -> moveWall(document, document.walls[reference.wallId] ?: return null, delta)
+            is WallFaceReference -> {
+                val fixedFace = dimension.first as? WallFaceReference
+                val chained = fixedFace?.let { chainedLengthTarget(document, it, reference) }
+                if (chained != null) resizeWallTarget(document, chained.wallId, chained.anchor, valueMm - chained.fixedLength)
+                else moveWall(document, document.walls[reference.wallId] ?: return null, delta)
+            }
             is ColumnLineReference -> {
                 val column = document.columns[reference.columnId] ?: return null
                 val moved = when (column) {
@@ -86,17 +91,49 @@ data class DriveWallDimensionCommand(val id: String, val valueMm: Double) : Sket
         return result.takeIf { abs(measured - degrees) < .01 }
     }
 
-    private fun resizeWall(document: SketchDocument, fixed: WallFaceReference, valueMm: Double): SketchDocument? {
+    private data class ChainedLengthTarget(val wallId: String, val anchor: WallAnchor, val fixedLength: Double)
+
+    /**
+     * A split length dimension spans two collinear, contiguous walls from outer end to outer end.
+     * Only that unambiguous chain can be driven by resizing the moving wall from the shared junction.
+     */
+    private fun chainedLengthTarget(document: SketchDocument, first: WallFaceReference,
+        second: WallFaceReference): ChainedLengthTarget? {
+        if (first.wallId == second.wallId) return null
+        if (first.side !in listOf(WallFaceSide.START, WallFaceSide.END) ||
+            second.side !in listOf(WallFaceSide.START, WallFaceSide.END)) return null
+        val fixedWall = document.walls[first.wallId] ?: return null
+        val movingWall = document.walls[second.wallId] ?: return null
+        val outerFirst = if (first.side == WallFaceSide.START) fixedWall.start else fixedWall.end
+        val junctionFirst = if (first.side == WallFaceSide.START) fixedWall.end else fixedWall.start
+        val outerSecond = if (second.side == WallFaceSide.END) movingWall.end else movingWall.start
+        val junctionSecond = if (second.side == WallFaceSide.END) movingWall.start else movingWall.end
+        if (Geometry.distance(junctionFirst, junctionSecond) > .01) return null
+        val fixedLength = Geometry.distance(outerFirst, junctionFirst)
+        val movingLength = Geometry.distance(outerSecond, junctionSecond)
+        if (fixedLength < 1.0 || movingLength < 1.0) return null
+        val fixedRay = Geometry.normalize(outerFirst - junctionFirst)
+        val movingRay = Geometry.normalize(outerSecond - junctionSecond)
+        if (abs(fixedRay.cross(movingRay)) > 1e-6 || fixedRay.dot(movingRay) >= 0.0) return null
+        return ChainedLengthTarget(movingWall.id,
+            if (second.side == WallFaceSide.END) WallAnchor.START else WallAnchor.END, fixedLength)
+    }
+
+    private fun resizeWall(document: SketchDocument, fixed: WallFaceReference, valueMm: Double): SketchDocument? =
+        resizeWallTarget(document, fixed.wallId,
+            if (fixed.side == WallFaceSide.START) WallAnchor.START else WallAnchor.END, valueMm)
+
+    private fun resizeWallTarget(document: SketchDocument, wallId: String, anchor: WallAnchor,
+        valueMm: Double): SketchDocument? {
         if (valueMm < 100.0) return null
-        val original = document.walls[fixed.wallId] ?: return null
-        val result = ChangeWallLengthCommand(fixed.wallId, valueMm,
-            if (fixed.side == WallFaceSide.START) WallAnchor.START else WallAnchor.END).apply(document) ?: return null
-        val resized = result.walls.getValue(fixed.wallId)
+        val original = document.walls[wallId] ?: return null
+        val result = ChangeWallLengthCommand(wallId, valueMm, anchor).apply(document) ?: return null
+        val resized = result.walls.getValue(wallId)
         for ((id, wall) in result.walls) {
             val before = document.walls.getValue(id)
             if (wall != before && (Geometry.length(WallGeometry.referenceLine(wall)) < 100.0 ||
                 (wall.end - wall.start).dot(before.end - before.start) <= 0.0)) return null
-            if (id == fixed.wallId) continue
+            if (id == wallId) continue
             // Do not shorten a host past an interior T attachment and leave that endpoint detached.
             for (point in listOf(before.start, before.end)) {
                 val parameter = Geometry.parameter(point, WallGeometry.referenceLine(original))

@@ -1,11 +1,24 @@
 package com.example.boschlaser.shared.command
 
+import com.example.boschlaser.shared.export.sketchDxf
+import com.example.boschlaser.shared.geometry.Geometry
 import com.example.boschlaser.shared.geometry.OpeningGeometry
 import com.example.boschlaser.shared.geometry.Vec2
+import com.example.boschlaser.shared.geometry.WallDimensionGeometry
+import com.example.boschlaser.shared.geometry.WallGeometry
 import com.example.boschlaser.shared.model.Opening
+import com.example.boschlaser.shared.model.OpeningFrameReference
+import com.example.boschlaser.shared.model.OpeningFrameSide
 import com.example.boschlaser.shared.model.OpeningType
+import com.example.boschlaser.shared.model.Project
+import com.example.boschlaser.shared.model.ProjectManifest
 import com.example.boschlaser.shared.model.SketchDocument
 import com.example.boschlaser.shared.model.Wall
+import com.example.boschlaser.shared.model.WallAlignment
+import com.example.boschlaser.shared.model.WallDimension
+import com.example.boschlaser.shared.model.WallFaceReference
+import com.example.boschlaser.shared.model.WallFaceSide
+import com.example.boschlaser.shared.storage.ProjectSerializer
 import com.example.boschlaser.shared.topology.WallEndpoint
 import com.example.boschlaser.shared.topology.SketchTopology
 import com.example.boschlaser.shared.topology.WallEndpointRef
@@ -100,4 +113,180 @@ class SplitWallCommandTest {
         assertEquals(original, manager.document)
     }
 
+
+    @Test fun splitMigratesEndReferenceSoFullSpanDimensionKeepsValueAndRoundTrips() {
+        val dimension = WallDimension("dim", WallFaceReference(wall.id, WallFaceSide.START),
+            WallFaceReference(wall.id, WallFaceSide.END), Vec2(2000.0, 600.0))
+        val door = Opening("door", wall.id, 3000.0, 900.0, OpeningType.DOOR)
+        val initial = SketchDocument(walls = mapOf(wall.id to wall), openings = mapOf(door.id to door),
+            dimensions = mapOf(dimension.id to dimension))
+        val doorCenter = OpeningGeometry.center(door, wall)
+        val manager = CommandManager(initial)
+        assertTrue(manager.execute(SplitWallCommand(wall.id, Vec2(2000.0, 0.0), "second")))
+        val split = manager.document
+        val migrated = split.dimensions.getValue(dimension.id)
+        assertEquals(WallFaceReference(wall.id, WallFaceSide.START), migrated.first)
+        assertEquals(WallFaceReference("second", WallFaceSide.END), migrated.second)
+        assertEquals(dimension.position, migrated.position)
+        assertEquals(4000.0, WallDimensionGeometry.layout(split, migrated)!!.valueMm, 1e-6)
+        val migratedDoor = split.openings.getValue(door.id)
+        assertEquals("second", migratedDoor.hostWallId)
+        assertEquals(doorCenter, OpeningGeometry.center(migratedDoor, split.walls.getValue("second")))
+        assertTrue(sketchDxf(split).contains("4000.0"))
+        val project = Project(ProjectManifest("p", "Split", 1), split)
+        assertEquals(project, ProjectSerializer.decode(ProjectSerializer.encode(project)))
+        assertTrue(manager.undo())
+        assertEquals(initial, manager.document)
+        assertTrue(manager.redo())
+        assertEquals(split, manager.document)
+    }
+
+    @Test fun reverseStoredOrderAndBothDriveDirectionsResizeOnlyTheMovingOuterSegment() {
+        val forward = WallDimension("dim", WallFaceReference(wall.id, WallFaceSide.START),
+            WallFaceReference(wall.id, WallFaceSide.END), Vec2(2000.0, 600.0))
+        val initial = SketchDocument(walls = mapOf(wall.id to wall), dimensions = mapOf(forward.id to forward))
+        val split = assertNotNull(SplitWallCommand(wall.id, Vec2(2000.0, 0.0), "second").apply(initial))
+        val migratedForward = split.dimensions.getValue(forward.id)
+        val manager = CommandManager(split)
+        assertTrue(manager.execute(DriveWallDimensionCommand(forward.id, 4500.0)))
+        assertEquals(split.walls.getValue(wall.id), manager.document.walls.getValue(wall.id))
+        assertEquals(2500.0, Geometry.length(WallGeometry.referenceLine(manager.document.walls.getValue("second"))), 1e-6)
+        assertEquals(4500.0, WallDimensionGeometry.layout(manager.document, migratedForward)!!.valueMm, 1e-6)
+        assertTrue(manager.execute(DriveWallDimensionCommand(forward.id, 3500.0)))
+        assertEquals(1500.0, Geometry.length(WallGeometry.referenceLine(manager.document.walls.getValue("second"))), 1e-6)
+        assertTrue(manager.undo())
+        assertTrue(manager.undo())
+        assertEquals(split, manager.document)
+
+        val reverse = WallDimension("dim", WallFaceReference(wall.id, WallFaceSide.END),
+            WallFaceReference(wall.id, WallFaceSide.START), Vec2(2000.0, 600.0))
+        val reversedInitial = initial.copy(dimensions = mapOf(reverse.id to reverse))
+        val reversedSplit = assertNotNull(SplitWallCommand(wall.id, Vec2(2000.0, 0.0), "second").apply(reversedInitial))
+        val migrated = reversedSplit.dimensions.getValue(reverse.id)
+        assertEquals(WallFaceReference("second", WallFaceSide.END), migrated.first)
+        assertEquals(WallFaceReference(wall.id, WallFaceSide.START), migrated.second)
+        assertEquals(4000.0, WallDimensionGeometry.layout(reversedSplit, migrated)!!.valueMm, 1e-6)
+        val reversedManager = CommandManager(reversedSplit)
+        assertTrue(reversedManager.execute(DriveWallDimensionCommand(reverse.id, 4500.0)))
+        assertEquals(reversedSplit.walls.getValue("second"), reversedManager.document.walls.getValue("second"))
+        val firstSegment = reversedManager.document.walls.getValue(wall.id)
+        assertEquals(-500.0, firstSegment.start.x, 1e-6)
+        assertEquals(2500.0, Geometry.length(WallGeometry.referenceLine(firstSegment)), 1e-6)
+        assertEquals(4500.0, WallDimensionGeometry.layout(reversedManager.document, migrated)!!.valueMm, 1e-6)
+    }
+
+    @Test fun parallelFaceDimensionsFollowPositionAndAmbiguousAnchorRejectsSplitAtomically() {
+        val other = Wall("other", Vec2(0.0, 3000.0), Vec2(4000.0, 3000.0), 200.0)
+        for (side in listOf(WallFaceSide.LEFT, WallFaceSide.RIGHT, WallFaceSide.CENTER, WallFaceSide.CONTROL)) {
+            for ((positionX, owner) in listOf(1000.0 to wall.id, 3000.0 to "second")) {
+                val dimension = WallDimension("dim", WallFaceReference(wall.id, side),
+                    WallFaceReference(other.id, WallFaceSide.LEFT), Vec2(positionX, 1500.0))
+                val initial = SketchDocument(walls = mapOf(wall.id to wall, other.id to other),
+                    dimensions = mapOf(dimension.id to dimension))
+                val before = assertNotNull(WallDimensionGeometry.layout(initial, dimension))
+                val result = assertNotNull(SplitWallCommand(wall.id, Vec2(2000.0, 0.0), "second").apply(initial))
+                val migrated = result.dimensions.getValue(dimension.id)
+                assertEquals(WallFaceReference(owner, side), migrated.first, "$side at $positionX")
+                assertEquals(dimension.second, migrated.second)
+                val after = assertNotNull(WallDimensionGeometry.layout(result, migrated))
+                assertEquals(before.valueMm, after.valueMm, 1e-6)
+            }
+        }
+        val ambiguous = WallDimension("dim", WallFaceReference(wall.id, WallFaceSide.LEFT),
+            WallFaceReference(other.id, WallFaceSide.LEFT), Vec2(2000.0, 1500.0))
+        val initial = SketchDocument(walls = mapOf(wall.id to wall, other.id to other),
+            dimensions = mapOf(ambiguous.id to ambiguous))
+        assertNotNull(WallDimensionGeometry.layout(initial, ambiguous))
+        assertNull(SplitWallCommand(wall.id, Vec2(2000.0, 0.0), "second").apply(initial))
+    }
+
+    @Test fun angularDimensionKeepsFarRaySegmentAcrossVertexPositions() {
+        val other = Wall("other", Vec2(0.0, 0.0), Vec2(0.0, 2000.0), 200.0)
+        val fromStart = WallDimension("angle", WallFaceReference(wall.id, WallFaceSide.CONTROL),
+            WallFaceReference(other.id, WallFaceSide.CONTROL), Vec2(500.0, 500.0), angular = true)
+        val startScene = SketchDocument(walls = mapOf(wall.id to wall, other.id to other),
+            dimensions = mapOf(fromStart.id to fromStart))
+        val startSplit = assertNotNull(SplitWallCommand(wall.id, Vec2(2000.0, 0.0), "second").apply(startScene))
+        val startMigrated = startSplit.dimensions.getValue(fromStart.id)
+        assertEquals(WallFaceReference("second", WallFaceSide.CONTROL), startMigrated.first)
+        assertEquals(90.0, WallDimensionGeometry.layout(startSplit, startMigrated)!!.valueMm, 1e-6)
+
+        val atEnd = Wall("other", Vec2(4000.0, 0.0), Vec2(4000.0, 2000.0), 200.0)
+        val endScene = startScene.copy(walls = mapOf(wall.id to wall, atEnd.id to atEnd))
+        val endSplit = assertNotNull(SplitWallCommand(wall.id, Vec2(2000.0, 0.0), "second").apply(endScene))
+        val endMigrated = endSplit.dimensions.getValue(fromStart.id)
+        assertEquals(WallFaceReference(wall.id, WallFaceSide.CONTROL), endMigrated.first)
+        assertEquals(90.0, WallDimensionGeometry.layout(endSplit, endMigrated)!!.valueMm, 1e-6)
+
+        val straddling = Wall("wall", Vec2(-2000.0, 0.0), Vec2(4000.0, 0.0), 200.0)
+        val straddlingOther = Wall("other", Vec2(0.0, 0.0), Vec2(0.0, 2000.0), 200.0)
+        val vertexAtSplit = WallDimension("angle", WallFaceReference("wall", WallFaceSide.CONTROL),
+            WallFaceReference("other", WallFaceSide.CONTROL), Vec2(500.0, 500.0), angular = true)
+        val straddlingScene = SketchDocument(walls = mapOf("wall" to straddling, "other" to straddlingOther),
+            dimensions = mapOf(vertexAtSplit.id to vertexAtSplit))
+        val straddlingSplit = assertNotNull(SplitWallCommand("wall", Vec2(0.0, 0.0), "right").apply(straddlingScene))
+        val straddlingMigrated = straddlingSplit.dimensions.getValue(vertexAtSplit.id)
+        assertEquals(WallFaceReference("right", WallFaceSide.CONTROL), straddlingMigrated.first)
+        assertEquals(90.0, WallDimensionGeometry.layout(straddlingSplit, straddlingMigrated)!!.valueMm, 1e-6)
+    }
+
+    @Test fun splitPreservesOpeningWorldPositionAndDimensionForEveryAlignment() {
+        for (alignment in WallAlignment.entries) {
+            val aligned = wall.copy(alignment = alignment, thickness = 300.0)
+            val dimension = WallDimension("dim", WallFaceReference(aligned.id, WallFaceSide.START),
+                WallFaceReference(aligned.id, WallFaceSide.END), Vec2(2000.0, 700.0))
+            val door = Opening("door", aligned.id, 3000.0, 800.0, OpeningType.DOOR)
+            val initial = SketchDocument(walls = mapOf(aligned.id to aligned), openings = mapOf(door.id to door),
+                dimensions = mapOf(dimension.id to dimension))
+            val before = OpeningGeometry.center(door, aligned)
+            val split = assertNotNull(SplitWallCommand(aligned.id, Vec2(2000.0, 0.0), "second").apply(initial))
+            val second = split.walls.getValue("second")
+            assertEquals(alignment, second.alignment)
+            assertEquals(300.0, second.thickness)
+            val moved = split.openings.getValue(door.id)
+            assertEquals(before, OpeningGeometry.center(moved, second))
+            assertEquals(4000.0, WallDimensionGeometry.layout(split, split.dimensions.getValue("dim"))!!.valueMm, 1e-6)
+            assertTrue(sketchDxf(split).contains("4000.0"))
+        }
+    }
+
+    @Test fun hostedOpeningFrameDimensionFollowsOpeningToSecondWall() {
+        val main = Wall("wall", Vec2(0.0, 0.0), Vec2(4000.0, 0.0), 240.0)
+        val other = Wall("other", Vec2(0.0, 3000.0), Vec2(4000.0, 3000.0), 240.0)
+        val door = Opening("door", main.id, 3000.0, 900.0, OpeningType.DOOR)
+        val dimension = WallDimension("dim", OpeningFrameReference(door.id, OpeningFrameSide.LEFT),
+            WallFaceReference(other.id, WallFaceSide.RIGHT), Vec2(3000.0, 1500.0))
+        val initial = SketchDocument(walls = mapOf(main.id to main, other.id to other),
+            openings = mapOf(door.id to door), dimensions = mapOf(dimension.id to dimension))
+        val before = assertNotNull(WallDimensionGeometry.layout(initial, dimension))
+        val frameBefore = assertNotNull(WallDimensionGeometry.face(initial, dimension.first))
+        val split = assertNotNull(SplitWallCommand(main.id, Vec2(2000.0, 0.0), "second").apply(initial))
+        assertEquals("second", split.openings.getValue(door.id).hostWallId)
+        val migrated = split.dimensions.getValue(dimension.id)
+        assertEquals(dimension.first, migrated.first)
+        val after = assertNotNull(WallDimensionGeometry.layout(split, migrated))
+        assertEquals(before.valueMm, after.valueMm, 1e-6)
+        assertEquals(frameBefore, WallDimensionGeometry.face(split, migrated.first))
+    }
+
+    @Test fun consecutiveSplitsKeepFullSpanReferenceAtCurrentOuterEnds() {
+        val dimension = WallDimension("dim", WallFaceReference(wall.id, WallFaceSide.START),
+            WallFaceReference(wall.id, WallFaceSide.END), Vec2(2000.0, 600.0))
+        val initial = SketchDocument(walls = mapOf(wall.id to wall), dimensions = mapOf(dimension.id to dimension))
+        val manager = CommandManager(initial)
+        assertTrue(manager.execute(SplitWallCommand(wall.id, Vec2(2000.0, 0.0), "right")))
+        assertTrue(manager.execute(SplitWallCommand(wall.id, Vec2(1000.0, 0.0), "middle")))
+        var current = manager.document.dimensions.getValue(dimension.id)
+        assertEquals(WallFaceReference(wall.id, WallFaceSide.START), current.first)
+        assertEquals(WallFaceReference("right", WallFaceSide.END), current.second)
+        assertEquals(4000.0, WallDimensionGeometry.layout(manager.document, current)!!.valueMm, 1e-6)
+        assertTrue(manager.execute(SplitWallCommand("right", Vec2(3000.0, 0.0), "right2")))
+        current = manager.document.dimensions.getValue(dimension.id)
+        assertEquals(WallFaceReference(wall.id, WallFaceSide.START), current.first)
+        assertEquals(WallFaceReference("right2", WallFaceSide.END), current.second)
+        assertEquals(4000.0, WallDimensionGeometry.layout(manager.document, current)!!.valueMm, 1e-6)
+        assertEquals(setOf(wall.id, "middle", "right", "right2"), manager.document.walls.keys)
+        repeat(3) { assertTrue(manager.undo()) }
+        assertEquals(initial, manager.document)
+    }
 }

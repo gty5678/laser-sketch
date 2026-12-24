@@ -1,6 +1,8 @@
 package com.example.boschlaser.shared.storage
 
 import com.example.boschlaser.shared.annotation.AnnotationDocument
+import com.example.boschlaser.shared.geometry.Geometry
+import com.example.boschlaser.shared.geometry.WallGeometry
 import com.example.boschlaser.shared.model.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -40,7 +42,10 @@ class ProjectService(private val repository: ProjectRepository, private val epoc
         project.copy(manifest = project.manifest.copy(name = value))
     }
     suspend fun saveSketch(id: String, document: SketchDocument): Project = mutate(id) { project ->
-        project.copy(sketch = document, bindings = project.bindings.filter { it.hasTargetIn(document) })
+        project.copy(sketch = document, bindings = project.bindings.filter { binding ->
+            binding.hasTargetIn(document) && !(binding.property == MeasurementProperty.WALL_LENGTH &&
+                wallWasSplit(project.sketch, document, binding.targetEntityId))
+        })
     }
     suspend fun saveAnnotation(id: String, assetId: String, document: AnnotationDocument): Project = mutate(id) { project ->
         require(document.photoAssetId == assetId && project.assets[assetId]?.mimeType?.startsWith("image/") == true)
@@ -60,6 +65,24 @@ class ProjectService(private val repository: ProjectRepository, private val epoc
         publish(project)
         project
     }
+    /** A whole-wall length binding cannot silently become the first split segment's length. */
+    private fun wallWasSplit(before: SketchDocument, after: SketchDocument, wallId: String): Boolean {
+        val old = before.walls[wallId] ?: return false
+        val current = after.walls[wallId] ?: return false
+        val oldLine = WallGeometry.referenceLine(old)
+        if (Geometry.length(WallGeometry.referenceLine(current)) >= Geometry.length(oldLine) - 1e-6) return false
+        if (Geometry.distance(current.start, old.start) > .01 || Geometry.distance(current.end, old.end) <= .01) return false
+        val split = current.end
+        if (Geometry.parameter(split, oldLine) <= .0001 || Geometry.parameter(split, oldLine) >= .9999) return false
+        val direction = Geometry.normalize(current.end - current.start)
+        return after.walls.values.any { candidate ->
+            candidate.id !in before.walls &&
+                Geometry.distance(candidate.start, split) <= .01 &&
+                Geometry.distance(candidate.end, old.end) <= .01 &&
+                kotlin.math.abs(direction.cross(Geometry.normalize(candidate.end - candidate.start))) <= 1e-6
+        }
+    }
+
     private fun publish(project: Project) {
         catalog.value = (catalog.value.filter { it.info.id != project.manifest.projectId } + project.toCatalogEntry()).sortedWith(order)
     }

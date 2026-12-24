@@ -1,11 +1,18 @@
 package com.example.boschlaser.shared.command
 
 import com.example.boschlaser.shared.geometry.Geometry
+import com.example.boschlaser.shared.geometry.Line2
 import com.example.boschlaser.shared.geometry.Vec2
+import com.example.boschlaser.shared.geometry.WallDimensionGeometry
 import com.example.boschlaser.shared.geometry.WallGeometry
+import com.example.boschlaser.shared.model.DimensionReference
 import com.example.boschlaser.shared.model.Opening
 import com.example.boschlaser.shared.model.SketchDocument
 import com.example.boschlaser.shared.model.Wall
+import com.example.boschlaser.shared.model.WallDimension
+import com.example.boschlaser.shared.model.WallFaceReference
+import com.example.boschlaser.shared.model.WallFaceSide
+import com.example.boschlaser.shared.model.canDimensionWith
 import com.example.boschlaser.shared.topology.EndpointMove
 import com.example.boschlaser.shared.topology.WallEditPlanner
 import com.example.boschlaser.shared.topology.WallEndpoint
@@ -24,6 +31,12 @@ data class SplitWallCommand(val wallId: String, val point: Vec2, val newWallId: 
         val firstLength = Geometry.distance(line.start, splitPoint)
         val secondLength = Geometry.distance(splitPoint, line.end)
         if (firstLength < 100.0 || secondLength < 100.0) return null
+        // Any reference that cannot be assigned unambiguously rejects the split atomically.
+        val dimensions = linkedMapOf<String, WallDimension>()
+        for (dimension in document.dimensions.values) {
+            val migrated = migrateDimension(document, wall, splitPoint, parameter, dimension) ?: return null
+            dimensions[dimension.id] = migrated
+        }
         val first = wall.copy(end = splitPoint, measuredLength = null)
         val second = wall.copy(id = newWallId, start = splitPoint, measuredLength = null)
         val openings = document.openings.toMutableMap()
@@ -42,7 +55,46 @@ data class SplitWallCommand(val wallId: String, val point: Vec2, val newWallId: 
             if (id == wallId) { walls[id] = first; walls[newWallId] = second }
             else walls[id] = current
         }
-        return document.copy(walls = walls, openings = openings.toMap())
+        return document.copy(walls = walls, openings = openings.toMap(), dimensions = dimensions)
+    }
+
+    /**
+     * START stays on the first segment and END moves to the second so an end-to-end length keeps its
+     * value. Other references follow the original geometry; a reference on the split point is ambiguous.
+     */
+    private fun migrateDimension(document: SketchDocument, wall: Wall, splitPoint: Vec2, splitParameter: Double,
+        dimension: WallDimension): WallDimension? {
+        fun migrateReference(reference: DimensionReference): DimensionReference? {
+            if (reference !is WallFaceReference || reference.wallId != wallId) return reference
+            if (dimension.angular) {
+                val center = WallDimensionGeometry.angularLayout(document, dimension)?.arcCenter ?: return null
+                val parameter = Geometry.parameter(center, WallGeometry.referenceLine(wall))
+                // angularLayout chooses the endpoint farther from the vertex; keep that ray on its segment.
+                val owner = if (parameter > .500001) wallId else newWallId
+                return reference.copy(wallId = owner)
+            }
+            return when (reference.side) {
+                WallFaceSide.START -> reference
+                WallFaceSide.END -> reference.copy(wallId = newWallId)
+                WallFaceSide.LEFT, WallFaceSide.RIGHT, WallFaceSide.CENTER, WallFaceSide.CONTROL -> {
+                    val face = WallDimensionGeometry.face(document, reference) ?: return null
+                    val direction = Geometry.normalize(wall.end - wall.start)
+                    val projection = Geometry.project(dimension.position, Line2(face.start, direction))
+                    val along = (projection - wall.start).dot(direction)
+                    val splitAlong = Geometry.distance(wall.start, splitPoint)
+                    val owner = when {
+                        kotlin.math.abs(along - splitAlong) <= .5 -> return null
+                        along < splitAlong -> wallId
+                        else -> newWallId
+                    }
+                    reference.copy(wallId = owner)
+                }
+            }
+        }
+        val first = migrateReference(dimension.first) ?: return null
+        val second = migrateReference(dimension.second) ?: return null
+        if (!first.canDimensionWith(second)) return null
+        return dimension.copy(first = first, second = second)
     }
 }
 
