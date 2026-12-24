@@ -6,6 +6,8 @@ import com.example.boschlaser.shared.geometry.Vec2
 import com.example.boschlaser.shared.geometry.WallDimensionGeometry
 import com.example.boschlaser.shared.geometry.WallGeometry
 import com.example.boschlaser.shared.model.DimensionReference
+import com.example.boschlaser.shared.model.MeasurementBinding
+import com.example.boschlaser.shared.model.MeasurementProperty
 import com.example.boschlaser.shared.model.Opening
 import com.example.boschlaser.shared.model.SketchDocument
 import com.example.boschlaser.shared.model.Wall
@@ -19,7 +21,10 @@ import com.example.boschlaser.shared.topology.WallEndpoint
 import com.example.boschlaser.shared.topology.WallEndpointRef
 
 /** Splitting never cuts through an opening. Each retained opening keeps its world position. */
-data class SplitWallCommand(val wallId: String, val point: Vec2, val newWallId: String) : SketchCommand {
+data class SplitWallCommand(val wallId: String, val point: Vec2, val newWallId: String) : SketchCommand, BindingTransitionCommand {
+    override fun transitionBindings(bindings: List<MeasurementBinding>, after: SketchDocument): List<MeasurementBinding> =
+        bindings.filter { !(it.property == MeasurementProperty.WALL_LENGTH && it.targetEntityId == wallId) }
+
     override fun apply(document: SketchDocument): SketchDocument? {
         val wall = document.walls[wallId] ?: return null
         if (newWallId.isBlank() || newWallId in document.walls) return null

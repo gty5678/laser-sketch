@@ -93,7 +93,7 @@ internal fun iosWallEditFailureKey(status: WallEditStatus, operation: WallEditOp
 
 @Composable
 internal fun IosSketch(project: Project, platform: IosPlatform, services: IosAppServices,
-    save: (SketchDocument, Boolean) -> Unit) {
+    save: (SketchDocument, List<MeasurementBinding>, Boolean) -> Unit) {
     MaterialTheme(colorScheme = appLightColorScheme()) {
         IosSketchContent(project, platform, services, save)
     }
@@ -101,11 +101,12 @@ internal fun IosSketch(project: Project, platform: IosPlatform, services: IosApp
 
 @Composable
 private fun IosSketchContent(project: Project, platform: IosPlatform, services: IosAppServices,
-    save: (SketchDocument, Boolean) -> Unit) {
+    save: (SketchDocument, List<MeasurementBinding>, Boolean) -> Unit) {
     val defaults = services.preferences
     var ceilingShadow by remember { mutableStateOf(defaults.objectForKey("showCeilingShadow") == null || defaults.boolForKey("showCeilingShadow")) }
     val editor = remember {
-        SketchEditor(project.sketch, roomDefaultName = { label("room_default_name").replace("%1\$d", it.toString()) }).apply {
+        SketchEditor(project.sketch, roomDefaultName = { label("room_default_name").replace("%1\$d", it.toString()) },
+            initialBindings = project.bindings).apply {
             annotationsVisible = defaults.objectForKey("showAnnotations") == null || defaults.boolForKey("showAnnotations")
         }
     }
@@ -662,7 +663,7 @@ private fun IosSketchContent(project: Project, platform: IosPlatform, services: 
                             update()
                         } else {
                             editor.cancelPointer()
-                            save(editor.document, true)
+                            save(editor.document, editor.bindings, true)
                         }
                     },
                     onUndo = {

@@ -131,8 +131,8 @@ private fun IosApplication(platform: IosPlatform, services: IosAppServices) {
                     })
             }
             project != null && route == "sketch" -> key(project.manifest.projectId) {
-                IosSketch(project, platform, services) { document, close ->
-                    save(close) { services.projects.saveSketch(project.manifest.projectId, document) }
+                IosSketch(project, platform, services) { document, bindings, close ->
+                    save(close) { services.projects.saveSketch(project.manifest.projectId, document, bindings) }
                 }
             }
             project != null && route == "photo" && photo != null -> key(project.manifest.projectId, photo) {

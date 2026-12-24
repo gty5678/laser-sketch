@@ -186,7 +186,7 @@ class SketchActivity : AppCompatActivity() {
                     if (project == null) { toast(getString(R.string.project_open_failed)); finish() }
                     else {
                         projectId = project.manifest.projectId
-                        sketchView.restoreDocument(project.sketch, adoptWallThickness = true)
+                        sketchView.restoreDocument(project.sketch, adoptWallThickness = true, bindings = project.bindings)
                         previousOpeningDocument = project.sketch
                         projectLoaded = true
                         sketchView.isEnabled = true
@@ -1386,7 +1386,7 @@ class SketchActivity : AppCompatActivity() {
         if (!projectLoaded) return true
         val id = projectId ?: return false
         return runCatching {
-            val pending = projectServices.saveSketch(id, sketchView.snapshotDocument())
+            val pending = projectServices.saveSketch(id, sketchView.snapshotDocument(), sketchView.snapshotBindings())
             measurementScope.launch {
                 try { pending.await() }
                 catch (failure: CancellationException) { throw failure }

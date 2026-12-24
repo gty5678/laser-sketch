@@ -111,6 +111,8 @@ class ProjectServices private constructor(context: Context) {
         PhotoProject(project, photoId, bytes)
     }
     fun saveSketch(id: String, document: SketchDocument) = submit { service.saveSketch(id, document) }
+    fun saveSketch(id: String, document: SketchDocument, bindings: List<com.example.boschlaser.shared.model.MeasurementBinding>) =
+        submit { service.saveSketch(id, document, bindings) }
     fun saveAnnotation(id: String, assetId: String, document: AnnotationDocument) =
         submit { service.saveAnnotation(id, assetId, document) }
     fun rename(id: String, name: String) = submit { service.rename(id, name) }

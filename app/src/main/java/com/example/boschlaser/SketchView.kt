@@ -310,6 +310,8 @@ class SketchView @JvmOverloads constructor(
 
     fun snapshotDocument() = editor.document
 
+    fun snapshotBindings() = editor.bindings
+
     fun roomQuantities() = editor.roomQuantities()
 
     fun selectedRoom() = editor.selectedRoom()
@@ -401,8 +403,9 @@ class SketchView @JvmOverloads constructor(
         onGuidanceChanged?.invoke()
     }
 
-    fun restoreDocument(document: com.example.boschlaser.shared.model.SketchDocument, adoptWallThickness: Boolean = false) {
-        editor.restore(document)
+    fun restoreDocument(document: com.example.boschlaser.shared.model.SketchDocument, adoptWallThickness: Boolean = false,
+        bindings: List<com.example.boschlaser.shared.model.MeasurementBinding> = emptyList()) {
+        editor.restore(document, bindings)
         onToolFailure?.invoke(null)
         if (adoptWallThickness) {
             val wall = walls.lastOrNull()

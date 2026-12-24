@@ -2,6 +2,7 @@ package com.example.boschlaser.shared.editor
 
 import com.example.boschlaser.shared.command.AddLineCommand
 import com.example.boschlaser.shared.command.AddNoteCommand
+import com.example.boschlaser.shared.command.MeasurementBindingPolicy
 import com.example.boschlaser.shared.command.CommandManager
 import com.example.boschlaser.shared.command.ConvertLinePurposeCommand
 import com.example.boschlaser.shared.command.DeleteLineCommand
@@ -15,6 +16,7 @@ import com.example.boschlaser.shared.model.AnnotationStyle
 import com.example.boschlaser.shared.model.LinePurpose
 import com.example.boschlaser.shared.model.LineShape
 import com.example.boschlaser.shared.model.LineStyle
+import com.example.boschlaser.shared.model.MeasurementBinding
 import com.example.boschlaser.shared.model.Note
 import com.example.boschlaser.shared.model.SketchDocument
 import com.example.boschlaser.shared.model.SketchLine
@@ -43,11 +45,19 @@ import kotlin.random.Random
 /** Owns the permanent document. Gesture previews are isolated until one atomic commit. */
 class SketchEditor(initial: SketchDocument = SketchDocument(), private val historyLimit: Int = 50,
     roomDefaultName: ((Int) -> String)? = null,
+    initialBindings: List<MeasurementBinding> = emptyList(),
     private val idFactory: () -> String = { Random.nextBytes(16).joinToString("") { (it.toInt() and 255).toString(16).padStart(2, '0') } }) {
     private val commands = CommandManager(pruneOrphanedFloors(initial), historyLimit)
+    private data class BindingDelta(val before: List<MeasurementBinding>, val after: List<MeasurementBinding>)
+    private val bindingUndo = ArrayDeque<BindingDelta>()
+    private val bindingRedo = ArrayDeque<BindingDelta>()
+    /** Measurement bindings travel with their edit transaction and undo/redo history. */
+    var bindings: List<MeasurementBinding> = initialBindings.toList()
+        private set
     // Only wall edits can resolve or create warnings for removed floors.
     private val priorFloorWarnings = ArrayDeque<List<Vec2>>()
     private var preview: SketchDocument? = null
+    private var previewBindingCommand: SketchCommand? = null
     private val lastMovedWallEndpoints = mutableMapOf<String, Boolean>()
 
     /** Session preference; translations do not choose between two moving endpoints. */
@@ -469,23 +479,31 @@ class SketchEditor(initial: SketchDocument = SketchDocument(), private val histo
     }
 
     fun beginEdit() {
-        if (preview == null) preview = document
+        if (preview == null) {
+            preview = document
+            previewBindingCommand = null
+        }
     }
     fun preview(command: SketchCommand): Boolean {
         val current = renderDocument
         val updated = command.apply(current) ?: return false
         if (updated == current) return false
         preview = updated
+        previewBindingCommand = command
         return true
     }
     fun commitEdit(): Boolean {
         val approved = preview
+        val bindingCommand = previewBindingCommand
         preview = null
+        previewBindingCommand = null
         clearSelectionGesture()
         if (approved == null) return false
         val before = document
+        val beforeBindings = bindings
         val changed = commands.execute(SketchCommand { approved }) { dropChangedFloors(before, it) }
         if (changed) {
+            recordBindingTransition(bindingCommand, beforeBindings, before)
             rememberMovedEndpoints(before)
             updateFloorWarnings(before)
         }
@@ -495,6 +513,7 @@ class SketchEditor(initial: SketchDocument = SketchDocument(), private val histo
     fun cancelEdit() {
         state = state.copy(wallEditRemovedParts = emptyList(), wallEditPreviewing = false)
         preview = null
+        previewBindingCommand = null
         clearSelectionGesture()
         refreshSelection()
     }
@@ -511,8 +530,10 @@ class SketchEditor(initial: SketchDocument = SketchDocument(), private val histo
     fun execute(command: SketchCommand): Boolean {
         cancelEdit()
         val before = document
+        val beforeBindings = bindings
         val changed = commands.execute(command) { dropChangedFloors(before, it) }
         if (changed) {
+            recordBindingTransition(command, beforeBindings, before)
             rememberMovedEndpoints(before)
             updateFloorWarnings(before)
             state.boxSelection?.let { box ->
@@ -590,6 +611,16 @@ class SketchEditor(initial: SketchDocument = SketchDocument(), private val histo
         return ring
     }
 
+    private fun recordBindingTransition(command: SketchCommand?, beforeBindings: List<MeasurementBinding>,
+        beforeDocument: SketchDocument) {
+        val after = if (command != null) MeasurementBindingPolicy.after(command, beforeBindings, document)
+        else beforeBindings.filter { it.hasTargetIn(document) }
+        bindings = after
+        bindingUndo.addLast(BindingDelta(beforeBindings, after))
+        if (bindingUndo.size > historyLimit) bindingUndo.removeFirst()
+        bindingRedo.clear()
+    }
+
     private fun pruneOrphanedFloors(document: SketchDocument): SketchDocument {
         if (document.floors.isEmpty()) return document
         val plan = RoomPlan.from(document.walls.values)
@@ -612,14 +643,24 @@ class SketchEditor(initial: SketchDocument = SketchDocument(), private val histo
         cancelEdit()
         val before = document
         val changed = if (undoing) commands.undo() else commands.redo()
-        if (changed) updateFloorWarnings(before, undoing)
+        if (changed) {
+            val delta = if (undoing) bindingUndo.removeLastOrNull() else bindingRedo.removeLastOrNull()
+            if (delta != null) {
+                bindings = if (undoing) delta.before else delta.after
+                if (undoing) bindingRedo.addLast(delta) else bindingUndo.addLast(delta)
+            }
+            updateFloorWarnings(before, undoing)
+        }
         select(null)
         if (state.boxSelection != null) updateBoxSelection(emptySet())
         return changed
     }
-    fun restore(document: SketchDocument) {
+    fun restore(document: SketchDocument, bindings: List<MeasurementBinding> = emptyList()) {
         cancelPointer()
         commands.replace(pruneOrphanedFloors(document))
+        this.bindings = bindings.toList()
+        bindingUndo.clear()
+        bindingRedo.clear()
         priorFloorWarnings.clear()
         lastMovedWallEndpoints.clear()
         wallTool.resetChain(this)
