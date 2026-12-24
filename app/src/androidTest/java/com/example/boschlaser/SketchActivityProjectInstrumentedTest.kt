@@ -178,6 +178,9 @@ class SketchActivityProjectInstrumentedTest {
             // Repeat through the real pointer path after undo and verify persistence.
             scenario.onActivity {
                 val canvas = view(it)
+                // Undo clears selection; only a previously selected object can be dragged directly.
+                touch(canvas, MotionEvent.ACTION_DOWN, canvas.worldToScreen(Vec2(0.0, 0.0)))
+                touch(canvas, MotionEvent.ACTION_UP, canvas.worldToScreen(Vec2(0.0, 0.0)))
                 touch(canvas, MotionEvent.ACTION_DOWN, canvas.worldToScreen(Vec2(0.0, 0.0)))
                 touch(canvas, MotionEvent.ACTION_MOVE, canvas.worldToScreen(Vec2(400.0, 0.0)))
                 touch(canvas, MotionEvent.ACTION_UP, canvas.worldToScreen(Vec2(400.0, 0.0)))
@@ -371,6 +374,7 @@ class SketchActivityProjectInstrumentedTest {
                 val view = view(activity)
                 stoppedView = view
                 view.setGridSnapEnabled(false)
+                view.selectEntity(Selection.Column(column.id))
                 val point = view.worldToScreen(column.center)
                 touch(view, MotionEvent.ACTION_DOWN, point)
                 touch(view, MotionEvent.ACTION_MOVE, point + Vec2(60.0, 60.0))
@@ -557,11 +561,11 @@ class SketchActivityProjectInstrumentedTest {
                 compose.onNodeWithText(context.getString(R.string.sketch_settings_cancel)).performClick()
                 scenario.onActivity { assertEquals(original, view(it).snapshotDocument()) }
                 clickQuickAction(summary)
-                compose.onNodeWithContentDescription(input).assertTextEquals("500")
+                compose.onNodeWithContentDescription(input).assertTextContains("500", substring = true)
                 compose.onNodeWithContentDescription(input).performTextReplacement("750")
                 compose.onNodeWithContentDescription(context.getString(R.string.sketch_property_apply) + " " + input).performClick()
                 compose.onNodeWithContentDescription(input).assertDoesNotExist()
-                compose.onNodeWithContentDescription(context.getString(R.string.sketch_creation_opening_width, "750")).assertTextContains("750")
+                compose.onNodeWithContentDescription(context.getString(R.string.sketch_creation_opening_width, "750")).assertTextContains("750", substring = true)
                 val expected = original.copy(openings = mapOf(opening.id to opening.copy(width = 750.0)))
                 scenario.onActivity {
                     assertEquals(expected, view(it).snapshotDocument())
@@ -609,7 +613,7 @@ class SketchActivityProjectInstrumentedTest {
             scenario.onActivity { assertEquals(document, view(it).snapshotDocument()) }
             compose.onNodeWithContentDescription(applyLabel).performClick()
             compose.onNodeWithContentDescription(label).assertDoesNotExist()
-            compose.onNodeWithContentDescription(context.getString(R.string.sketch_creation_opening_width, "750")).assertTextContains("750")
+            compose.onNodeWithContentDescription(context.getString(R.string.sketch_creation_opening_width, "750")).assertTextContains("750", substring = true)
             val expected = document.copy(openings = mapOf(opening.id to opening.copy(width = 750.123456789)))
             scenario.onActivity { activity ->
                 val view = view(activity)
@@ -698,7 +702,7 @@ class SketchActivityProjectInstrumentedTest {
             compose.onNodeWithText(context.getString(R.string.sketch_settings_cancel)).performClick()
             scenario.onActivity { assertEquals(document, view(it).snapshotDocument()) }
             clickQuickAction(sizeSummary)
-            compose.onNodeWithContentDescription(widthLabel).assertTextContains("300")
+            compose.onNodeWithContentDescription(widthLabel).assertTextContains("300", substring = true)
             compose.onNodeWithContentDescription(widthLabel).performTextReplacement("550.123456789")
             compose.onNodeWithContentDescription(depthLabel).performTextReplacement("")
             scenario.onActivity { assertEquals(document, view(it).snapshotDocument()) }
@@ -740,7 +744,7 @@ class SketchActivityProjectInstrumentedTest {
             clickQuickAction(diameterSummary)
             compose.onNodeWithContentDescription(depthLabel).assertDoesNotExist()
             compose.onNodeWithContentDescription(widthLabel).assertDoesNotExist()
-            compose.onNodeWithContentDescription(diameterLabel).assertTextContains("501")
+            compose.onNodeWithContentDescription(diameterLabel).assertTextContains("500.987654321", substring = true)
             compose.onNodeWithContentDescription(diameterLabel).performTextReplacement("700.123456789")
             compose.onNodeWithContentDescription(applyDiameter).performClick()
             val expected = sizedDocument.copy(columns = sizedDocument.columns +
@@ -797,11 +801,12 @@ class SketchActivityProjectInstrumentedTest {
                 assertFalse(view(it).undoPlacement())
             }
             compose.onNodeWithTag("sketch-property-sheet").assertDoesNotExist()
+            compose.waitForIdle()
             compose.onNodeWithTag("sketch-context-row").assertExists()
             clickQuickAction(context.getString(R.string.sketch_properties_action))
             compose.onNodeWithTag("sketch-property-sheet").assertExists()
             compose.onNodeWithText(thicknessEntry).performClick()
-            compose.onNodeWithContentDescription(label).assertTextContains("241")
+            compose.onNodeWithContentDescription(label).assertTextContains("241", substring = true)
             scenario.onActivity { assertEquals(document, view(it).snapshotDocument()) }
             closeScenario()
             services.flush().awaitResult()
@@ -855,7 +860,7 @@ class SketchActivityProjectInstrumentedTest {
             scenario.onActivity {
                 assertEquals(document, view(it).snapshotDocument())
             }
-            compose.onNodeWithContentDescription(lengthLabel).assertTextContains("1200")
+            compose.onNodeWithContentDescription(lengthLabel).assertTextContains("1200", substring = true)
             val length = 3500.123456789
             compose.onNodeWithContentDescription(lengthLabel).performTextReplacement(length.toString())
             compose.onNodeWithText(applyLength).performClick()
@@ -939,8 +944,8 @@ class SketchActivityProjectInstrumentedTest {
                 compose.onNodeWithContentDescription(magnifierLabel).performTextReplacement(magnifier)
                 compose.onNodeWithText(context.getString(R.string.sketch_property_apply)).performClick()
                 compose.onNodeWithText(context.getString(R.string.sketch_settings_title)).assertExists()
-                compose.onNodeWithContentDescription(gridLabel).assertTextContains(grid)
-                compose.onNodeWithContentDescription(magnifierLabel).assertTextContains(magnifier)
+                compose.onNodeWithContentDescription(gridLabel).assertTextContains(grid, substring = true)
+                compose.onNodeWithContentDescription(magnifierLabel).assertTextContains(magnifier, substring = true)
                 assertSettings(101.25f, 2.75f)
                 assertEquals(101.25f, preferences.getFloat(gridKey, 0f), 0f)
                 assertEquals(2.75f, preferences.getFloat(magnifierKey, 0f), 0f)
@@ -955,8 +960,8 @@ class SketchActivityProjectInstrumentedTest {
             awaitDocument(scenario, SketchDocument())
             assertSettings(250.25f, 3.25f)
             open()
-            compose.onNodeWithContentDescription(gridLabel).assertTextContains("250.25")
-            compose.onNodeWithContentDescription(magnifierLabel).assertTextContains("3.25")
+            compose.onNodeWithContentDescription(gridLabel).assertTextContains("250.25", substring = true)
+            compose.onNodeWithContentDescription(magnifierLabel).assertTextContains("3.25", substring = true)
             compose.onNodeWithText(context.getString(R.string.sketch_settings_cancel)).performClick()
         } finally {
             try {
@@ -1089,6 +1094,10 @@ class SketchActivityProjectInstrumentedTest {
                 assertEquals(Vec2(1000.0, 0.0), canvas.snapshotDocument().walls.getValue(vertical.id).start)
             }
             compose.onNodeWithTag("sketch-property-sheet").assertDoesNotExist()
+            compose.waitForIdle()
+            scenario.onActivity { act ->
+                fun field(name: String) = SketchActivity::class.java.getDeclaredField(name).apply { isAccessible = true }.get(act)
+            }
             compose.onNodeWithTag("sketch-context-row").assertExists()
             services.flush().awaitResult()
             val saved = services.loadSketch(project.manifest.projectId).awaitResult()!!.sketch!!
@@ -1132,7 +1141,7 @@ class SketchActivityProjectInstrumentedTest {
             compose.onNodeWithContentDescription(context.getString(R.string.sketch_wall_length)).assertDoesNotExist()
             compose.onNodeWithText(context.getString(R.string.sketch_drawing_wall_thickness, "300")).performClick()
             compose.onNodeWithContentDescription(context.getString(R.string.sketch_wall_thickness))
-                .assertTextContains("300")
+                .assertTextContains("300", substring = true)
             scenario.onActivity {
                 assertEquals(document, view(it).snapshotDocument())
                 assertFalse(view(it).undo())

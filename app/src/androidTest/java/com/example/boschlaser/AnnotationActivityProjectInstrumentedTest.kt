@@ -175,7 +175,7 @@ class AnnotationActivityProjectInstrumentedTest {
         }
         try {
             awaitDocument(scenario, mark.id)
-            compose.onNodeWithContentDescription(context.getString(R.string.annotation_tool_move)).assertIsOn()
+            compose.onNodeWithContentDescription(context.getString(R.string.annotation_tool_move)).assertIsSelected()
             scenario.onActivity { activity ->
                 assertEquals(AnnotationMode.MOVE, view(activity).editorState().mode)
             }
@@ -233,10 +233,13 @@ class AnnotationActivityProjectInstrumentedTest {
             assertEquals("Original", migrated.label)
             assertEquals(PhotoPoint(.25, .5), migrated.start)
             assertEquals(PhotoPoint(.75, .5), migrated.end)
-            compose.onNodeWithContentDescription(context.getString(R.string.annotation_tool_move)).performClick().assertIsOn()
+            compose.onNodeWithContentDescription(context.getString(R.string.annotation_tool_move)).performClick().assertIsSelected()
             scenario.onActivity { activity ->
                 val view = view(activity)
                 val point = view.photoToScreen(PhotoPoint(.5, .5))
+                // Only a previously selected annotation can be dragged directly.
+                touch(view, MotionEvent.ACTION_DOWN, point)
+                touch(view, MotionEvent.ACTION_UP, point)
                 touch(view, MotionEvent.ACTION_DOWN, point)
                 touch(view, MotionEvent.ACTION_MOVE, SketchPoint(point.x + 30, point.y + 25))
                 assertNotEquals(mark, view.snapshotState().dimensions.single())
@@ -281,26 +284,26 @@ class AnnotationActivityProjectInstrumentedTest {
         }
         try {
             awaitDocument(scenario, anchor.id)
-            compose.onNodeWithContentDescription(context.getString(R.string.annotation_tool_dimension)).performClick().assertIsOn()
+            compose.onNodeWithContentDescription(context.getString(R.string.annotation_tool_dimension)).performClick().assertIsSelected()
             compose.onNodeWithContentDescription(context.getString(R.string.annotation_placement_single)).assertIsSelected()
             dimension(.25)
-            compose.onNodeWithContentDescription(context.getString(R.string.annotation_tool_move)).assertIsOn()
+            compose.onNodeWithContentDescription(context.getString(R.string.annotation_tool_move)).assertIsSelected()
             compose.onNodeWithContentDescription(context.getString(R.string.annotation_placement_single)).assertDoesNotExist()
             compose.onNodeWithContentDescription(context.getString(R.string.annotation_tool_dimension)).performClick()
             compose.onNodeWithContentDescription(context.getString(R.string.annotation_placement_continuous)).performClick().assertIsSelected()
             dimension(.5)
             dimension(.7)
-            compose.onNodeWithContentDescription(context.getString(R.string.annotation_tool_dimension)).assertIsOn()
+            compose.onNodeWithContentDescription(context.getString(R.string.annotation_tool_dimension)).assertIsSelected()
             scenario.onActivity { assertEquals(3, view(it).snapshotDocument().annotations.values.count { it is DimensionAnnotation }) }
             services.flush().awaitResult()
             scenario.recreate()
             awaitDocument(scenario, anchor.id)
-            compose.onNodeWithContentDescription(context.getString(R.string.annotation_tool_move)).assertIsOn()
+            compose.onNodeWithContentDescription(context.getString(R.string.annotation_tool_move)).assertIsSelected()
             compose.onNodeWithContentDescription(context.getString(R.string.annotation_tool_dimension)).performClick()
             compose.onNodeWithContentDescription(context.getString(R.string.annotation_placement_continuous)).assertIsSelected()
             scenario.onActivity { assertEquals(3, view(it).snapshotDocument().annotations.values.count { it is DimensionAnnotation }) }
             compose.onNodeWithContentDescription(context.getString(R.string.annotation_finish)).performClick()
-            compose.onNodeWithContentDescription(context.getString(R.string.annotation_tool_move)).assertIsOn()
+            compose.onNodeWithContentDescription(context.getString(R.string.annotation_tool_move)).assertIsSelected()
             compose.onNodeWithContentDescription(context.getString(R.string.annotation_finish)).assertDoesNotExist()
             compose.onNodeWithContentDescription(context.getString(R.string.annotation_delete_selected)).assertDoesNotExist()
             scenario.onActivity { activity ->
@@ -363,8 +366,10 @@ class AnnotationActivityProjectInstrumentedTest {
             select(text.position)
             scenario.onActivity { assertEquals(document, view(it).snapshotDocument()) }
             open()
+            val largeSize = context.resources.getStringArray(R.array.annotation_style_sizes)[2]
+            val thickLine = context.resources.getStringArray(R.array.annotation_style_thicknesses)[2]
             compose.onNodeWithContentDescription(context.getString(R.string.annotation_text_input)).performTextReplacement("Edited fixture")
-            compose.onNodeWithContentDescription(context.getString(R.string.annotation_style_size) + " 大").performScrollTo().performClick().assertIsSelected()
+            compose.onNodeWithContentDescription(context.getString(R.string.annotation_style_size) + " $largeSize").performScrollTo().performClick().assertIsSelected()
             compose.onNodeWithContentDescription(context.getString(R.string.annotation_style_background)).performScrollTo().performClick().assertIsOff()
             compose.onNodeWithContentDescription(context.getString(R.string.annotation_color_green)).performScrollTo().performClick().assertIsSelected()
             scenario.onActivity { assertEquals(document, view(it).snapshotDocument()) }
@@ -375,11 +380,11 @@ class AnnotationActivityProjectInstrumentedTest {
 
             select(PhotoPoint((dimension.start.x + dimension.end.x) / 2, dimension.start.y))
             open()
-            compose.onNodeWithContentDescription(context.getString(R.string.annotation_style_size) + " 大").assertDoesNotExist()
+            compose.onNodeWithContentDescription(context.getString(R.string.annotation_style_size) + " $largeSize").assertDoesNotExist()
             compose.onNodeWithContentDescription(context.getString(R.string.annotation_distance_input)).performTextReplacement("125.75")
             compose.onNodeWithContentDescription(context.getString(R.string.annotation_distance_unit)).performClick()
             compose.onNodeWithText("cm").performClick()
-            compose.onNodeWithContentDescription(context.getString(R.string.annotation_style_thickness) + " 粗").performScrollTo().performClick().assertIsSelected()
+            compose.onNodeWithContentDescription(context.getString(R.string.annotation_style_thickness) + " $thickLine").performScrollTo().performClick().assertIsSelected()
             compose.onNodeWithContentDescription(context.getString(R.string.annotation_color_blue)).performScrollTo().performClick().assertIsSelected()
             scenario.onActivity { assertEquals(document.copy(annotations = mapOf(text.id to expectedText, dimension.id to dimension)),
                 view(it).snapshotDocument()) }

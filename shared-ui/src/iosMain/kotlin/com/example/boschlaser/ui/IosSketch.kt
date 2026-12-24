@@ -169,7 +169,7 @@ private fun IosSketchContent(project: Project, platform: IosPlatform, services: 
     val latestSave by rememberUpdatedState(save)
     DisposableEffect(editor) {
         val token = NSNotificationCenter.defaultCenter.addObserverForName(UIApplicationWillResignActiveNotification, null, NSOperationQueue.mainQueue) {
-            editor.cancelPointer(); dimension = null; focus.clearFocus(); update(); latestSave(editor.document, false)
+            editor.cancelPointer(); dimension = null; focus.clearFocus(); update(); latestSave(editor.document, editor.bindings, false)
         }
         onDispose { NSNotificationCenter.defaultCenter.removeObserver(token); editor.cancelPointer() }
     }

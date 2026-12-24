@@ -643,17 +643,16 @@ class SketchEditor(initial: SketchDocument = SketchDocument(), private val histo
         cancelEdit()
         val before = document
         val changed = if (undoing) commands.undo() else commands.redo()
-        if (changed) {
-            val delta = if (undoing) bindingUndo.removeLastOrNull() else bindingRedo.removeLastOrNull()
-            if (delta != null) {
-                bindings = if (undoing) delta.before else delta.after
-                if (undoing) bindingRedo.addLast(delta) else bindingUndo.addLast(delta)
-            }
-            updateFloorWarnings(before, undoing)
+        if (!changed) return false
+        val delta = if (undoing) bindingUndo.removeLastOrNull() else bindingRedo.removeLastOrNull()
+        if (delta != null) {
+            bindings = if (undoing) delta.before else delta.after
+            if (undoing) bindingRedo.addLast(delta) else bindingUndo.addLast(delta)
         }
+        updateFloorWarnings(before, undoing)
         select(null)
         if (state.boxSelection != null) updateBoxSelection(emptySet())
-        return changed
+        return true
     }
     fun restore(document: SketchDocument, bindings: List<MeasurementBinding> = emptyList()) {
         cancelPointer()
