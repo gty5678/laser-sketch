@@ -18,6 +18,7 @@ class BoschLaserDeviceTest {
         val calls = mutableListOf<String>()
         val writes = mutableListOf<ByteArray>()
         var subscribeFails = false
+        var enableFails = false
         var connectGate: CompletableDeferred<Unit>? = null
         var enableGate: CompletableDeferred<Unit>? = null
         override suspend fun scan(stopWhen: (BleDevice) -> Boolean) = emptyList<BleDevice>()
@@ -39,7 +40,10 @@ class BoschLaserDeviceTest {
             calls += "write"
             assertEquals(BoschProtocol.SERVICE_UUID, serviceUuid)
             assertEquals(BoschProtocol.CHARACTERISTIC_UUID, characteristicUuid)
-            if (data.contentEquals(BoschProtocol.enableMeasurements)) enableGate?.await()
+            if (data.contentEquals(BoschProtocol.enableMeasurements)) {
+                enableGate?.await()
+                if (enableFails) throw BleException(BleFailure.WRITE)
+            }
             writes += data.copyOf()
         }
     }
@@ -162,6 +166,150 @@ class BoschLaserDeviceTest {
         assertFailsWith<BleException> { device.connect(candidate) }
         assertTrue(transport.calls.isEmpty())
     }
+    @Test fun framesDuringInitializationAreBufferedAndDeliveredUnderTheNewReadySession() = runTest {
+        val transport = FakeTransport().apply { enableGate = CompletableDeferred() }
+        var id = 0
+        val device = BoschLaserDevice(transport, backgroundScope, { 123456L }, { 0L }) { "m${++id}" }
+        val acquisition = MeasurementAcquisitionState()
+        val outcomes = mutableListOf<MeasurementAcquisitionOutcome>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            acquisition.outcomes.collect { outcomes += it }
+        }
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            device.state.collect { state ->
+                when (state.phase) {
+                    LaserDevicePhase.READY -> acquisition.onReady()
+                    LaserDevicePhase.CONNECTING -> acquisition.onConnecting()
+                    LaserDevicePhase.FAILED -> acquisition.onFailed()
+                    LaserDevicePhase.DISCONNECTED -> acquisition.onDisconnected()
+                }
+            }
+        }
+        val events = mutableListOf<BoschFrameEvent>()
+        val saved = mutableListOf<String>()
+        val queue = MeasurementSaveQueue(acquisition, save = { saved += it.measurement.id }, scope = backgroundScope)
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            device.events.collect { event ->
+                events += event
+                event.measurement?.let { queue.receive(MeasurementRecord(it, event.frame)) }
+            }
+        }
+        val connecting = launch { device.connect(candidate) }
+        runCurrent()
+        assertEquals(LaserDevicePhase.CONNECTING, device.state.value.phase)
+        assertEquals(BlePhase.READY, transport.state.value.phase)
+
+        // Valid frame arrives after subscription but before the initialization write is acknowledged.
+        transport.chunks.emit(measurementFrame())
+        runCurrent()
+        assertTrue(events.isEmpty(), "Initialization-time frame must not be delivered before protocol READY")
+        assertTrue(saved.isEmpty())
+        assertEquals(0L, acquisition.currentSequence())
+
+        transport.enableGate!!.complete(Unit)
+        connecting.join()
+        runCurrent()
+        assertEquals(LaserDevicePhase.READY, device.state.value.phase)
+        assertEquals(MeasurementConnectionPhase.READY, acquisition.status.value.phase)
+        assertEquals(1L, acquisition.status.value.session)
+        assertEquals(1, events.size)
+        assertEquals(1L, events.single().sessionId)
+        assertEquals(listOf("m1"), saved)
+        assertEquals(MeasurementAcquisitionOutcome.Saved(
+            AcquiredMeasurement(1L, 1L, "m1", 2500.0)), outcomes.single())
+
+        // The first frame after READY uses the same session and never duplicates the buffered one.
+        transport.chunks.emit(measurementFrame())
+        runCurrent()
+        assertEquals(2, events.size)
+        assertEquals(listOf("m1", "m2"), saved)
+        assertEquals(listOf(1L, 2L), outcomes.map { it.sequence })
+        assertTrue(outcomes.all { it.session == 1L })
+        queue.close()
+        device.close()
+    }
+
+    @Test fun failedOrCancelledInitializationDiscardsBufferedFramesWithoutLeakingSessions() = runTest {
+        val transport = FakeTransport().apply { enableGate = CompletableDeferred(); enableFails = true }
+        val device = device(transport)
+        val events = mutableListOf<BoschFrameEvent>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { device.events.collect { events += it } }
+        val failed = launch { runCatching { device.connect(candidate) } }
+        runCurrent()
+        transport.chunks.emit(measurementFrame())
+        runCurrent()
+        transport.enableGate!!.complete(Unit)
+        failed.join()
+        runCurrent()
+        assertTrue(events.isEmpty())
+        assertEquals(LaserDevicePhase.DISCONNECTED, device.state.value.phase)
+
+        // A cancelled initialization also drops buffered frames and allows a clean next connection.
+        transport.enableFails = false
+        transport.enableGate = CompletableDeferred()
+        val cancelled = launch { device.connect(candidate) }
+        runCurrent()
+        transport.chunks.emit(measurementFrame())
+        runCurrent()
+        cancelled.cancelAndJoin()
+        runCurrent()
+        assertTrue(events.isEmpty())
+        transport.enableGate = null
+        device.connect(candidate)
+        runCurrent()
+        transport.chunks.emit(measurementFrame())
+        runCurrent()
+        assertEquals(1, events.size)
+        assertEquals(2500.0, events.single().measurement?.valueMm)
+        device.close()
+    }
+
+    @Test fun reconnectBuffersInitializationFramesForTheNewSessionInsteadOfThePreviousOne() = runTest {
+        val transport = FakeTransport()
+        val device = device(transport)
+        val acquisition = MeasurementAcquisitionState()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            device.state.collect { state ->
+                when (state.phase) {
+                    LaserDevicePhase.READY -> acquisition.onReady()
+                    LaserDevicePhase.CONNECTING -> acquisition.onConnecting()
+                    LaserDevicePhase.DISCONNECTED -> acquisition.onDisconnected()
+                    LaserDevicePhase.FAILED -> acquisition.onFailed()
+                }
+            }
+        }
+        val sessions = mutableListOf<Pair<String, Long>>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            device.events.collect { event ->
+                val ticket = acquisition.reserve()
+                sessions += (event.measurement?.id ?: "frame") to ticket.session
+            }
+        }
+        device.connect(candidate)
+        runCurrent()
+        transport.chunks.emit(measurementFrame())
+        runCurrent()
+        assertEquals(listOf("test-measurement" to 1L), sessions)
+        val firstTransportSession = transport.state.value.sessionId
+
+        device.disconnect()
+        runCurrent()
+        transport.enableGate = CompletableDeferred()
+        val reconnecting = launch { device.connect(candidate) }
+        runCurrent()
+        assertTrue(transport.state.value.sessionId > firstTransportSession)
+        // A frame during the second initialization is held, then attributed to the fresh session.
+        transport.chunks.emit(measurementFrame())
+        runCurrent()
+        assertEquals(1, sessions.size)
+        transport.enableGate!!.complete(Unit)
+        reconnecting.join()
+        runCurrent()
+        assertEquals(listOf("test-measurement" to 1L, "test-measurement" to 2L), sessions)
+        assertTrue(sessions.all { it.second != 0L })
+        device.close()
+    }
+
     @Test fun matchingUsesServiceNameOrSavedIdentity() {
         assertTrue(BoschLaserDevice.matches(candidate))
         assertTrue(BoschLaserDevice.matches(BleDevice("test-device", advertisedServices = listOf(BoschProtocol.SERVICE_UUID.uppercase()))))
