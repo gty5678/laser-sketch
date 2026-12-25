@@ -73,4 +73,41 @@ class IosServicesCloseTest {
             NSFileManager.defaultManager.removeItemAtPath(root, null)
         }
     }
+
+    @Test fun clearRunsAfterQueuedRecordsAndBeforeLaterMeasurements() = runBlocking {
+        val backend = FakeBackend()
+        val root = NSTemporaryDirectory() + "LaserSketchClear-" + NSUUID().UUIDString
+        val gate = CompletableDeferred<Unit>()
+        var first = true
+        val services = IosAppServices(root, backend, CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
+            beforeMeasurementSave = {
+                if (first) {
+                    first = false
+                    gate.await()
+                }
+            })
+        try {
+            services.connect(BleDevice("fixture-device", "GLM fixture"))
+            withTimeout(5_000) { services.device.state.first { it.phase == LaserDevicePhase.READY } }
+            withTimeout(5_000) { services.acquisition.status.first { it.phase == MeasurementConnectionPhase.READY } }
+            assertTrue(backend.notifications.tryEmit(frame(1.0f)))
+            withTimeout(5_000) { while (services.acquisition.currentSequence() < 1L) delay(5) }
+
+            services.clearMeasurements()
+            assertTrue(backend.notifications.tryEmit(frame(2.0f)))
+            withTimeout(5_000) { while (services.acquisition.currentSequence() < 2L) delay(5) }
+
+            gate.complete(Unit)
+            withTimeout(5_000) {
+                services.measurements.records.first { records -> records.any { it.measurement.valueMm == 2000.0 } }
+            }
+            assertEquals(listOf(2000.0), services.measurements.records.value.map { it.measurement.valueMm })
+            assertNull(services.failure.value)
+        } finally {
+            if (!gate.isCompleted) gate.complete(Unit)
+            runCatching { services.close() }
+            withTimeoutOrNull(5_000) { services.scope.coroutineContext[Job]?.join() }
+            NSFileManager.defaultManager.removeItemAtPath(root, null)
+        }
+    }
 }

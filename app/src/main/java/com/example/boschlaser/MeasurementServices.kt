@@ -26,8 +26,9 @@ class MeasurementServices private constructor(context: Context) {
         onFailure = { scope.launch { failures.emit(Unit) } })
     init { enqueue { refresh() } }
     fun receive(record: MeasurementRecord) { saveQueue.receive(record) }
+    /** History mutations share the live-save serial queue so acceptance order is preserved. */
     fun enqueue(action: suspend MeasurementService.() -> Unit): Job = scope.launch {
-        try { service.action() }
+        try { saveQueue.execute { service.action() } }
         catch (failure: CancellationException) { throw failure }
         catch (_: Exception) { failures.emit(Unit) }
     }

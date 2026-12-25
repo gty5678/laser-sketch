@@ -98,6 +98,9 @@ internal class IosAppServices(
         try { action() } catch (cancelled: CancellationException) { throw cancelled }
         catch (error: Exception) { failure.value = if (error is BleException) label("ble_${error.reason.name.lowercase()}") else label("operation_failed") }
     }
+    /** History mutations share the live-save serial queue so acceptance order is preserved. */
+    fun clearMeasurements() = run { saveQueue.execute { measurements.clear() } }
+    fun deleteMeasurement(id: String) = run { saveQueue.execute { measurements.delete(id) } }
     /** Accepted saves survive page disposal; a background task grants time on app suspension. */
     fun persist(action: suspend () -> Project, onSaved: (Project) -> Unit) {
         lateinit var job: Job

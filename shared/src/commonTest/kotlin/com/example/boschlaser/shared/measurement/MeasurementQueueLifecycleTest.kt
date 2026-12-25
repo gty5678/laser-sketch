@@ -2,6 +2,7 @@ package com.example.boschlaser.shared.measurement
 
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -92,6 +93,70 @@ class MeasurementQueueLifecycleTest {
         assertTrue(outcomes.filterIsInstance<MeasurementAcquisitionOutcome.SaveFailed>().all { it.session == session })
         assertTrue(backgroundScope.isActive)
         assertTrue(queue.close(), "a closed queue reports drained on later close")
+    }
+
+    @Test fun historyOperationsRunInAcceptanceOrderWithQueuedRecords() = runTest {
+        val acquisition = MeasurementAcquisitionState()
+        acquisition.onReady()
+        val gate = CompletableDeferred<Unit>()
+        var first = true
+        val order = mutableListOf<String>()
+        val stored = mutableListOf<String>()
+        val queue = MeasurementSaveQueue(acquisition, save = { record ->
+            if (first) {
+                first = false
+                gate.await()
+            }
+            order += "save:${record.measurement.id}"
+            stored += record.measurement.id
+        }, scope = backgroundScope)
+
+        queue.receive(record("a"))
+        queue.receive(record("b"))
+        queue.receive(record("c"))
+        runCurrent()
+        assertEquals(emptyList(), order)
+
+        val clear = launch { queue.execute { order += "clear"; stored.clear() } }
+        runCurrent()
+        queue.receive(record("d"))
+        runCurrent()
+        assertFalse(clear.isCompleted, "clear waits for records accepted before it")
+        assertTrue(order.isEmpty())
+
+        gate.complete(Unit)
+        runCurrent()
+        clear.join()
+        runCurrent()
+        assertEquals(listOf("save:a", "save:b", "save:c", "clear", "save:d"), order)
+        assertEquals(listOf("d"), stored)
+        assertTrue(queue.close())
+    }
+
+    @Test fun historyOperationFailureIsReportedToCallerAndLaterWorkStillRuns() = runTest {
+        val acquisition = MeasurementAcquisitionState()
+        acquisition.onReady()
+        val stored = mutableListOf<String>()
+        val queue = MeasurementSaveQueue(acquisition, save = { stored += it.measurement.id }, scope = backgroundScope)
+
+        val failed = async {
+            runCatching { queue.execute<String> { throw IllegalStateException("fixture clear failure") } }
+        }
+        runCurrent()
+        val result = failed.await()
+        assertTrue(result.isFailure)
+        assertEquals("fixture clear failure", result.exceptionOrNull()?.message)
+
+        assertTrue(queue.receive(record("after")))
+        runCurrent()
+        assertEquals(listOf("after"), stored)
+
+        queue.execute { stored.remove("after") }
+        assertEquals(emptyList(), stored)
+        queue.execute { stored.clear() }
+        queue.execute { stored.clear() }
+        assertTrue(stored.isEmpty())
+        assertTrue(queue.close())
     }
 
     @Test fun closingEmptyQueueCompletesAndSaveFailureStillPublishesOutcome() = runTest {

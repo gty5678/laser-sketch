@@ -140,7 +140,7 @@ internal fun IosMeasurementPanel(services: IosAppServices, platform: IosPlatform
             label("empty_measurements"), label("delete"), label("undo"), label("pending_delete")),
         moreLabel = { label("more") }, onMeasure = { services.run { services.device.measure() } },
         onClear = { confirmClear = true },
-        onDelete = { id -> services.run { services.measurements.delete(id) } }, onExport = {
+        onDelete = { id -> services.deleteMeasurement(id) }, onExport = {
             services.run {
                 val text = StringBuilder()
                 MeasurementCsv.write(records, listOf("csv_index", "csv_time", "csv_operation", "csv_mm", "csv_m", "csv_total", "csv_raw").map(::label),
@@ -154,7 +154,7 @@ internal fun IosMeasurementPanel(services: IosAppServices, platform: IosPlatform
         text = { Text(label("measurement_clear_message")) },
         confirmButton = { TextButton(onClick = {
             confirmClear = false
-            services.run { services.measurements.clear() }
+            services.clearMeasurements()
         }) { Text(label("clear")) } },
         dismissButton = { TextButton(onClick = { confirmClear = false }) { Text(label("cancel")) } })
 }
