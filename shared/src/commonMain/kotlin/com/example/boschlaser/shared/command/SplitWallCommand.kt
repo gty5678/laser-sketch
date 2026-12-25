@@ -2,6 +2,7 @@ package com.example.boschlaser.shared.command
 
 import com.example.boschlaser.shared.geometry.Geometry
 import com.example.boschlaser.shared.geometry.Line2
+import com.example.boschlaser.shared.geometry.OpeningGeometry
 import com.example.boschlaser.shared.geometry.Vec2
 import com.example.boschlaser.shared.geometry.WallDimensionGeometry
 import com.example.boschlaser.shared.geometry.WallGeometry
@@ -53,6 +54,9 @@ data class SplitWallCommand(val wallId: String, val point: Vec2, val newWallId: 
                 before >= firstLength -> opening.copy(hostWallId = newWallId, offset = opening.offset - firstLength)
                 else -> return null
             }
+            // Both resulting segments obey the same host rule as add/update commands and the serializer.
+            val host = if (retained.hostWallId == newWallId) second else first
+            if (!OpeningGeometry.fitsHost(retained, host)) return null
             openings[opening.id] = retained
         }
         val walls = linkedMapOf<String, Wall>()

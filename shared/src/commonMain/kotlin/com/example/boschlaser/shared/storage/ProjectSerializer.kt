@@ -368,8 +368,8 @@ object ProjectSerializer {
     }
     private fun validateGeometry(document: SketchDocument) {
         if (document.walls.values.any { Geometry.length(WallGeometry.referenceLine(it)) <= Geometry.EPSILON }) fail(ProjectFormatFailure.INVALID_DATA)
-        if (document.openings.values.any { !OpeningGeometry.fits(it, document.walls.getValue(it.hostWallId)) ||
-                it.width >= Geometry.length(WallGeometry.referenceLine(document.walls.getValue(it.hostWallId))) }) fail(ProjectFormatFailure.INVALID_DATA)
+        if (document.openings.values.any { !OpeningGeometry.fitsHost(it, document.walls.getValue(it.hostWallId)) })
+            fail(ProjectFormatFailure.INVALID_DATA)
     }
     internal fun parseMetadata(text: String): JsonElement {
         if (text.length > MAX_TEXT_LENGTH) fail(ProjectFormatFailure.SIZE_LIMIT)

@@ -111,6 +111,10 @@ object OpeningGeometry {
         opening.hostWallId == wall.id && opening.offset - opening.width / 2.0 >= -.01 &&
             opening.offset + opening.width / 2.0 <= Geometry.length(WallGeometry.referenceLine(wall)) + .01
 
+    /** Shared host rule: an opening must fit inside its wall and stay strictly narrower than it. */
+    fun fitsHost(opening: Opening, wall: Wall): Boolean =
+        fits(opening, wall) && opening.width < Geometry.length(WallGeometry.referenceLine(wall))
+
     fun center(opening: Opening, wall: Wall): Vec2 {
         require(opening.hostWallId == wall.id)
         val line = WallGeometry.build(wall).centerLine

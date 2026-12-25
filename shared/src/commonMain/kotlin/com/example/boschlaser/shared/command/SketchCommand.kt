@@ -55,7 +55,7 @@ data class UpdateWallsCommand(
             for (opening in document.openings.values.filter { it.hostWallId == id }) {
                 val hosted = OpeningGeometry.rehost(opening, old, updated, fixed) ?: return null
                 // Existing mobile behavior requires a wall longer than the opening, even at exact boundaries.
-                if (hosted.width >= Geometry.length(WallGeometry.referenceLine(updated))) return null
+                if (!OpeningGeometry.fitsHost(hosted, updated)) return null
                 openings[opening.id] = hosted
             }
         }
@@ -113,8 +113,7 @@ data class ChangeWallAlignmentCommand(val wallId: String, val alignment: WallAli
 data class AddOpeningCommand(val opening: Opening) : SketchCommand {
     override fun apply(document: SketchDocument): SketchDocument? {
         val host = document.walls[opening.hostWallId] ?: return null
-        if (opening.id in document.openings || !OpeningGeometry.fits(opening, host) ||
-            opening.width >= Geometry.length(WallGeometry.referenceLine(host))) return null
+        if (opening.id in document.openings || !OpeningGeometry.fitsHost(opening, host)) return null
         return document.copy(openings = document.openings + (opening.id to opening))
     }
 }
@@ -123,8 +122,7 @@ data class UpdateOpeningCommand(val opening: Opening) : SketchCommand {
     override fun apply(document: SketchDocument): SketchDocument? {
         val old = document.openings[opening.id] ?: return null
         val host = document.walls[opening.hostWallId] ?: return null
-        if (old.hostWallId != opening.hostWallId || !OpeningGeometry.fits(opening, host) ||
-            opening.width >= Geometry.length(WallGeometry.referenceLine(host))) return null
+        if (old.hostWallId != opening.hostWallId || !OpeningGeometry.fitsHost(opening, host)) return null
         return document.copy(openings = document.openings + (opening.id to opening))
     }
 }

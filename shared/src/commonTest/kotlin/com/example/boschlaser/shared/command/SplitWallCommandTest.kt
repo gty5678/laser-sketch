@@ -269,6 +269,60 @@ class SplitWallCommandTest {
         assertEquals(frameBefore, WallDimensionGeometry.face(split, migrated.first))
     }
 
+    @Test fun splitThatWouldMakeHostWallEqualToOpeningWidthFailsAtomically() {
+        // First segment equals the door width: serializer/Add/Update reject opening.width >= wall length.
+        val firstDoor = Opening("door", wall.id, 450.0, 900.0, OpeningType.DOOR)
+        val firstScene = SketchDocument(walls = mapOf(wall.id to wall), openings = mapOf(firstDoor.id to firstDoor))
+        val firstManager = CommandManager(firstScene)
+        assertNull(SplitWallCommand(wall.id, Vec2(900.0, 0.0), "second").apply(firstScene))
+        assertFalse(firstManager.execute(SplitWallCommand(wall.id, Vec2(900.0, 0.0), "second")))
+        assertEquals(firstScene, firstManager.document)
+        assertFalse(firstManager.canUndo)
+
+        // Second segment equals the door width (door retained on the new wall).
+        val secondDoor = Opening("door", wall.id, 3550.0, 900.0, OpeningType.DOOR)
+        val secondScene = SketchDocument(walls = mapOf(wall.id to wall), openings = mapOf(secondDoor.id to secondDoor))
+        val secondManager = CommandManager(secondScene)
+        assertNull(SplitWallCommand(wall.id, Vec2(3100.0, 0.0), "second").apply(secondScene))
+        assertFalse(secondManager.execute(SplitWallCommand(wall.id, Vec2(3100.0, 0.0), "second")))
+        assertEquals(secondScene, secondManager.document)
+        assertFalse(secondManager.canUndo)
+    }
+
+    @Test fun splitRetainsOpeningsOnlyWhenBothSegmentsStrictlyExceedOpeningWidth() {
+        for (type in listOf(OpeningType.DOOR, OpeningType.WINDOW)) {
+            // Window/door width 900, split at 900.5 leaves a 900.5 first segment (> 900) that still hosts it.
+            val opening = Opening("opening", wall.id, 450.0, 900.0, type)
+            val scene = SketchDocument(walls = mapOf(wall.id to wall), openings = mapOf(opening.id to opening))
+            val split = assertNotNull(SplitWallCommand(wall.id, Vec2(900.5, 0.0), "second").apply(scene))
+            val retained = split.openings.getValue(opening.id)
+            assertEquals(wall.id, retained.hostWallId)
+            assertEquals(opening.offset, retained.offset)
+            assertTrue(OpeningGeometry.fits(retained, split.walls.getValue(wall.id)))
+            assertTrue(retained.width < Geometry.length(WallGeometry.referenceLine(split.walls.getValue(wall.id))))
+            assertEquals(split, ProjectSerializer.decode(ProjectSerializer.encode(Project(ProjectManifest("p", "Split", 1), split))).sketch)
+            val manager = CommandManager(scene)
+            assertTrue(manager.execute(SplitWallCommand(wall.id, Vec2(900.5, 0.0), "second")))
+            assertTrue(manager.undo())
+            assertEquals(scene, manager.document)
+            assertTrue(manager.redo())
+            assertEquals(split, manager.document)
+        }
+    }
+
+    @Test fun splitWithMultipleOpeningsRejectsWhenAnyRetainedOpeningWouldNotFitStrictly() {
+        val valid = Opening("valid", wall.id, 450.0, 900.0, OpeningType.DOOR)
+        val conflicting = Opening("conflicting", wall.id, 3550.0, 900.0, OpeningType.WINDOW)
+        val scene = SketchDocument(walls = mapOf(wall.id to wall),
+            openings = linkedMapOf(valid.id to valid, conflicting.id to conflicting))
+        assertNull(SplitWallCommand(wall.id, Vec2(3100.0, 0.0), "second").apply(scene))
+        val manager = CommandManager(scene)
+        assertFalse(manager.execute(SplitWallCommand(wall.id, Vec2(3100.0, 0.0), "second")))
+        assertEquals(scene, manager.document)
+        assertFalse(manager.canUndo)
+        assertNull(SplitWallCommand(wall.id, Vec2(3100.0, 0.0), "second").apply(scene))
+    }
+
     @Test fun consecutiveSplitsKeepFullSpanReferenceAtCurrentOuterEnds() {
         val dimension = WallDimension("dim", WallFaceReference(wall.id, WallFaceSide.START),
             WallFaceReference(wall.id, WallFaceSide.END), Vec2(2000.0, 600.0))
