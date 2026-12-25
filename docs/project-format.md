@@ -63,7 +63,7 @@ Android 首页刷新目录时，每个本地工程只读取一次四份 JSON，�
 
 `Project` 组合 Manifest、语义 SketchDocument、MeasurementRecord、按照片资产分组的 AnnotationDocument、资产元数据及 MeasurementBinding。模型只描述数据与逻辑引用，不携带 Bitmap 或派生轮廓。
 
-Manifest 固定当前交换格式版本 1、`LaserSketch` 和 `mm`；项目模型会拒绝未知版本/单位，编解码器在创建模型前拒绝不支持的版本，后续迁移须显式处理。资产使用 `assets/` 内的相对路径，拒绝绝对路径、空路径段、`.` / `..`、反斜杠、冒号和 NUL；ID 与地图键、路径唯一性必须一致。每份照片标注文档引用自身的图片资产。测量 ID 不能重复，Binding 必须引用已存在的测量及正确类型的草图目标。
+Manifest 固定当前交换格式版本 1、`LaserSketch` 和 `mm`；项目模型会拒绝未知版本/单位，编解码器在创建模型前拒绝不支持的版本，后续迁移须显式处理。资产使用 `assets/` 内的相对路径，拒绝绝对路径、空路径段、`.` / `..`、反斜杠、冒号和 NUL；ID 与地图键、路径唯一性必须一致。双端使用同一路径规范：完整资产路径集合中不允许同一路径作为文件与目录前缀同时出现（例如 `assets/photo` 与 `assets/photo/image.jpg`，与条目顺序无关），并按目标文件系统的比较规则拒绝大小写等价与 Unicode NFC/NFD 规范等价的碰撞；`assets/photo` 与 `assets/photo2` 这类非目录边界的兄弟名称仍合法。新建、导入、保存与导出在写入任何资产前检查完整集合，冲突按无效数据拒绝且不留下半成品，旧归档中原件不被删除、覆盖或静默改名。每份照片标注文档引用自身的图片资产。测量 ID 不能重复，Binding 必须引用已存在的测量及正确类型的草图目标。
 
 `ProjectRepository` 的共享接口、共享 JSON 编解码器及 Android ZIP/原子文件仓库已实现。`ProjectMigration` 与 Android 原文件复制适配器已实现，草图和照片页面均已接入统一仓库，不再通过旧 Store 保存。原文件路径保持兼容。
 
