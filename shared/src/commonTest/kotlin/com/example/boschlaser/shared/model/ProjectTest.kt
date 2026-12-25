@@ -20,6 +20,28 @@ class ProjectTest {
         val second = first.copy(id = "second")
         assertFailsWith<IllegalArgumentException> { Project(manifest, assets = mapOf(first.id to first, second.id to second)) }
     }
+    @Test fun assetsRejectFileDirectoryCaseAndUnicodeEquivalentPathCollisions() {
+        fun projectWith(vararg paths: String): Project {
+            val assets = paths.mapIndexed { index, path ->
+                ProjectAsset("asset-$index", path, "application/octet-stream")
+            }.associateBy { it.id }
+            return Project(manifest, assets = assets)
+        }
+        // A path cannot be both a file and a directory prefix of another entry, in either order.
+        assertFailsWith<IllegalArgumentException> { projectWith("assets/photo", "assets/photo/image.jpg") }
+        assertFailsWith<IllegalArgumentException> { projectWith("assets/photo/image.jpg", "assets/photo") }
+        assertFailsWith<IllegalArgumentException> { projectWith("assets/a", "assets/a/b", "assets/a/b/c.jpg") }
+        // Case-insensitive filesystems (Android shared storage/iOS APFS) treat these as the same file.
+        assertFailsWith<IllegalArgumentException> { projectWith("assets/Photo.jpg", "assets/photo.jpg") }
+        assertFailsWith<IllegalArgumentException> { projectWith("assets/Photo/image.jpg", "assets/photo") }
+        // NFC and NFD spellings are canonically equivalent on iOS filesystems.
+        assertFailsWith<IllegalArgumentException> { projectWith("assets/caf\u00e9.jpg", "assets/cafe\u0301.jpg") }
+        // Sibling prefixes that are not a directory boundary remain valid.
+        val valid = projectWith("assets/photo", "assets/photo2", "assets/photo3/child.jpg", "assets/deep/a/b.jpg")
+        assertEquals(4, valid.assets.size)
+        assertFailsWith<IllegalArgumentException> { projectWith("assets/photo", "assets/photo") }
+    }
+
     @Test fun annotationsReferenceTheirOwnImageAsset() {
         val asset = ProjectAsset("photo", "assets/photo.jpg", "image/jpeg", 400, 300)
         val document = AnnotationDocument(photoAssetId = asset.id)

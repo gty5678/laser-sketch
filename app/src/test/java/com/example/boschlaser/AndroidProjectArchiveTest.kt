@@ -3,6 +3,8 @@ package com.example.boschlaser
 import com.example.boschlaser.platform.*
 import com.example.boschlaser.shared.model.*
 import com.example.boschlaser.shared.storage.ProjectArchiveDefaults
+import com.example.boschlaser.shared.storage.ProjectFormatException
+import com.example.boschlaser.shared.storage.ProjectFormatFailure
 import com.example.boschlaser.shared.storage.ProjectSerializer
 import org.junit.Assert.*
 import org.junit.Test
@@ -55,6 +57,32 @@ class AndroidProjectArchiveTest {
         // Both names have the same encoded size; patch only this artificial fixture's names.
         val patched = String(data, Charsets.ISO_8859_1).replace("assets/other.png", "assets/photo.png").toByteArray(Charsets.ISO_8859_1)
         rejected(patched, ProjectArchiveFailure.DUPLICATE_ENTRY)
+    }
+    @Test fun conflictingFileDirectoryAssetEntriesAreRejectedInBothOrdersAndSiblingsRoundTrip() {
+        val conflicting = listOf(
+            "UEsDBBQAAAAAAAAAIQAM53zcGwEAABsBAAANAAAAbWFuaWZlc3QuanNvbnsiZm9ybWF0IjogIkxhc2VyU2tldGNoIiwgImZvcm1hdFZlcnNpb24iOiAxLCAicHJvamVjdElkIjogImNvbmZsaWN0Zml4dHVyZSIsICJuYW1lIjogIkNvbmZsaWN0IGZpeHR1cmUiLCAidXBkYXRlZEF0IjogMSwgInVuaXQiOiAibW0iLCAiYXNzZXRzIjogW3siaWQiOiAiYSIsICJwYXRoIjogImFzc2V0cy9waG90byIsICJtaW1lVHlwZSI6ICJpbWFnZS9qcGVnIn0sIHsiaWQiOiAiYiIsICJwYXRoIjogImFzc2V0cy9waG90by9pbWFnZS5qcGciLCAibWltZVR5cGUiOiAiaW1hZ2UvanBlZyJ9XX1QSwMEFAAAAAAAAAAhAEClbGlQAAAAUAAAAAsAAABza2V0Y2guanNvbnsiZm9ybWF0VmVyc2lvbiI6IDEsICJ3YWxscyI6IFtdLCAib3BlbmluZ3MiOiBbXSwgImNvbHVtbnMiOiBbXSwgImJpbmRpbmdzIjogW119UEsDBBQAAAAAAAAAIQApu0wNAgAAAAIAAAARAAAAbWVhc3VyZW1lbnRzLmpzb25bXVBLAwQUAAAAAAAAACEAKbtMDQIAAAACAAAAEAAAAGFubm90YXRpb25zLmpzb25bXVBLAwQUAAAAAAAAACEAt+/cgwEAAAABAAAADAAAAGFzc2V0cy9waG90bzFQSwMEFAAAAAAAAAAhAA2+1RoBAAAAAQAAABYAAABhc3NldHMvcGhvdG8vaW1hZ2UuanBnMlBLAQIUAxQAAAAAAAAAIQAM53zcGwEAABsBAAANAAAAAAAAAAAAAACAAQAAAABtYW5pZmVzdC5qc29uUEsBAhQDFAAAAAAAAAAhAEClbGlQAAAAUAAAAAsAAAAAAAAAAAAAAIABRgEAAHNrZXRjaC5qc29uUEsBAhQDFAAAAAAAAAAhACm7TA0CAAAAAgAAABEAAAAAAAAAAAAAAIABvwEAAG1lYXN1cmVtZW50cy5qc29uUEsBAhQDFAAAAAAAAAAhACm7TA0CAAAAAgAAABAAAAAAAAAAAAAAAIAB8AEAAGFubm90YXRpb25zLmpzb25QSwECFAMUAAAAAAAAACEAt+/cgwEAAAABAAAADAAAAAAAAAAAAAAAgAEgAgAAYXNzZXRzL3Bob3RvUEsBAhQDFAAAAAAAAAAhAA2+1RoBAAAAAQAAABYAAAAAAAAAAAAAAIABSwIAAGFzc2V0cy9waG90by9pbWFnZS5qcGdQSwUGAAAAAAYABgBvAQAAgAIAAAAA",
+            "UEsDBBQAAAAAAAAAIQAM53zcGwEAABsBAAANAAAAbWFuaWZlc3QuanNvbnsiZm9ybWF0IjogIkxhc2VyU2tldGNoIiwgImZvcm1hdFZlcnNpb24iOiAxLCAicHJvamVjdElkIjogImNvbmZsaWN0Zml4dHVyZSIsICJuYW1lIjogIkNvbmZsaWN0IGZpeHR1cmUiLCAidXBkYXRlZEF0IjogMSwgInVuaXQiOiAibW0iLCAiYXNzZXRzIjogW3siaWQiOiAiYSIsICJwYXRoIjogImFzc2V0cy9waG90byIsICJtaW1lVHlwZSI6ICJpbWFnZS9qcGVnIn0sIHsiaWQiOiAiYiIsICJwYXRoIjogImFzc2V0cy9waG90by9pbWFnZS5qcGciLCAibWltZVR5cGUiOiAiaW1hZ2UvanBlZyJ9XX1QSwMEFAAAAAAAAAAhAEClbGlQAAAAUAAAAAsAAABza2V0Y2guanNvbnsiZm9ybWF0VmVyc2lvbiI6IDEsICJ3YWxscyI6IFtdLCAib3BlbmluZ3MiOiBbXSwgImNvbHVtbnMiOiBbXSwgImJpbmRpbmdzIjogW119UEsDBBQAAAAAAAAAIQApu0wNAgAAAAIAAAARAAAAbWVhc3VyZW1lbnRzLmpzb25bXVBLAwQUAAAAAAAAACEAKbtMDQIAAAACAAAAEAAAAGFubm90YXRpb25zLmpzb25bXVBLAwQUAAAAAAAAACEADb7VGgEAAAABAAAAFgAAAGFzc2V0cy9waG90by9pbWFnZS5qcGcyUEsDBBQAAAAAAAAAIQC379yDAQAAAAEAAAAMAAAAYXNzZXRzL3Bob3RvMVBLAQIUAxQAAAAAAAAAIQAM53zcGwEAABsBAAANAAAAAAAAAAAAAACAAQAAAABtYW5pZmVzdC5qc29uUEsBAhQDFAAAAAAAAAAhAEClbGlQAAAAUAAAAAsAAAAAAAAAAAAAAIABRgEAAHNrZXRjaC5qc29uUEsBAhQDFAAAAAAAAAAhACm7TA0CAAAAAgAAABEAAAAAAAAAAAAAAIABvwEAAG1lYXN1cmVtZW50cy5qc29uUEsBAhQDFAAAAAAAAAAhACm7TA0CAAAAAgAAABAAAAAAAAAAAAAAAIAB8AEAAGFubm90YXRpb25zLmpzb25QSwECFAMUAAAAAAAAACEADb7VGgEAAAABAAAAFgAAAAAAAAAAAAAAgAEgAgAAYXNzZXRzL3Bob3RvL2ltYWdlLmpwZ1BLAQIUAxQAAAAAAAAAIQC379yDAQAAAAEAAAAMAAAAAAAAAAAAAACAAVUCAABhc3NldHMvcGhvdG9QSwUGAAAAAAYABgBvAQAAgAIAAAAA",
+        )
+        for (encoded in conflicting) {
+            val data = Base64.getDecoder().decode(encoded)
+            var failure: ProjectFormatException? = null
+            try {
+                AndroidProjectArchive().read(ByteArrayInputStream(data))
+            } catch (exception: ProjectFormatException) {
+                failure = exception
+            }
+            assertNotNull("Expected conflicting asset paths to be rejected", failure)
+            assertEquals(ProjectFormatFailure.INVALID_DATA, failure!!.reason)
+        }
+        val first = ProjectAsset("a", "assets/photo", "image/jpeg")
+        val second = ProjectAsset("b", "assets/photo2/image.jpg", "image/jpeg")
+        val siblings = Project(ProjectManifest("siblings", "Siblings", 1), assets = linkedMapOf(first.id to first, second.id to second))
+        val output = ByteArrayOutputStream()
+        AndroidProjectArchive().write(siblings, mapOf(first.id to byteArrayOf(1), second.id to byteArrayOf(2)), output)
+        val restored = AndroidProjectArchive().read(ByteArrayInputStream(output.toByteArray()))
+        assertEquals(siblings, restored.project)
+        assertArrayEquals(byteArrayOf(1), restored.assets.getValue(first.id))
+        assertArrayEquals(byteArrayOf(2), restored.assets.getValue(second.id))
     }
     @Test fun defaultLimitsReadTheSharedInterchangeDefaults() {
         val limits = ProjectArchiveLimits()

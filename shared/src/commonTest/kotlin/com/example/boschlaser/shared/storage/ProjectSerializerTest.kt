@@ -57,6 +57,24 @@ class ProjectSerializerTest {
         assertFalse(files.getValue("sketch.json").contains("polygon", ignoreCase = true))
         assertFalse(files.getValue("sketch.json").contains("position"))
     }
+    @Test fun conflictingAssetPathSetsAreRejectedBySharedCodec() {
+        val conflicting = listOf(
+            """[{"id":"a","path":"assets/photo","mimeType":"image/jpeg"},{"id":"b","path":"assets/photo/image.jpg","mimeType":"image/jpeg"}]""",
+            """[{"id":"a","path":"assets/photo/image.jpg","mimeType":"image/jpeg"},{"id":"b","path":"assets/photo","mimeType":"image/jpeg"}]""",
+            """[{"id":"a","path":"assets/Photo.jpg","mimeType":"image/jpeg"},{"id":"b","path":"assets/photo.jpg","mimeType":"image/jpeg"}]""",
+            """[{"id":"a","path":"assets/caf\u00e9.jpg","mimeType":"image/jpeg"},{"id":"b","path":"assets/cafe\u0301.jpg","mimeType":"image/jpeg"}]""",
+        )
+        for (assets in conflicting) {
+            val files = emptyFiles().apply {
+                this["manifest.json"] = """{"format":"LaserSketch","formatVersion":1,"projectId":"p","name":"Fixture","updatedAt":1,"unit":"mm","assets":$assets}"""
+            }
+            rejected(files)
+        }
+        val siblings = emptyFiles().apply {
+            this["manifest.json"] = """{"format":"LaserSketch","formatVersion":1,"projectId":"p","name":"Fixture","updatedAt":1,"unit":"mm","assets":[{"id":"a","path":"assets/photo","mimeType":"image/jpeg"},{"id":"b","path":"assets/photo2/image.jpg","mimeType":"image/jpeg"}]}"""
+        }
+        assertEquals(setOf("assets/photo", "assets/photo2/image.jpg"), ProjectSerializer.decode(siblings).assets.values.map { it.path }.toSet())
+    }
     @Test fun independentEmptyWireFixtureDecodesWithoutPlatformOrAssets() {
         val project = ProjectSerializer.decode(emptyFiles())
         assertEquals("p", project.manifest.projectId)

@@ -40,6 +40,10 @@ data class Project(val manifest: ProjectManifest, val sketch: SketchDocument = S
     init {
         require(assets.all { (id, asset) -> id == asset.id })
         require(assets.values.map { it.path }.distinct().size == assets.size)
+        val pathConflict = AssetPathRules.firstConflict(assets.values.map { it.path })
+        require(pathConflict == null) {
+            "Asset paths conflict as file/directory entries: ${pathConflict?.first} / ${pathConflict?.second}"
+        }
         require(annotations.all { (assetId, document) -> document.photoAssetId == assetId &&
             assets[assetId]?.mimeType?.startsWith("image/") == true })
         val measurementIds = measurements.mapTo(mutableSetOf()) { it.measurement.id }

@@ -74,6 +74,36 @@ class IosArchiveTest {
         assertEquals(listOf(project), store.list())
     }
 
+    @Test fun conflictingFileDirectoryAssetEntriesAreRejectedWithoutPartialImports() {
+        val dir = NSTemporaryDirectory() + NSUUID().UUIDString
+        val store = IosProjectStore(dir)
+        val conflicting = listOf(
+            "UEsDBBQAAAAAAAAAIQAM53zcGwEAABsBAAANAAAAbWFuaWZlc3QuanNvbnsiZm9ybWF0IjogIkxhc2VyU2tldGNoIiwgImZvcm1hdFZlcnNpb24iOiAxLCAicHJvamVjdElkIjogImNvbmZsaWN0Zml4dHVyZSIsICJuYW1lIjogIkNvbmZsaWN0IGZpeHR1cmUiLCAidXBkYXRlZEF0IjogMSwgInVuaXQiOiAibW0iLCAiYXNzZXRzIjogW3siaWQiOiAiYSIsICJwYXRoIjogImFzc2V0cy9waG90byIsICJtaW1lVHlwZSI6ICJpbWFnZS9qcGVnIn0sIHsiaWQiOiAiYiIsICJwYXRoIjogImFzc2V0cy9waG90by9pbWFnZS5qcGciLCAibWltZVR5cGUiOiAiaW1hZ2UvanBlZyJ9XX1QSwMEFAAAAAAAAAAhAEClbGlQAAAAUAAAAAsAAABza2V0Y2guanNvbnsiZm9ybWF0VmVyc2lvbiI6IDEsICJ3YWxscyI6IFtdLCAib3BlbmluZ3MiOiBbXSwgImNvbHVtbnMiOiBbXSwgImJpbmRpbmdzIjogW119UEsDBBQAAAAAAAAAIQApu0wNAgAAAAIAAAARAAAAbWVhc3VyZW1lbnRzLmpzb25bXVBLAwQUAAAAAAAAACEAKbtMDQIAAAACAAAAEAAAAGFubm90YXRpb25zLmpzb25bXVBLAwQUAAAAAAAAACEAt+/cgwEAAAABAAAADAAAAGFzc2V0cy9waG90bzFQSwMEFAAAAAAAAAAhAA2+1RoBAAAAAQAAABYAAABhc3NldHMvcGhvdG8vaW1hZ2UuanBnMlBLAQIUAxQAAAAAAAAAIQAM53zcGwEAABsBAAANAAAAAAAAAAAAAACAAQAAAABtYW5pZmVzdC5qc29uUEsBAhQDFAAAAAAAAAAhAEClbGlQAAAAUAAAAAsAAAAAAAAAAAAAAIABRgEAAHNrZXRjaC5qc29uUEsBAhQDFAAAAAAAAAAhACm7TA0CAAAAAgAAABEAAAAAAAAAAAAAAIABvwEAAG1lYXN1cmVtZW50cy5qc29uUEsBAhQDFAAAAAAAAAAhACm7TA0CAAAAAgAAABAAAAAAAAAAAAAAAIAB8AEAAGFubm90YXRpb25zLmpzb25QSwECFAMUAAAAAAAAACEAt+/cgwEAAAABAAAADAAAAAAAAAAAAAAAgAEgAgAAYXNzZXRzL3Bob3RvUEsBAhQDFAAAAAAAAAAhAA2+1RoBAAAAAQAAABYAAAAAAAAAAAAAAIABSwIAAGFzc2V0cy9waG90by9pbWFnZS5qcGdQSwUGAAAAAAYABgBvAQAAgAIAAAAA",
+            "UEsDBBQAAAAAAAAAIQAM53zcGwEAABsBAAANAAAAbWFuaWZlc3QuanNvbnsiZm9ybWF0IjogIkxhc2VyU2tldGNoIiwgImZvcm1hdFZlcnNpb24iOiAxLCAicHJvamVjdElkIjogImNvbmZsaWN0Zml4dHVyZSIsICJuYW1lIjogIkNvbmZsaWN0IGZpeHR1cmUiLCAidXBkYXRlZEF0IjogMSwgInVuaXQiOiAibW0iLCAiYXNzZXRzIjogW3siaWQiOiAiYSIsICJwYXRoIjogImFzc2V0cy9waG90byIsICJtaW1lVHlwZSI6ICJpbWFnZS9qcGVnIn0sIHsiaWQiOiAiYiIsICJwYXRoIjogImFzc2V0cy9waG90by9pbWFnZS5qcGciLCAibWltZVR5cGUiOiAiaW1hZ2UvanBlZyJ9XX1QSwMEFAAAAAAAAAAhAEClbGlQAAAAUAAAAAsAAABza2V0Y2guanNvbnsiZm9ybWF0VmVyc2lvbiI6IDEsICJ3YWxscyI6IFtdLCAib3BlbmluZ3MiOiBbXSwgImNvbHVtbnMiOiBbXSwgImJpbmRpbmdzIjogW119UEsDBBQAAAAAAAAAIQApu0wNAgAAAAIAAAARAAAAbWVhc3VyZW1lbnRzLmpzb25bXVBLAwQUAAAAAAAAACEAKbtMDQIAAAACAAAAEAAAAGFubm90YXRpb25zLmpzb25bXVBLAwQUAAAAAAAAACEADb7VGgEAAAABAAAAFgAAAGFzc2V0cy9waG90by9pbWFnZS5qcGcyUEsDBBQAAAAAAAAAIQC379yDAQAAAAEAAAAMAAAAYXNzZXRzL3Bob3RvMVBLAQIUAxQAAAAAAAAAIQAM53zcGwEAABsBAAANAAAAAAAAAAAAAACAAQAAAABtYW5pZmVzdC5qc29uUEsBAhQDFAAAAAAAAAAhAEClbGlQAAAAUAAAAAsAAAAAAAAAAAAAAIABRgEAAHNrZXRjaC5qc29uUEsBAhQDFAAAAAAAAAAhACm7TA0CAAAAAgAAABEAAAAAAAAAAAAAAIABvwEAAG1lYXN1cmVtZW50cy5qc29uUEsBAhQDFAAAAAAAAAAhACm7TA0CAAAAAgAAABAAAAAAAAAAAAAAAIAB8AEAAGFubm90YXRpb25zLmpzb25QSwECFAMUAAAAAAAAACEADb7VGgEAAAABAAAAFgAAAAAAAAAAAAAAgAEgAgAAYXNzZXRzL3Bob3RvL2ltYWdlLmpwZ1BLAQIUAxQAAAAAAAAAIQC379yDAQAAAAEAAAAMAAAAAAAAAAAAAACAAVUCAABhc3NldHMvcGhvdG9QSwUGAAAAAAYABgBvAQAAgAIAAAAA",
+        )
+        try {
+            for (encoded in conflicting) {
+                val data = Base64.decode(encoded)
+                assertFails { IosProjectArchive.read(data) }
+                assertFails { store.import(data) }
+                assertTrue(store.scan().projects.isEmpty(), "Conflicting archive must not leave a partial project")
+            }
+            val first = ProjectAsset("a", "assets/photo", "image/jpeg")
+            val second = ProjectAsset("b", "assets/photo2/image.jpg", "image/jpeg")
+            val siblings = Project(ProjectManifest("siblings", "Siblings", 1),
+                assets = linkedMapOf(first.id to first, second.id to second))
+            val bytes = IosProjectArchive.write(siblings, mapOf(first.id to byteArrayOf(1), second.id to byteArrayOf(2)))
+            val parsed = IosProjectArchive.read(bytes)
+            assertEquals(siblings, parsed.project)
+            val imported = store.import(bytes)
+            assertContentEquals(byteArrayOf(1), store.asset(imported, first.id))
+            assertContentEquals(byteArrayOf(2), store.asset(imported, second.id))
+            store.delete(imported.manifest.projectId)
+        } finally {
+            NSFileManager.defaultManager.removeItemAtPath(dir, null)
+        }
+    }
+
     private data class ParityVector(val name: String, val base64: String, val accepted: Boolean)
 
     // Shared parity fixtures; identical bytes and expectations are used by AndroidProjectArchiveTest.
