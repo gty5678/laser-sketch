@@ -1,14 +1,17 @@
 package com.example.boschlaser.shared.measurement
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 enum class MeasurementConnectionPhase { DISCONNECTED, CONNECTING, READY, FAILED }
 data class MeasurementConnectionStatus(val phase: MeasurementConnectionPhase = MeasurementConnectionPhase.DISCONNECTED,
@@ -104,6 +107,7 @@ class MeasurementAcquisitionState(outcomeBufferCapacity: Int = 64) {
 /**
  * Bounded live ingestion queue: reserves at arrival before a previous save can suspend, then
  * persists once per record on the original repository path through one serial writer.
+ * [execute] runs history operations on that same serial path so acceptance order is preserved.
  */
 class MeasurementSaveQueue(
     private val acquisition: MeasurementAcquisitionState,
@@ -113,16 +117,53 @@ class MeasurementSaveQueue(
     private val onFailure: () -> Unit = {},
 ) {
     init { require(capacity > 0) }
-    private val queue = Channel<Pair<MeasurementRecord, AcquisitionTicket>>(capacity)
+    private sealed interface Work {
+        class Record(val record: MeasurementRecord, val ticket: AcquisitionTicket) : Work
+        class Operation(val block: suspend () -> Unit, val failed: (Throwable) -> Unit) : Work
+    }
+    private val queue = Channel<Work>(capacity)
+    private val mutableAbandoned = MutableStateFlow(0L)
+    /** Accepted records that never reached persistence because the writer was cancelled. */
+    val abandonedRecords = mutableAbandoned.asStateFlow()
     private val writer: Job = scope.launch {
-        for ((record, ticket) in queue) {
-            try {
-                save(record)
-                acquisition.publishSaved(ticket, record.measurement.id, record.measurement.valueMm)
-            } catch (cancelled: CancellationException) { throw cancelled }
-            catch (_: Exception) {
-                acquisition.publishFailed(ticket)
-                onFailure()
+        var current: Work.Record? = null
+        try {
+            for (work in queue) {
+                when (work) {
+                    is Work.Record -> {
+                        current = work
+                        try {
+                            save(work.record)
+                            acquisition.publishSaved(work.ticket, work.record.measurement.id, work.record.measurement.valueMm)
+                            current = null
+                        } catch (cancelled: CancellationException) { throw cancelled }
+                        catch (_: Exception) {
+                            acquisition.publishFailed(work.ticket)
+                            onFailure()
+                            current = null
+                        }
+                    }
+                    is Work.Operation -> {
+                        try { work.block() }
+                        catch (cancelled: CancellationException) { work.failed(cancelled); throw cancelled }
+                        catch (error: Exception) { work.failed(error) }
+                    }
+                }
+            }
+        } finally {
+            current?.let {
+                acquisition.publishFailed(it.ticket)
+                mutableAbandoned.value += 1
+            }
+            while (true) {
+                val rest = queue.tryReceive().getOrNull() ?: break
+                when (rest) {
+                    is Work.Record -> {
+                        acquisition.publishFailed(rest.ticket)
+                        mutableAbandoned.value += 1
+                    }
+                    is Work.Operation -> rest.failed(CancellationException("Measurement queue closed"))
+                }
             }
         }
     }
@@ -130,11 +171,38 @@ class MeasurementSaveQueue(
     /** Returns false only when bounded pressure explicitly failed this ticket instead of delaying arrival. */
     fun receive(record: MeasurementRecord): Boolean {
         val ticket = acquisition.reserve()
-        if (queue.trySend(record to ticket).isSuccess) return true
+        if (queue.trySend(Work.Record(record, ticket)).isSuccess) return true
         acquisition.publishFailed(ticket)
         onFailure()
         return false
     }
 
-    fun close() { queue.close(); writer.cancel() }
+    /**
+     * Runs a history operation (save/delete/clear) after all work accepted before it and before any
+     * work accepted later. The caller observes the operation's result or failure directly.
+     */
+    suspend fun <T> execute(block: suspend () -> T): T {
+        val result = CompletableDeferred<T>()
+        queue.send(Work.Operation(
+            block = { result.complete(block()) },
+            failed = { failure -> result.completeExceptionally(failure) },
+        ))
+        return result.await()
+    }
+
+    /**
+     * Normal close: stops intake, drains records accepted before close and waits for the serial
+     * writer. Idempotent and never cancels the host scope. Returns false only when [timeoutMillis]
+     * elapsed first; unfinished records then publish SaveFailed and increment [abandonedRecords].
+     */
+    suspend fun close(timeoutMillis: Long = Long.MAX_VALUE): Boolean {
+        queue.close()
+        if (timeoutMillis == Long.MAX_VALUE) {
+            writer.join()
+            return true
+        }
+        val drained = withTimeoutOrNull(timeoutMillis) { writer.join() } != null
+        if (!drained) writer.cancelAndJoin()
+        return drained
+    }
 }

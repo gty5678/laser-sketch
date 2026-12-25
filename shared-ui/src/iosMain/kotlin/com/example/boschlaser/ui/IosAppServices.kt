@@ -18,6 +18,8 @@ internal class IosAppServices(
     private val storageRoot: String? = null,
     bleBackend: IosBleBackend = IosBleTransport(),
     scopeOverride: CoroutineScope? = null,
+    /** Test seam invoked before the default measurement save; production leaves it null. */
+    private val beforeMeasurementSave: (suspend (MeasurementRecord) -> Unit)? = null,
 ) {
     val preferences = storageRoot?.let { NSUserDefaults(suiteName = "LaserSketchUITest.${it.substringAfterLast('-')}") } ?: NSUserDefaults.standardUserDefaults
     val scope = scopeOverride ?: CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -42,6 +44,8 @@ internal class IosAppServices(
     private var scanJob: Job? = null
     private val connectionActions = Mutex()
     private val observers = mutableListOf<Any>()
+    private var eventsJob: Job? = null
+    private var closed = false
     private lateinit var saveQueue: MeasurementSaveQueue
     init {
         storageRoot?.let { check(NSFileManager.defaultManager.createDirectoryAtPath(it, true, null, null)) }
@@ -49,8 +53,14 @@ internal class IosAppServices(
             val documents = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, true).first() as String
             check(NSFileManager.defaultManager.createDirectoryAtPath("$documents/Exports", true, null, null))
         }
+        saveQueue = MeasurementSaveQueue(acquisition, save = { record ->
+            beforeMeasurementSave?.invoke(record)
+            measurements.save(record)
+        }, scope = scope, onFailure = { failure.value = label("storage_error") })
         scope.launch {
-            try { measurements.refresh() } catch (_: Exception) { failure.value = label("storage_error") }
+            try { saveQueue.execute { measurements.refresh() } }
+            catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { failure.value = label("storage_error") }
         }
         scope.launch {
             device.state.collect { state ->
@@ -67,9 +77,7 @@ internal class IosAppServices(
                 }
             }
         }
-        saveQueue = MeasurementSaveQueue(acquisition, save = { measurements.save(it) }, scope = scope,
-            onFailure = { failure.value = label("storage_error") })
-        scope.launch {
+        eventsJob = scope.launch {
             device.events.collect { event -> event.measurement?.let { measurement ->
                 // Reserve at arrival before the serial writer can suspend on the previous save.
                 saveQueue.receive(MeasurementRecord(measurement, event.frame))
@@ -190,14 +198,28 @@ internal class IosAppServices(
         job.start()
     }
     fun close() {
+        if (closed) return
+        closed = true
         acquisition.onDisconnected()
-        if (::saveQueue.isInitialized) saveQueue.close()
+        // Stop new BLE events before closing the queue so nothing is accepted during shutdown.
+        eventsJob?.cancel()
         observers.forEach { NSNotificationCenter.defaultCenter.removeObserver(it) }; observers.clear()
         scanRound.value = HomeScanRound(operation = ++scanOperation, outcome = HomeScanOutcome.CANCELLED)
         scanJob?.cancel()
         scope.launch {
-            try { accepted.toList().joinAll(); connectionActions.withLock { stopReconnect(); device.disconnect() } }
+            try {
+                // Normal dispose drains accepted measurements before the shared scope is cancelled.
+                if (::saveQueue.isInitialized && !saveQueue.close(CLOSE_DRAIN_TIMEOUT_MS)) {
+                    failure.value = label("storage_error")
+                }
+                accepted.toList().joinAll()
+                connectionActions.withLock { stopReconnect(); device.disconnect() }
+            }
             finally { device.close(); scope.cancel() }
         }
+    }
+
+    private companion object {
+        const val CLOSE_DRAIN_TIMEOUT_MS = 5_000L
     }
 }
